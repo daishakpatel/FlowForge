@@ -106,7 +106,7 @@ func TestLoad_DefaultsForEveryService(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Processor: %v", err)
 	}
-	if proc.MDDSN.Reveal() == "" || !slices.Equal(proc.KafkaBrokers, []string{"localhost:9092"}) {
+	if proc.MDDSN.Reveal() == "" || !slices.Equal(proc.Brokers, []string{"localhost:9092"}) {
 		t.Errorf("Processor defaults wrong: %+v", proc)
 	}
 

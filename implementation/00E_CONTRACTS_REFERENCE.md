@@ -323,6 +323,13 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_KAFKA_SECURITY_PROTOCOL` | `PLAINTEXT` (only value until 09.01 adds TLS and SASL; 05.01) | Kafka clients (`internal/kafka`) |
 | `FF_PRODUCER_RATE` | `100` (ticks per second; `--rate` overrides; 05.03) | producer |
 | `FF_PRODUCER_HTTP_ADDR` | `:8084` (`/metrics`, `/healthz`, `/readyz`; 05.03) | producer |
+| `FF_PROCESSOR_HTTP_ADDR` | `:8085` (`/metrics`, `/healthz`, `/readyz`; 05.04) | processor |
+| `FF_STREAM_GROUP` | `flowforge-processor` (the live consumer group; 05.04) | processor |
+| `FF_STREAM_BATCH_SIZE` | `500` (records per batch; 05.04) | processor |
+| `FF_STREAM_BATCH_MAX_WAIT` | `200ms` (longest wait for a batch; 05.04) | processor |
+| `FF_STREAM_ALLOWED_LATENESS` | `30s` (watermark = latest event time − this; FR-KAFKA-09; 05.04) | processor |
+| `FF_STREAM_MAX_LATENESS` | `10m` (a closed window takes late ticks for this long; then DLQ `too_late`; 05.04) | processor |
+| `FF_STREAM_KEEP_RAW` | `false` (`true` stores each record's value in `market_ticks.raw`, for debugging; 05.04) | processor |
 | `FF_MD_PG_DSN` | `postgres://md:md@localhost:5433/marketdata?sslmode=disable` | processor, api(analytics), flowforge-migrate |
 | `FF_AI_URL`, `FF_AI_TOKEN` | `http://ai-ops:8000` | worker |
 | `AI_*` (Python: `AI_LLM_PROVIDER=mock|…`, `AI_EMBED_PROVIDER`, `AI_FLOWFORGE_URL`, `AI_FLOWFORGE_TOKEN`, `AI_PROM_URL`, `AI_DB_URL`) | — | ai-ops |
@@ -419,7 +426,7 @@ Metric names (prefix per component; labels low-cardinality only: `queue`, `task_
 - AI: `flowforge_ai_investigations_total{outcome}`, `flowforge_ai_investigation_duration_seconds`, `flowforge_ai_tool_calls_total{tool,outcome}`, `flowforge_ai_retrieval_results`, `flowforge_ai_llm_tokens_total{kind}`.
 
 ### 11.1 Metric additions and canonical names (supersede any conflicting name above)
-- Streaming metrics use the prefix `flowforge_stream_*` (replacing the `marketdata_*` names): `flowforge_stream_duplicates_total`, `flowforge_stream_late_events_total{disposition}`, `flowforge_stream_lag{partition}`, `flowforge_stream_freshness_seconds{symbol}` (symbol label only when the configured universe is at most 50), `flowforge_stream_backpressure_active`, `flowforge_stream_db_write_seconds`; producer: `flowforge_producer_events_total{result}`, `flowforge_producer_publish_latency_seconds`.
+- Streaming metrics use the prefix `flowforge_stream_*` (replacing the `marketdata_*` names): `flowforge_stream_ticks_inserted_total`, `flowforge_stream_duplicates_total`, `flowforge_stream_dlq_events_total{reason}`, `flowforge_stream_batch_failures_total{stage}` (dlq, db, sink; 05.04), `flowforge_stream_late_events_total{disposition}` (recompute, dlq), `flowforge_stream_lag{partition}`, `flowforge_stream_freshness_seconds{symbol}` (symbol label only when the configured universe is at most 50), `flowforge_stream_backpressure_active`, `flowforge_stream_db_write_seconds`; producer: `flowforge_producer_events_total{result}`, `flowforge_producer_publish_latency_seconds`.
 - Outbox: `flowforge_outbox_backlog`, `flowforge_outbox_oldest_age_seconds`, `flowforge_outbox_publish_failures_total`.
 - Cron (03.08): `flowforge_cron_fires_total{outcome}` (`outcome` = `fired`, `replayed`, `skipped`, `failed`).
 - Retention (03.07): `flowforge_retention_deleted_rows_total{kind}` (`kind` = `outbox`, `workflow_events`, `task_logs`, `idempotency_keys`).

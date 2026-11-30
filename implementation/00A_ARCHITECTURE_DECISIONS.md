@@ -410,3 +410,12 @@ Format: Context → Decision → Alternatives considered → Consequences.
   - **The synthetic generator uses integer arithmetic only** (prices in cents), so a seed gives the same stream on every platform.
 - **Why:** producer-side rejects need a valid DLQ record; 00E outranks the task file on the id formula.
 - **Impact:** additive for consumers (fields became optional, none removed). Nothing consumed `market_invalid.v1` before this change.
+
+### ADR-012 amendment — 05.04 — 2026-11-29
+- **What:**
+  - **The live consumer group is `flowforge-processor`** (`FF_STREAM_GROUP`, task 05.04 §4) rather than ADR-012's `md-live`, and the service is `cmd/flowforge-processor` rather than `marketdata-processor`. Replay groups (05.07) are still separate per replay.
+  - **The processor's database setting is `FF_MD_PG_DSN`** (00E §6) rather than the task file's `FF_TIMESCALE_DSN`.
+  - **New config** `FF_STREAM_BATCH_SIZE`, `FF_STREAM_BATCH_MAX_WAIT`, `FF_STREAM_ALLOWED_LATENESS`, `FF_STREAM_MAX_LATENESS`, `FF_STREAM_KEEP_RAW` and `FF_PROCESSOR_HTTP_ADDR` (`:8085`), all in 00E §6. Migration `marketdata/0005` adds the nullable `market_ticks.raw jsonb` for `FF_STREAM_KEEP_RAW`.
+  - **New metrics** `flowforge_stream_ticks_inserted_total`, `flowforge_stream_dlq_events_total{reason}` and `flowforge_stream_batch_failures_total{stage}` (00E §11.1).
+- **Why:** precedence is 00E > task file > 00A; the task file names the group, 00E names the DSN.
+- **Impact:** nothing used `md-live` yet. 05.07's replay groups and 05.08's controller tasks must use `FF_STREAM_GROUP` for the live group.
