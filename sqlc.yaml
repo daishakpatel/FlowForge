@@ -11,3 +11,12 @@ sql:
         package: sqlcgen
         out: internal/persistence/sqlcgen
         sql_package: pgx/v5
+  # The TimescaleDB marketdata database (task 05.04).
+  - engine: postgresql
+    schema: migrations/marketdata
+    queries: internal/persistence/mdqueries
+    gen:
+      go:
+        package: mdsqlc
+        out: internal/persistence/mdsqlc
+        sql_package: pgx/v5

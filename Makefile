@@ -94,13 +94,13 @@ proto-breaking: ## buf breaking against origin/main (skipped while main has no p
 	@if git cat-file -e origin/main:proto 2>/dev/null; then PATH="$(GOBIN_DIR):$$PATH" buf breaking --against '.git#ref=origin/main,subdir=proto'; \
 	else echo "proto-breaking: origin/main has no proto/ yet, nothing to compare"; fi
 
-sqlc: ## Generate internal/persistence/sqlcgen from migrations + queries (sqlc $(SQLC_VERSION))
+sqlc: ## Generate internal/persistence/sqlcgen and mdsqlc from migrations + queries (sqlc $(SQLC_VERSION))
 	@$(SQLC) version 2>/dev/null | grep -q "v$(SQLC_VERSION)" || { echo "sqlc: need v$(SQLC_VERSION): go install github.com/sqlc-dev/sqlc/cmd/sqlc@v$(SQLC_VERSION)"; exit 1; }
 	$(SQLC) generate
 
 sqlc-check: sqlc ## Fail if generated sqlc code differs from what is committed (CI drift check)
-	@git diff --exit-code -- internal/persistence/sqlcgen && test -z "$$(git status --porcelain -- internal/persistence/sqlcgen)" \
-		|| { echo "sqlc-check: internal/persistence/sqlcgen is stale; run make sqlc and commit"; exit 1; }
+	@git diff --exit-code -- internal/persistence/sqlcgen internal/persistence/mdsqlc && test -z "$$(git status --porcelain -- internal/persistence/sqlcgen internal/persistence/mdsqlc)" \
+		|| { echo "sqlc-check: internal/persistence/sqlcgen or mdsqlc is stale; run make sqlc and commit"; exit 1; }
 
 migrate-up: ## Apply migrations to the dev database (DB=flowforge|marketdata; DSN from FF_PG_DSN/FF_MD_PG_DSN)
 	go run ./cmd/flowforge-migrate --db $(DB) up

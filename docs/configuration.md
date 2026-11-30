@@ -84,6 +84,13 @@ Defaults are dev-only. "—" means there is no default.
 | `FF_KAFKA_SECURITY_PROTOCOL` | `PLAINTEXT` | oneof `PLAINTEXT`: a placeholder for TLS and SASL, which task 09.01 adds | `Kafka` |
 | `FF_PRODUCER_RATE` | `100` | positive; ticks per second; `--rate` overrides ([generator](architecture/market-data-generator.md)) | `Producer` |
 | `FF_PRODUCER_HTTP_ADDR` | `:8084` | addr; `/metrics`, `/healthz`, `/readyz` | `Producer` |
+| `FF_PROCESSOR_HTTP_ADDR` | `:8085` | addr; `/metrics`, `/healthz`, `/readyz` ([stream processor](architecture/stream-processor.md)) | `Processor` |
+| `FF_STREAM_GROUP` | `flowforge-processor` | required; the live consumer group | `Processor` |
+| `FF_STREAM_BATCH_SIZE` | `500` | positive; records per batch | `Processor` |
+| `FF_STREAM_BATCH_MAX_WAIT` | `200ms` | positive; the longest wait for a batch | `Processor` |
+| `FF_STREAM_ALLOWED_LATENESS` | `30s` | positive; the watermark trails the latest event time by this | `Processor` |
+| `FF_STREAM_MAX_LATENESS` | `10m` | positive; how long a closed window takes late ticks before they go to the DLQ as `too_late` | `Processor` |
+| `FF_STREAM_KEEP_RAW` | `false` | oneof `true false`; store each record's value in `market_ticks.raw` (debugging) | `Processor` |
 | `FF_WORKER_LEASE_TTL` | `15s` | positive | `API`, `Worker`, `Scheduler` (recovery) |
 | `FF_WORKER_HEARTBEAT` | `5s` | positive, < lease TTL/2 | `API`, `Worker`, `Scheduler` (recovery) |
 | `FF_WORKER_ID` | — | required | `Worker` |
