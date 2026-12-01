@@ -329,6 +329,8 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_STREAM_BATCH_MAX_WAIT` | `200ms` (longest wait for a batch; 05.04) | processor |
 | `FF_STREAM_ALLOWED_LATENESS` | `30s` (watermark = latest event time − this; FR-KAFKA-09; 05.04) | processor |
 | `FF_STREAM_MAX_LATENESS` | `10m` (a closed window takes late ticks for this long; then DLQ `too_late`; 05.04) | processor |
+| `FF_STREAM_PROVISIONAL_INTERVAL` | `5s` (how often the aggregator recomputes dirty windows; 05.05) | processor |
+| `FF_STREAM_DIRTY_MAX` | `100000` (dirty windows at which ingest waits: backpressure; 05.05) | processor |
 | `FF_STREAM_KEEP_RAW` | `false` (`true` stores each record's value in `market_ticks.raw`, for debugging; 05.04) | processor |
 | `FF_MD_PG_DSN` | `postgres://md:md@localhost:5433/marketdata?sslmode=disable` | processor, api(analytics), flowforge-migrate |
 | `FF_AI_URL`, `FF_AI_TOKEN` | `http://ai-ops:8000` | worker |
@@ -426,7 +428,7 @@ Metric names (prefix per component; labels low-cardinality only: `queue`, `task_
 - AI: `flowforge_ai_investigations_total{outcome}`, `flowforge_ai_investigation_duration_seconds`, `flowforge_ai_tool_calls_total{tool,outcome}`, `flowforge_ai_retrieval_results`, `flowforge_ai_llm_tokens_total{kind}`.
 
 ### 11.1 Metric additions and canonical names (supersede any conflicting name above)
-- Streaming metrics use the prefix `flowforge_stream_*` (replacing the `marketdata_*` names): `flowforge_stream_ticks_inserted_total`, `flowforge_stream_duplicates_total`, `flowforge_stream_dlq_events_total{reason}`, `flowforge_stream_batch_failures_total{stage}` (dlq, db, sink; 05.04), `flowforge_stream_late_events_total{disposition}` (recompute, dlq), `flowforge_stream_lag{partition}`, `flowforge_stream_freshness_seconds{symbol}` (symbol label only when the configured universe is at most 50), `flowforge_stream_backpressure_active`, `flowforge_stream_db_write_seconds`; producer: `flowforge_producer_events_total{result}`, `flowforge_producer_publish_latency_seconds`.
+- Streaming metrics use the prefix `flowforge_stream_*` (replacing the `marketdata_*` names): `flowforge_stream_ticks_inserted_total`, `flowforge_stream_duplicates_total`, `flowforge_stream_dlq_events_total{reason}`, `flowforge_stream_batch_failures_total{stage}` (poll, dlq, db, sink; 05.04; backpressure waits are not counted), `flowforge_stream_late_events_total{disposition}` (recompute, dlq), aggregator (05.05): `flowforge_stream_windows_marked_total`, `flowforge_stream_aggregates_total{result}` (open, final, unchanged, error), `flowforge_stream_aggregate_events_total{result}` (ok, error), `flowforge_stream_aggregator_cycles_total{result}`, `flowforge_stream_cascade_windows_total`, `flowforge_stream_dirty_windows`, `flowforge_stream_recompute_seconds`, `flowforge_stream_lag{partition}`, `flowforge_stream_freshness_seconds{symbol}` (symbol label only when the configured universe is at most 50), `flowforge_stream_backpressure_active`, `flowforge_stream_db_write_seconds`; producer: `flowforge_producer_events_total{result}`, `flowforge_producer_publish_latency_seconds`.
 - Outbox: `flowforge_outbox_backlog`, `flowforge_outbox_oldest_age_seconds`, `flowforge_outbox_publish_failures_total`.
 - Cron (03.08): `flowforge_cron_fires_total{outcome}` (`outcome` = `fired`, `replayed`, `skipped`, `failed`).
 - Retention (03.07): `flowforge_retention_deleted_rows_total{kind}` (`kind` = `outbox`, `workflow_events`, `task_logs`, `idempotency_keys`).
@@ -487,6 +489,18 @@ CREATE TABLE market_replay_jobs (                   -- 0003; bounded replays (05
 );
 CREATE INDEX ix_replay_jobs_active ON market_replay_jobs (created_at) WHERE status IN ('pending','running');
 -- 0004: market_ticks compression after 2 days (segment by symbol) and retention of 14 days.
+-- 0005: market_ticks.raw jsonb (nullable; FF_STREAM_KEEP_RAW, 05.04).
+CREATE SEQUENCE market_dirty_generation;            -- 0006 (05.05)
+CREATE TABLE market_dirty_windows (                 -- 0006; the aggregator's durable dirty set
+  symbol text NOT NULL, window_size text NOT NULL CHECK (window_size IN ('1m','5m')),
+  window_start timestamptz NOT NULL,
+  generation bigint NOT NULL DEFAULT nextval('market_dirty_generation'), -- re-marking gives a new one
+  PRIMARY KEY (symbol, window_size, window_start)
+);
+CREATE INDEX ix_dirty_windows_generation ON market_dirty_windows (generation);
+CREATE INDEX ix_aggregates_open ON market_aggregates (window_start) WHERE status = 'open';
+-- market_aggregates (05.05): status is 'final' once the symbol's latest stored tick minus the allowed
+-- lateness reaches the window end; a row is written only when a computed column changes (then version + 1).
 ```
 Formulas (`internal/stream/domain`, worked examples in `docs/architecture/market-data-math.md`):
 

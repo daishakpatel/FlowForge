@@ -28,6 +28,13 @@ type MarketAggregate struct {
 	LastUpdatedAt pgtype.Timestamptz
 }
 
+type MarketDirtyWindow struct {
+	Symbol      string
+	WindowSize  string
+	WindowStart pgtype.Timestamptz
+	Generation  int64
+}
+
 type MarketIngestState struct {
 	ConsumerGroup string
 	Topic         string

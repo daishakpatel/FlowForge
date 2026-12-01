@@ -419,3 +419,13 @@ Format: Context → Decision → Alternatives considered → Consequences.
   - **New metrics** `flowforge_stream_ticks_inserted_total`, `flowforge_stream_dlq_events_total{reason}` and `flowforge_stream_batch_failures_total{stage}` (00E §11.1).
 - **Why:** precedence is 00E > task file > 00A; the task file names the group, 00E names the DSN.
 - **Impact:** nothing used `md-live` yet. 05.07's replay groups and 05.08's controller tasks must use `FF_STREAM_GROUP` for the live group.
+
+### ADR-011 amendment — 05.05 — 2026-11-30
+- **What:**
+  - **The dirty set is a table, `market_dirty_windows` (migration `0006`),** rather than memory. `WindowSink.MarkDirty` writes it before the processor commits its offsets, so a crash after the commit cannot lose a recompute. A `generation` per mark lets a cycle clear only the marks it handled. It is capped by `FF_STREAM_DIRTY_MAX` (100 000): past it `MarkDirty` returns `aggregator.ErrBacklogFull`, and the processor retries its batch uncommitted (the backpressure 05.06 extends).
+  - **`final` uses the symbol's own watermark:** its latest stored tick minus the allowed lateness, at or past the window end. It depends only on stored ticks, so a replay into a fresh database gives the same statuses. A quiet symbol's last windows stay `open` until it trades again.
+  - **The write guard covers every computed column,** not just `input_hash`: status and indicators change without the ticks changing. `input_hash` keeps its 00E meaning (the window's tick set).
+  - **Indicators read the preceding final windows only.** When a final close changes, or a window becomes final, the next `aggregator.CascadeDepth` (20) stored windows are marked dirty.
+  - **New config** `FF_STREAM_PROVISIONAL_INTERVAL` (5 s) and `FF_STREAM_DIRTY_MAX`; **new metrics** in 00E §11.1.
+- **Why:** an in-memory set loses work on a crash after the offset commit, which breaks FR-KAFKA-10; a status derived from ingest state would differ between replays.
+- **Impact:** additive (a new table and index, new config and metrics). 05.06 reads `Aggregator.Backlog` for its pause/resume; 05.07's replays mark windows through the same `MarkDirty`.

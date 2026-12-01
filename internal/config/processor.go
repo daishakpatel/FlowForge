@@ -18,6 +18,10 @@ type Processor struct {
 	// AllowedLateness and MaxLateness are the watermark policy (FR-KAFKA-09, domain.Classify).
 	AllowedLateness time.Duration `env:"FF_STREAM_ALLOWED_LATENESS" default:"30s" validate:"positive"`
 	MaxLateness     time.Duration `env:"FF_STREAM_MAX_LATENESS" default:"10m" validate:"positive"`
+	// ProvisionalInterval is how often the aggregator recomputes dirty windows (05.05); DirtyMax
+	// is the dirty-set size at which the processor's batches wait (backpressure).
+	ProvisionalInterval time.Duration `env:"FF_STREAM_PROVISIONAL_INTERVAL" default:"5s" validate:"positive"`
+	DirtyMax            int           `env:"FF_STREAM_DIRTY_MAX" default:"100000" validate:"positive"`
 	// KeepRaw stores each record's original value in market_ticks.raw, for debugging.
 	KeepRaw string `env:"FF_STREAM_KEEP_RAW" default:"false" validate:"oneof=true false"`
 }
