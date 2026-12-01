@@ -42,11 +42,13 @@ func rec(partition int32, offset int64, value []byte) *kgo.Record {
 
 // fakeConsumer hands out its batches one per Poll, then blocks until ctx ends.
 type fakeConsumer struct {
-	mu        sync.Mutex
-	batches   [][]*kgo.Record
-	committed []*kgo.Record
-	before    func(batch int) // runs before handing out batch i (0-based), if set
-	polled    int
+	mu      sync.Mutex
+	batches [][]*kgo.Record
+	offsets map[int32]int64 // committed next offsets
+	before  func(batch int) // runs before handing out batch i (0-based), if set
+	polled  int
+	pauses  int
+	resumes int
 }
 
 func (f *fakeConsumer) Poll(ctx context.Context, _ int) ([]*kgo.Record, error) {
@@ -67,11 +69,37 @@ func (f *fakeConsumer) Poll(ctx context.Context, _ int) ([]*kgo.Record, error) {
 	return nil, nil
 }
 
-func (f *fakeConsumer) Commit(_ context.Context, recs ...*kgo.Record) error {
+func (f *fakeConsumer) CommitOffsets(ctx context.Context, next map[int32]int64) error {
+	if err := ctx.Err(); err != nil { // like CommitOffsetsSync with a done context
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.committed = append(f.committed, recs...)
+	if f.offsets == nil {
+		f.offsets = map[int32]int64{}
+	}
+	for p, o := range next {
+		if o < f.offsets[p] {
+			return fmt.Errorf("commit moved partition %d backwards: %d → %d", p, f.offsets[p], o)
+		}
+		f.offsets[p] = o
+	}
 	return nil
+}
+
+func (f *fakeConsumer) PauseFetch()  { f.mu.Lock(); f.pauses++; f.mu.Unlock() }
+func (f *fakeConsumer) ResumeFetch() { f.mu.Lock(); f.resumes++; f.mu.Unlock() }
+
+// count is how many records are committed: the tests' offsets start at 0 and are contiguous per
+// partition, so the sum of the committed next offsets.
+func (f *fakeConsumer) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := int64(0)
+	for _, o := range f.offsets {
+		n += o
+	}
+	return int(n)
 }
 
 type fakeDLQ struct {
@@ -99,9 +127,24 @@ type fakeStore struct {
 	rows   map[string]processor.Row
 	states map[int32]processor.PartitionState
 	calls  int
+	gate   chan struct{} // when set, Persist waits for it (a stalled database)
+	fail   error         // when set, Persist fails with it (a database that is down)
 }
 
-func (f *fakeStore) Persist(_ context.Context, rows []processor.Row, states []processor.PartitionState) (int64, error) {
+func (f *fakeStore) Persist(ctx context.Context, rows []processor.Row, states []processor.PartitionState) (int64, error) {
+	f.mu.Lock()
+	gate, fail := f.gate, f.fail
+	f.mu.Unlock()
+	if fail != nil {
+		return 0, fail
+	}
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
@@ -185,14 +228,12 @@ func newHarness(t *testing.T, batches ...[]*kgo.Record) *harness {
 // run runs the pipeline until every batch is committed (or the test times out).
 func (h *harness) run(t *testing.T, cfg processor.Config, wantCommitted int) {
 	t.Helper()
-	p := processor.New(cfg, processor.Deps{Consumer: h.cons, DLQ: h.dlq, Store: h.store, Sink: h.sink, Registry: h.reg, Clock: h.clk, Metrics: h.m})
+	p := processor.New(cfg, processor.Deps{DLQ: h.dlq, Store: h.store, Sink: h.sink, Registry: h.reg, Clock: h.clk, Metrics: h.m})
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- p.Run(ctx) }()
+	go func() { done <- p.Run(ctx, h.cons) }()
 	tc.WaitFor(t, func() bool {
-		h.cons.mu.Lock()
-		defer h.cons.mu.Unlock()
-		return len(h.cons.committed) >= wantCommitted
+		return h.cons.count() >= wantCommitted
 	}, 10*time.Second)
 	cancel()
 	if err := <-done; err != nil {
@@ -321,24 +362,20 @@ func TestPipeline_DLQFailureRetriesTheBatchWithoutCommitting(t *testing.T) {
 	b := []*kgo.Record{rec(0, 0, []byte(`not json`)), rec(0, 1, tickValue("e1", "ACME", "1", at, 1))}
 	h := newHarness(t, b)
 	h.dlq.fails = 3
-	p := processor.New(baseConfig(), processor.Deps{Consumer: h.cons, DLQ: h.dlq, Store: h.store, Sink: h.sink, Registry: h.reg, Clock: h.clk, Metrics: h.m})
+	p := processor.New(baseConfig(), processor.Deps{DLQ: h.dlq, Store: h.store, Sink: h.sink, Registry: h.reg, Clock: h.clk, Metrics: h.m})
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- p.Run(ctx) }()
+	go func() { done <- p.Run(ctx, h.cons) }()
 	for attempt := 1; attempt <= 3; attempt++ {
 		tc.WaitFor(t, func() bool { return h.clk.Waiters() >= 1 }, 10*time.Second) // the backoff after a failed attempt
-		h.cons.mu.Lock()
-		committed := len(h.cons.committed)
-		h.cons.mu.Unlock()
+		committed := h.cons.count()
 		if committed != 0 {
 			t.Fatalf("after failed attempt %d: %d records committed", attempt, committed)
 		}
 		h.clk.Advance(time.Minute)
 	}
 	tc.WaitFor(t, func() bool {
-		h.cons.mu.Lock()
-		defer h.cons.mu.Unlock()
-		return len(h.cons.committed) == 2
+		return h.cons.count() == 2
 	}, 10*time.Second)
 	cancel()
 	if err := <-done; err != nil {
@@ -509,26 +546,245 @@ func TestPipeline_BackpressureWaitsWithoutCountingFailures(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, []*kgo.Record{rec(0, 0, tickValue("e1", "ACME", "1", now.Add(-time.Minute), 1))})
 	h.sink.busy = 2
-	p := processor.New(baseConfig(), processor.Deps{Consumer: h.cons, DLQ: h.dlq, Store: h.store, Sink: h.sink, Registry: h.reg, Clock: h.clk, Metrics: h.m})
+	p := processor.New(baseConfig(), processor.Deps{DLQ: h.dlq, Store: h.store, Sink: h.sink, Registry: h.reg, Clock: h.clk, Metrics: h.m})
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- p.Run(ctx) }()
+	go func() { done <- p.Run(ctx, h.cons) }()
 	for range 2 {
 		tc.WaitFor(t, func() bool { return h.clk.Waiters() >= 1 }, 10*time.Second)
-		h.cons.mu.Lock()
-		committed := len(h.cons.committed)
-		h.cons.mu.Unlock()
+		committed := h.cons.count()
 		if committed != 0 {
 			t.Fatal("committed while the sink pushed back")
 		}
 		h.clk.Advance(time.Minute)
 	}
-	tc.WaitFor(t, func() bool { h.cons.mu.Lock(); defer h.cons.mu.Unlock(); return len(h.cons.committed) == 1 }, 10*time.Second)
+	tc.WaitFor(t, func() bool { return h.cons.count() == 1 }, 10*time.Second)
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 	if v := testutil.ToFloat64(h.m.BatchFailures.WithLabelValues("sink")); v != 0 {
 		t.Errorf("batch_failures{sink} = %v; backpressure is not a failure", v)
+	}
+}
+
+// TestShouldPause_Hysteresis: pause when the fullest queue reaches 3/4 of its depth or the backlog
+// its cap, resume only at 1/4 and below 90 % of the cap, hold the state in between.
+func TestShouldPause_Hysteresis(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name                                string
+		paused                              bool
+		fullest, depth, backlog, backlogMax int
+		want                                bool
+	}{
+		{"idle", false, 0, 4, -1, 0, false},
+		{"fullest queue at 3/4", false, 3, 4, -1, 0, true},
+		{"between: keeps running", false, 2, 4, -1, 0, false},
+		{"between: stays paused", true, 2, 4, -1, 0, true},
+		{"every queue at 1/4: resumes", true, 1, 4, -1, 0, false},
+		{"backlog full", false, 0, 4, 100, 100, true},
+		{"backlog at 95 %: stays paused", true, 0, 4, 95, 100, true},
+		{"backlog below 90 %: resumes", true, 0, 4, 89, 100, false},
+		{"backlog ignored without a cap", false, 0, 4, 1_000_000, 0, false},
+	} {
+		if got := processor.ShouldPauseForTest(c.paused, c.fullest, c.depth, c.backlog, c.backlogMax); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// manyBatches returns n one-record batches of distinct ticks, all on partition 0.
+func manyBatches(n int) [][]*kgo.Record {
+	out := make([][]*kgo.Record, n)
+	for i := range out {
+		out[i] = []*kgo.Record{rec(0, int64(i), tickValue(fmt.Sprintf("b%03d", i), "ACME", "1", now.Add(-time.Minute), 1))}
+	}
+	return out
+}
+
+// startRun runs a pipeline until the test stops it with the returned func, which returns Run's error.
+func (h *harness) startRun(t *testing.T, cfg processor.Config) (*processor.Pipeline, func() error) {
+	t.Helper()
+	p := processor.New(cfg, processor.Deps{DLQ: h.dlq, Store: h.store, Sink: h.sink, Registry: h.reg, Clock: h.clk, Metrics: h.m})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- p.Run(ctx, h.cons) }()
+	return p, func() error { cancel(); return <-done }
+}
+
+// TestPipeline_StalledDatabasePausesTheFetchThenResumes is task 05.06's slow-DB behaviour at unit
+// level: with the store stalled the queues fill, the fetch pauses (backpressure_active = 1) and
+// nothing is committed; once the store recovers everything is stored and committed, and the fetch
+// resumes. The queues never hold more than their capacity.
+func TestPipeline_StalledDatabasePausesTheFetchThenResumes(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, manyBatches(40)...)
+	h.store.gate = make(chan struct{})
+	cfg := baseConfig()
+	cfg.QueueDepth, cfg.DecodeWorkers, cfg.PersistWorkers = 2, 1, 1
+	_, stop := h.startRun(t, cfg)
+	tc.WaitFor(t, func() bool { return testutil.ToFloat64(h.m.Backpressure) == 1 }, 10*time.Second)
+	if q := testutil.ToFloat64(h.m.Queued); q > 4 {
+		t.Errorf("%v batches queued; capacity is 4", q)
+	}
+	if n := h.cons.count(); n != 0 {
+		t.Errorf("%d records committed while the database is stalled", n)
+	}
+	close(h.store.gate)
+	tc.WaitFor(t, func() bool { return h.cons.count() == 40 }, 10*time.Second)
+	// The fetch rechecks the pressure before each poll: once drained, it resumes.
+	tc.WaitFor(t, func() bool { return testutil.ToFloat64(h.m.Backpressure) == 0 }, 10*time.Second)
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	h.cons.mu.Lock()
+	pauses, resumes := h.cons.pauses, h.cons.resumes
+	h.cons.mu.Unlock()
+	if pauses == 0 || resumes == 0 || testutil.ToFloat64(h.m.Backpressure) != 0 {
+		t.Errorf("pauses %d, resumes %d, gauge %v; want both and a released gauge", pauses, resumes, testutil.ToFloat64(h.m.Backpressure))
+	}
+	if len(h.store.rows) != 40 {
+		t.Errorf("%d rows, want 40", len(h.store.rows))
+	}
+}
+
+// TestPipeline_ShutdownDrainsAndCommits is task 05.06's graceful shutdown at unit level: batches
+// queued when the stop comes are still made durable and committed, and Run returns nil.
+func TestPipeline_ShutdownDrainsAndCommits(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, manyBatches(10)...)
+	h.store.gate = make(chan struct{})
+	_, stop := h.startRun(t, baseConfig())
+	tc.WaitFor(t, func() bool { h.cons.mu.Lock(); defer h.cons.mu.Unlock(); return h.cons.polled == 10 }, 10*time.Second)
+	stopped := make(chan error, 1)
+	go func() { stopped <- stop() }()
+	close(h.store.gate) // the database answers again while the shutdown drains
+	if err := <-stopped; err != nil {
+		t.Fatalf("Run after a clean drain: %v", err)
+	}
+	if n := h.cons.count(); n != 10 || len(h.store.rows) != 10 {
+		t.Errorf("committed %d, stored %d; want every polled record stored and committed", n, len(h.store.rows))
+	}
+}
+
+// TestPipeline_ShutdownTimeoutCommitsOnlyWhatIsDurable: a drain cut short by FF_SHUTDOWN_TIMEOUT
+// returns ErrDrainTimeout and commits nothing that is not durable.
+func TestPipeline_ShutdownTimeoutCommitsOnlyWhatIsDurable(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, manyBatches(3)...)
+	h.store.gate = make(chan struct{}) // never opened: the database is stuck
+	cfg := baseConfig()
+	cfg.ShutdownTimeout = 30 * time.Second
+	_, stop := h.startRun(t, cfg)
+	tc.WaitFor(t, func() bool { h.cons.mu.Lock(); defer h.cons.mu.Unlock(); return h.cons.polled == 3 }, 10*time.Second)
+	stopped := make(chan error, 1)
+	go func() { stopped <- stop() }()
+	tc.WaitFor(t, func() bool { return h.clk.Waiters() >= 1 }, 10*time.Second) // the drain's timer
+	h.clk.Advance(30 * time.Second)
+	if err := <-stopped; !errors.Is(err, processor.ErrDrainTimeout) {
+		t.Fatalf("Run = %v, want ErrDrainTimeout", err)
+	}
+	if n := h.cons.count(); n != 0 {
+		t.Errorf("%d records committed without being stored", n)
+	}
+}
+
+// TestPipeline_RevokeDrainsCommitsAndRefuses: Revoked waits for the partition's in-flight batch,
+// commits it, and afterwards the partition's records are no longer taken.
+func TestPipeline_RevokeDrainsCommitsAndRefuses(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, []*kgo.Record{rec(0, 0, tickValue("a", "ACME", "1", now.Add(-time.Minute), 1))})
+	h.store.gate = make(chan struct{})
+	p, stop := h.startRun(t, baseConfig())
+	tc.WaitFor(t, func() bool { h.cons.mu.Lock(); defer h.cons.mu.Unlock(); return h.cons.polled == 1 }, 10*time.Second)
+	revoked := make(chan struct{})
+	go func() { p.Revoked(t.Context(), []int32{0}); close(revoked) }()
+	select {
+	case <-revoked:
+		t.Fatal("Revoked returned with the partition's batch still in flight")
+	case <-time.After(50 * time.Millisecond): //nolint:forbidigo // a bounded check that Revoked is still waiting
+	}
+	close(h.store.gate)
+	<-revoked
+	if n := h.cons.count(); n != 1 {
+		t.Errorf("committed %d after the revoke, want the drained record", n)
+	}
+	h.cons.mu.Lock()
+	h.cons.batches = append(h.cons.batches, []*kgo.Record{rec(0, 1, tickValue("b", "ACME", "1", now.Add(-time.Minute), 1))})
+	h.cons.mu.Unlock()
+	tc.WaitFor(t, func() bool { h.cons.mu.Lock(); defer h.cons.mu.Unlock(); return h.cons.polled == 2 }, 10*time.Second)
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.store.rows) != 1 || h.cons.count() != 1 {
+		t.Errorf("rows %d, committed %d after a record of the revoked partition; want it refused", len(h.store.rows), h.cons.count())
+	}
+}
+
+// TestPipeline_SustainedDatabaseFailureFlipsReadiness: /readyz turns unready once writes have
+// failed for 10 s, and ready again once one succeeds.
+func TestPipeline_SustainedDatabaseFailureFlipsReadiness(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, manyBatches(1)...)
+	h.store.fail = errors.New("connection refused")
+	p, stop := h.startRun(t, baseConfig())
+	for i := 0; testutil.ToFloat64(h.m.BatchFailures.WithLabelValues("db")) < 1; i++ {
+		tc.WaitFor(t, func() bool {
+			return h.clk.Waiters() >= 1 || testutil.ToFloat64(h.m.BatchFailures.WithLabelValues("db")) >= 1
+		}, 10*time.Second)
+	}
+	if err := p.Ready(t.Context()); err != nil {
+		t.Errorf("unready after one failure: %v", err)
+	}
+	for p.Ready(t.Context()) == nil { // retries back off on the fake clock
+		tc.WaitFor(t, func() bool { return h.clk.Waiters() >= 1 }, 10*time.Second)
+		h.clk.Advance(5 * time.Second)
+	}
+	h.store.mu.Lock()
+	h.store.fail = nil
+	h.store.mu.Unlock()
+	// Wake the backoff whenever it sleeps: a single Advance can land before the worker registers
+	// its sleep, and the fake clock would then never wake it.
+	tc.WaitFor(t, func() bool {
+		if p.Ready(t.Context()) == nil {
+			return true
+		}
+		if h.clk.Waiters() >= 1 {
+			h.clk.Advance(10 * time.Second)
+		}
+		return false
+	}, 10*time.Second)
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestPipeline_SlowRevokeStillCommitsWhatIsDurable (05.06 review): when a revoked partition's
+// last batch does not drain in time, the batches before it, already durable, are still committed.
+func TestPipeline_SlowRevokeStillCommitsWhatIsDurable(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, manyBatches(1)...)
+	cfg := baseConfig()
+	cfg.ShutdownTimeout = 200 * time.Millisecond
+	cfg.CommitInterval = time.Hour // only the revoke commits
+	p, stop := h.startRun(t, cfg)
+	tc.WaitFor(t, func() bool { h.store.mu.Lock(); defer h.store.mu.Unlock(); return len(h.store.rows) == 1 }, 10*time.Second)
+	h.store.mu.Lock()
+	h.store.gate = make(chan struct{}) // the next batch gets stuck
+	h.store.mu.Unlock()
+	h.cons.mu.Lock()
+	h.cons.batches = append(h.cons.batches, []*kgo.Record{rec(0, 1, tickValue("stuck", "ACME", "1", now.Add(-time.Minute), 1))})
+	h.cons.mu.Unlock()
+	tc.WaitFor(t, func() bool { h.cons.mu.Lock(); defer h.cons.mu.Unlock(); return h.cons.polled == 2 }, 10*time.Second)
+	p.Revoked(t.Context(), []int32{0}) // waits 200 ms for the stuck batch, in real time
+	if n := h.cons.count(); n != 1 {
+		t.Errorf("committed %d after a slow revoke; want the durable first record", n)
+	}
+	h.store.mu.Lock()
+	close(h.store.gate)
+	h.store.mu.Unlock()
+	if err := stop(); err != nil {
+		t.Fatal(err)
 	}
 }

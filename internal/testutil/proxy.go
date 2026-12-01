@@ -2,24 +2,37 @@ package testutil
 
 import (
 	"context"
-	"io"
 	"net"
 	"net/url"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/daishakpatel/flowforge/internal/clock"
 )
 
 // Proxy forwards TCP connections to a target, and a test can Cut it to make the target look
 // down: open connections drop and new ones are refused until Restore. It simulates a database
-// outage without stopping a container other tests share (task 03.04).
+// outage without stopping a container other tests share (task 03.04). SetLatency delays every
+// chunk it forwards, simulating a slow database (task 05.06).
 type Proxy struct {
 	ln     net.Listener
 	target string
 
-	mu    sync.Mutex
-	down  bool
-	conns map[net.Conn]struct{}
-	wg    sync.WaitGroup
+	stop context.Context // cancelled at cleanup: ends injected delays
+
+	mu      sync.Mutex
+	down    bool
+	latency time.Duration
+	conns   map[net.Conn]struct{}
+	wg      sync.WaitGroup
+}
+
+// SetLatency delays each chunk forwarded in either direction by d from now on (0 removes it).
+func (p *Proxy) SetLatency(d time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.latency = d
 }
 
 // NewProxy starts a Proxy to target (host:port) on a loopback port; it stops in t.Cleanup.
@@ -29,10 +42,12 @@ func NewProxy(t testing.TB, target string) *Proxy {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &Proxy{ln: ln, target: target, conns: map[net.Conn]struct{}{}}
+	stop, cancel := context.WithCancel(context.Background())
+	p := &Proxy{ln: ln, target: target, conns: map[net.Conn]struct{}{}, stop: stop}
 	p.wg.Add(1)
 	go p.accept()
 	t.Cleanup(func() {
+		cancel()
 		_ = ln.Close() // ends accept
 		p.Cut()
 		p.wg.Wait()
@@ -112,6 +127,23 @@ func (p *Proxy) track(a, b net.Conn) bool {
 
 func (p *Proxy) pipe(dst, src net.Conn) {
 	defer p.wg.Done()
-	_, _ = io.Copy(dst, src) // ends when either side closes
-	_, _ = dst.Close(), src.Close()
+	defer func() { _, _ = dst.Close(), src.Close() }()
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := src.Read(buf)
+		if n > 0 {
+			p.mu.Lock()
+			d := p.latency
+			p.mu.Unlock()
+			if d > 0 {
+				_ = clock.Real{}.Sleep(p.stop, d) // the injected delay; cleanup ends it
+			}
+			if _, werr := dst.Write(buf[:n]); werr != nil {
+				return
+			}
+		}
+		if err != nil {
+			return // either side closed
+		}
+	}
 }

@@ -23,13 +23,15 @@ flowchart LR
 
 ## One batch
 
-`Pipeline.Run` loops over batches until its context ends:
+Since 05.06, `Pipeline.Run` runs bounded stages (fetch → decode → persist → ack tracker → commit),
+several batches in flight; the stages, backpressure, rebalances and shutdown are in
+[stream-backpressure.md](stream-backpressure.md). A batch is one partition's records from one
+poll, and goes through these steps:
 
 1. **Poll.** One `Consumer.Poll` returns at most `FF_STREAM_BATCH_SIZE` records (500) and waits at
    most `FF_STREAM_BATCH_MAX_WAIT` (200 ms). It returns as soon as records are buffered, so a batch
-   can be smaller than the limit. A batch is never built from several polls: `Poll` releases the
-   previous poll's partitions for rebalancing (05.01's `BlockRebalanceOnPoll`), so the records of
-   one batch must be committed before the next poll.
+   can be smaller than the limit. The fetch splits them by partition; each partition always goes
+   to the same decode and persist worker, so its batches stay in offset order.
 2. **Plan.** This step runs once per batch, so every retry repeats the same decisions. The
    partitions' state (`market_ingest_state`: stored offset, latest event time) is read first. It is
    one small query, and it means a partition just taken over from another group member is judged
@@ -47,7 +49,9 @@ flowchart LR
    `flowforge-processor` the sink is the aggregator, which writes the durable dirty set
    ([stream-aggregation.md](stream-aggregation.md)); while that set is full it fails, and the batch
    waits uncommitted.
-6. **Commit** the batch's offsets.
+6. **Acknowledge** the batch to the ack tracker, which commits each partition's offsets up to its
+   oldest unfinished batch, at most once per `FF_STREAM_COMMIT_INTERVAL` (1 s), and synchronously on
+   a revoke and on shutdown.
 
 Each of steps 3–5, and the state read, is **retried until it succeeds**, with a 100 ms backoff that
 doubles to a 10 s cap (`flowforge_stream_batch_failures_total{stage}`). A poll that fails without
@@ -55,7 +59,7 @@ records backs off the same way (`stage="poll"`).
 
 Metrics are counted only after the batch is stored. DLQ counts are also delayed, so a batch redone
 after a crash before that point is counted once. A step is never skipped. When the context ends
-mid-batch, `Run` returns without committing.
+mid-batch, `Run` drains for up to `FF_SHUTDOWN_TIMEOUT` and commits what became durable.
 
 ### Commit rule
 
@@ -66,10 +70,10 @@ at-least-once. A crash anywhere before the commit redelivers the batch to the ne
 - re-publishes the same DLQ records with the same ids;
 - marks the same windows dirty again.
 
-A failed commit is logged and not retried, since it usually means the partition moved to another
-member. The new owner redoes the batch as duplicates. The test `TestRun_KillNineMidRunThenRestart`
-covers this end to end: it SIGKILLs the processor mid-run, restarts it, and checks that rows equal
-the unique events with no sequence gaps.
+A failed commit is logged and counted (`flowforge_stream_commits_total{result="error"}`); the next
+commit carries the same offsets or newer. `TestRun_KillNineTwentyTimesThenRestart` covers this end
+to end: it SIGKILLs the processor 20 times mid-run, restarts it, and checks that rows equal the
+unique events with no sequence gaps.
 
 `market_ingest_state` is informational: offsets come from Kafka's group commits, not from this table.
 Its upsert never moves `last_offset` or `max_event_time` backwards, because it uses `GREATEST`.
@@ -161,8 +165,8 @@ compared them:
 `unnest` wins at this batch size. It is also one statement with no temp-table DDL, and it lives in
 sqlc (`internal/persistence/mdqueries/ticks.sql`, generated into `internal/persistence/mdsqlc`).
 sqlc cannot type a multi-argument `unnest(a, b, …)`, so the query uses one `unnest` per column in
-the select list, which Postgres zips row by row. COPY may overtake it for batches far above 500.
-05.06 revisits the batch size.
+the select list, which Postgres zips row by row. COPY may overtake it for batches far above 500;
+since 05.06 a batch is one partition's share of a poll, so batches are smaller than 500, not larger.
 
 ## Configuration and operations
 
@@ -190,5 +194,4 @@ uncommitted, and the processor leaves the group.
 - `flowforge_stream_late_events_total{disposition}`
 - `flowforge_stream_batch_failures_total{stage}`
 - `flowforge_stream_db_write_seconds`
-
-Consumer lag and backpressure arrive with 05.06.
+- the stages' metrics (05.06): see [stream-backpressure.md](stream-backpressure.md).

@@ -92,6 +92,12 @@ Defaults are dev-only. "—" means there is no default.
 | `FF_STREAM_MAX_LATENESS` | `10m` | positive; how long a closed window takes late ticks before they go to the DLQ as `too_late` | `Processor` |
 | `FF_STREAM_PROVISIONAL_INTERVAL` | `5s` | positive; how often the aggregator recomputes dirty windows ([stream aggregation](architecture/stream-aggregation.md)) | `Processor` |
 | `FF_STREAM_DIRTY_MAX` | `100000` | positive; dirty windows at which the processor's batches wait (backpressure) | `Processor` |
+| `FF_STREAM_QUEUE_DEPTH` | `4` | positive; batches each stage worker's queue holds; fetch pauses at 3/4 of the total, resumes at 1/4 ([backpressure](architecture/stream-backpressure.md)) | `Processor` |
+| `FF_STREAM_DECODE_WORKERS` | `2` | positive; decode workers (a partition always goes to the same one) ([backpressure](architecture/stream-backpressure.md)) | `Processor` |
+| `FF_STREAM_PERSIST_WORKERS` | `4` | positive; persist workers: the bound on concurrent TimescaleDB writes ([backpressure](architecture/stream-backpressure.md)) | `Processor` |
+| `FF_STREAM_COMMIT_INTERVAL` | `1s` | positive; offsets are committed at most this often (and on revoke and shutdown) ([backpressure](architecture/stream-backpressure.md)) | `Processor` |
+| `FF_SHUTDOWN_TIMEOUT` | `30s` | positive; the drain's bound on SIGTERM and on a partition revoke ([backpressure](architecture/stream-backpressure.md)) | `Processor` |
+| `FF_STREAM_SESSION_TIMEOUT` | `45s` | positive; Kafka group session timeout: how long a dead processor keeps its partitions (broker minimum 6s) ([backpressure](architecture/stream-backpressure.md)) | `Processor` |
 | `FF_STREAM_KEEP_RAW` | `false` | oneof `true false`; store each record's value in `market_ticks.raw` (debugging) | `Processor` |
 | `FF_WORKER_LEASE_TTL` | `15s` | positive | `API`, `Worker`, `Scheduler` (recovery) |
 | `FF_WORKER_HEARTBEAT` | `5s` | positive, < lease TTL/2 | `API`, `Worker`, `Scheduler` (recovery) |

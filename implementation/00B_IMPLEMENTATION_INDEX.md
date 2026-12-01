@@ -526,7 +526,7 @@ Tick when the task's completion report exists and all acceptance criteria are me
 - [x] `05.03` Deterministic tick generator, historical loader and Kafka producer — `phase-05-kafka-marketdata/05.03_tick_generator_loader_producer.md`
 - [x] `05.04` Stream processor: consume, validate/normalize, DLQ, persisted dedupe — `phase-05-kafka-marketdata/05.04_processor_consume_validate_persist.md`
 - [x] `05.05` Event-time windowed aggregation with late-data recompute and idempotent upserts — `phase-05-kafka-marketdata/05.05_windowed_aggregation_recompute.md`
-- [ ] `05.06` Backpressure, rebalance-safe offset commits and graceful shutdown — `phase-05-kafka-marketdata/05.06_backpressure_offsets_shutdown.md`
+- [x] `05.06` Backpressure, rebalance-safe offset commits and graceful shutdown — `phase-05-kafka-marketdata/05.06_backpressure_offsets_shutdown.md`
 - [ ] `05.07` Replay and backfill service (offset/time/symbol/range) with isolated consumer group — `phase-05-kafka-marketdata/05.07_replay_backfill.md`
 - [ ] `05.08` Outbox relay Kafka publisher for workflow events (flowforge.workflow-events, flowforge.task-events) — `phase-05-kafka-marketdata/05.08_kafka_outbox_publisher.md`
 - [ ] `05.09` Market-data analytics API, pipeline monitoring and data-quality check — `phase-05-kafka-marketdata/05.09_marketdata_api_monitoring_quality.md`

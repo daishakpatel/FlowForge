@@ -5,12 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/daishakpatel/flowforge/internal/clock"
-	"github.com/daishakpatel/flowforge/internal/kafka"
 	"github.com/daishakpatel/flowforge/internal/stream/domain"
 	"github.com/daishakpatel/flowforge/pkg/events"
 )
@@ -19,10 +20,12 @@ import (
 // usual, but the wait is not logged or counted as a failure (aggregator.ErrBacklogFull wraps it).
 var ErrBackpressure = errors.New("backpressure")
 
-// Consumer is the part of *kafka.Consumer the pipeline uses.
+// Consumer is the part of *kafka.Consumer (kafka.NewStreamConsumer) the pipeline uses.
 type Consumer interface {
 	Poll(ctx context.Context, maxRecords int) ([]*kgo.Record, error)
-	Commit(ctx context.Context, recs ...*kgo.Record) error
+	CommitOffsets(ctx context.Context, next map[int32]int64) error
+	PauseFetch()
+	ResumeFetch()
 }
 
 // DirtyWindow is an aggregate window that a batch added ticks to.
@@ -41,31 +44,70 @@ type noSink struct{}
 
 func (noSink) MarkDirty(context.Context, []DirtyWindow) error { return nil }
 
-// Config is the pipeline's behaviour (config.Processor supplies it).
+// Config is the pipeline's behaviour (config.Processor supplies it). Zero stage settings take the
+// defaults in withDefaults.
 type Config struct {
 	Group, Topic, InvalidTopic   string
-	BatchSize                    int
-	BatchMaxWait                 time.Duration
+	BatchSize                    int           // records per poll (FF_STREAM_BATCH_SIZE)
+	BatchMaxWait                 time.Duration // longest wait for a poll (FF_STREAM_BATCH_MAX_WAIT)
 	AllowedLateness, MaxLateness time.Duration
 	KeepRaw                      bool
+	QueueDepth                   int           // batches each stage worker's queue holds (FF_STREAM_QUEUE_DEPTH)
+	DecodeWorkers                int           // FF_STREAM_DECODE_WORKERS
+	PersistWorkers               int           // FF_STREAM_PERSIST_WORKERS; at most the DB pool's connections
+	CommitInterval               time.Duration // at most one commit per interval; 0 (tests only: the config requires > 0) after every batch
+	ShutdownTimeout              time.Duration // the drain's bound on shutdown and on a revoke (FF_SHUTDOWN_TIMEOUT)
+	BacklogMax                   int           // fetch pauses while Deps.Backlog() reaches this; 0 ignores the backlog
 }
 
-// Deps are the pipeline's collaborators. Sink and Logger are optional.
+func (c Config) withDefaults() Config {
+	if c.QueueDepth <= 0 {
+		c.QueueDepth = 4
+	}
+	if c.DecodeWorkers <= 0 {
+		c.DecodeWorkers = 2
+	}
+	if c.PersistWorkers <= 0 {
+		c.PersistWorkers = 4
+	}
+	if c.ShutdownTimeout <= 0 {
+		c.ShutdownTimeout = 30 * time.Second
+	}
+	return c
+}
+
+// Deps are the pipeline's collaborators. Sink, Backlog and Logger are optional.
 type Deps struct {
-	Consumer Consumer
 	DLQ      Publisher
 	Store    Store
 	Sink     WindowSink
+	Backlog  func() int // the sink's backlog (aggregator.Backlog), for backpressure
 	Registry *events.Registry
 	Clock    clock.Clock
 	Metrics  *Metrics
 	Logger   *slog.Logger
 }
 
-// Pipeline consumes, validates and stores ticks, one batch at a time (FR-KAFKA-06/07).
+// Pipeline consumes, validates and stores ticks in bounded stages (FR-KAFKA-06/07/11/12; task
+// 05.06): docs/architecture/stream-backpressure.md. It is the stream consumer's
+// kafka.Rebalancer (rebalance.go).
 type Pipeline struct {
 	cfg Config
 	Deps
+	acks *ackTracker
+
+	// commitMu serializes commits: the batched commits of the workers and the synchronous ones of
+	// a revoke and of shutdown. Held during a revoke's commit, it keeps a stale snapshot of a
+	// revoked partition from being committed after the revoke (which could move the next owner's
+	// offset backwards).
+	commitMu   sync.Mutex
+	cons       Consumer  // under commitMu; set by Run
+	lastCommit time.Time // under commitMu
+
+	paused         bool         // fetch goroutine only
+	dbFailingSince atomic.Int64 // unix nanos of the first DB failure of the current streak; 0 when healthy
+	fatalMu        sync.Mutex
+	fatal          error // a bug that stopped the pipeline (under fatalMu)
 }
 
 // New returns a pipeline; Run starts it.
@@ -76,50 +118,10 @@ func New(cfg Config, d Deps) *Pipeline {
 	if d.Logger == nil {
 		d.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &Pipeline{cfg: cfg, Deps: d}
+	return &Pipeline{cfg: cfg.withDefaults(), Deps: d, acks: newAckTracker()}
 }
 
-// Run processes batches until ctx ends, then returns nil; a batch in flight is abandoned
-// uncommitted, so its records are redelivered. Per batch: poll at most BatchSize records for at
-// most BatchMaxWait; decode and classify each; publish the rejects to the DLQ; store the ticks and
-// the partitions' ingest state in one transaction; mark the touched windows dirty; then commit the
-// offsets. A failing step is retried with backoff, never skipped, so nothing is committed before
-// it is durable (docs/architecture/stream-processor.md).
-func (p *Pipeline) Run(ctx context.Context) error {
-	pollFailures := 0
-	for ctx.Err() == nil {
-		pctx, cancel := context.WithTimeout(ctx, p.cfg.BatchMaxWait)
-		recs, err := p.Consumer.Poll(pctx, p.cfg.BatchSize)
-		cancel()
-		switch {
-		case errors.Is(err, kafka.ErrClosed):
-			return err
-		case err != nil:
-			p.Logger.WarnContext(ctx, "stream: poll failed", "err", err, "records", len(recs))
-			if len(recs) == 0 { // an error returned at once would otherwise spin
-				p.Metrics.BatchFailures.WithLabelValues(stagePoll).Inc()
-				if p.Clock.Sleep(ctx, backoff(pollFailures)) != nil {
-					return nil
-				}
-				pollFailures++
-				continue
-			}
-		}
-		pollFailures = 0
-		if len(recs) == 0 {
-			continue
-		}
-		if err := p.handle(ctx, recs); err != nil {
-			if ctx.Err() != nil {
-				return nil // ctx ended mid-batch; the batch stays uncommitted
-			}
-			return err // a bug (a DLQ record that fails its own schema): stop rather than skip records
-		}
-	}
-	return nil
-}
-
-// batch is what one poll decided: computed once, so every retry of its side effects is the same.
+// batch is what one unit decided: computed once, so every retry of its side effects is the same.
 type batch struct {
 	dlq    []*kgo.Record
 	rows   []Row
@@ -130,7 +132,9 @@ type batch struct {
 	late       int // stored late (recompute)
 }
 
-func (p *Pipeline) handle(ctx context.Context, recs []*kgo.Record) error {
+// handle makes one unit durable: DLQ records, then ticks and ingest state, then dirty windows.
+// Every step is retried until it succeeds or ctx ends; it returns ctx's error, or a bug's.
+func (p *Pipeline) handle(ctx context.Context, u *unit) error {
 	var states map[int32]PartitionState
 	if err := p.retry(ctx, stageDB, func() (err error) {
 		states, err = p.Store.States(ctx)
@@ -138,7 +142,7 @@ func (p *Pipeline) handle(ctx context.Context, recs []*kgo.Record) error {
 	}); err != nil {
 		return err
 	}
-	b, err := p.plan(recs, newWatermarks(states))
+	b, err := p.plan(u, newWatermarks(states))
 	if err != nil {
 		return err
 	}
@@ -171,32 +175,18 @@ func (p *Pipeline) handle(ctx context.Context, recs []*kgo.Record) error {
 			return err
 		}
 	}
-	if err := p.Consumer.Commit(ctx, recs...); err != nil {
-		// Everything is durable and idempotent: the next owner of these records redoes them as
-		// duplicates. Not retried here, since a failed commit usually means the partition moved.
-		p.Logger.WarnContext(ctx, "stream: commit failed; the batch will be redelivered", "err", err, "records", len(recs))
-	}
 	return nil
 }
 
-// plan decodes and classifies recs (of one poll, each partition in offset order) against the
-// partitions' stored state.
-func (p *Pipeline) plan(recs []*kgo.Record, marks watermarks) (batch, error) {
-	now := p.Clock.Now()
+// plan classifies a decoded unit (one partition, offset order) against the partition's stored
+// state.
+func (p *Pipeline) plan(u *unit, marks watermarks) (batch, error) {
 	b := batch{dlqReasons: map[domain.Reason]int{}}
-	states := map[int32]*PartitionState{}
+	st := PartitionState{Partition: u.tk.partition}
 	seen := map[DirtyWindow]bool{}
-	var order []int32
-	for _, r := range recs {
-		st := states[r.Partition]
-		if st == nil {
-			st = &PartitionState{Partition: r.Partition}
-			states[r.Partition] = st
-			order = append(order, r.Partition)
-		}
+	for i, r := range u.recs {
 		st.LastOffset = max(st.LastOffset, r.Offset)
-
-		t, reason, detail := Decode(p.Registry, r.Value, now)
+		t, reason, detail := u.dec[i].tick, u.dec[i].reason, u.dec[i].detail
 		late := false
 		if reason == domain.ReasonNone {
 			switch marks.classify(r.Partition, t, p.cfg.AllowedLateness, p.cfg.MaxLateness) {
@@ -213,7 +203,7 @@ func (p *Pipeline) plan(recs []*kgo.Record, marks watermarks) (batch, error) {
 			}
 		}
 		if reason != domain.ReasonNone {
-			d, err := dlqRecord(p.Registry, p.cfg.InvalidTopic, r, reason, detail, now)
+			d, err := dlqRecord(p.Registry, p.cfg.InvalidTopic, r, reason, detail, u.now)
 			if err != nil {
 				return batch{}, err
 			}
@@ -235,9 +225,7 @@ func (p *Pipeline) plan(recs []*kgo.Record, marks watermarks) (batch, error) {
 		}
 		b.markDirty(t, seen)
 	}
-	for _, part := range order {
-		b.states = append(b.states, *states[part])
-	}
+	b.states = []PartitionState{st}
 	return b, nil
 }
 
@@ -253,7 +241,7 @@ func (b *batch) markDirty(t domain.Tick, seen map[DirtyWindow]bool) {
 }
 
 // retry runs op until it succeeds, waiting a capped, doubling backoff after each failure; it
-// returns an error only when ctx ends.
+// returns an error only when ctx ends. DB failures also feed readiness (Ready).
 func (p *Pipeline) retry(ctx context.Context, stage string, op func() error) error {
 	for failures := 0; ; failures++ {
 		if err := ctx.Err(); err != nil {
@@ -261,6 +249,9 @@ func (p *Pipeline) retry(ctx context.Context, stage string, op func() error) err
 		}
 		err := op()
 		if err == nil {
+			if stage == stageDB {
+				p.dbFailingSince.Store(0)
+			}
 			return nil
 		}
 		if ctx.Err() != nil {
@@ -270,6 +261,9 @@ func (p *Pipeline) retry(ctx context.Context, stage string, op func() error) err
 		if errors.Is(err, ErrBackpressure) { // waiting, not failing
 			p.Logger.DebugContext(ctx, "stream: batch waits for backpressure", "stage", stage, "err", err, "backoff", wait)
 		} else {
+			if stage == stageDB {
+				p.dbFailingSince.CompareAndSwap(0, p.Clock.Now().UnixNano())
+			}
 			p.Metrics.BatchFailures.WithLabelValues(stage).Inc()
 			p.Logger.WarnContext(ctx, "stream: batch step failed; retrying", "stage", stage, "err", err, "attempt", failures+1, "backoff", wait)
 		}

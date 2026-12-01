@@ -22,6 +22,15 @@ type Processor struct {
 	// is the dirty-set size at which the processor's batches wait (backpressure).
 	ProvisionalInterval time.Duration `env:"FF_STREAM_PROVISIONAL_INTERVAL" default:"5s" validate:"positive"`
 	DirtyMax            int           `env:"FF_STREAM_DIRTY_MAX" default:"100000" validate:"positive"`
+	// The staged pipeline (05.06): queue depth per stage worker (in batches), the worker counts
+	// (persist workers bound the concurrent DB writes), how often offsets are committed, the
+	// drain's bound on shutdown and on a revoke, and the group session timeout.
+	QueueDepth      int           `env:"FF_STREAM_QUEUE_DEPTH" default:"4" validate:"positive"`
+	DecodeWorkers   int           `env:"FF_STREAM_DECODE_WORKERS" default:"2" validate:"positive"`
+	PersistWorkers  int           `env:"FF_STREAM_PERSIST_WORKERS" default:"4" validate:"positive"`
+	CommitInterval  time.Duration `env:"FF_STREAM_COMMIT_INTERVAL" default:"1s" validate:"positive"`
+	ShutdownTimeout time.Duration `env:"FF_SHUTDOWN_TIMEOUT" default:"30s" validate:"positive"`
+	SessionTimeout  time.Duration `env:"FF_STREAM_SESSION_TIMEOUT" default:"45s" validate:"positive"`
 	// KeepRaw stores each record's original value in market_ticks.raw, for debugging.
 	KeepRaw string `env:"FF_STREAM_KEEP_RAW" default:"false" validate:"oneof=true false"`
 }

@@ -429,3 +429,13 @@ Format: Context → Decision → Alternatives considered → Consequences.
   - **New config** `FF_STREAM_PROVISIONAL_INTERVAL` (5 s) and `FF_STREAM_DIRTY_MAX`; **new metrics** in 00E §11.1.
 - **Why:** an in-memory set loses work on a crash after the offset commit, which breaks FR-KAFKA-10; a status derived from ingest state would differ between replays.
 - **Impact:** additive (a new table and index, new config and metrics). 05.06 reads `Aggregator.Backlog` for its pause/resume; 05.07's replays mark windows through the same `MarkDirty`.
+
+### ADR-011 amendment — 05.06 — 2026-11-30
+- **What:**
+  - **Commits are tracked per partition, not per poll:** the processor runs bounded stages with several batches in flight, and an ack tracker commits each partition's offsets only up to its oldest unfinished batch, at most once per `FF_STREAM_COMMIT_INTERVAL` (1 s), and synchronously on a revoke and at shutdown. Commit-after-write is unchanged: no offset is committed before it and every lower offset of its partition are durable.
+  - **A second consumer flavour,** `kafka.NewStreamConsumer`: cooperative-sticky balancing, no `BlockRebalanceOnPoll`, and a `kafka.Rebalancer` whose `Revoked` drains (within `FF_SHUTDOWN_TIMEOUT`) and commits before the partitions move. 05.01's `NewConsumer` is unchanged.
+  - **Backpressure pauses the fetch** while the fullest stage queue is at 3/4 of its depth or the aggregator's dirty set at its cap, and resumes at 1/4 and below 90 %.
+  - **Readiness:** `/readyz` fails once TimescaleDB writes have failed for 10 s.
+  - **New config** `FF_STREAM_QUEUE_DEPTH`, `FF_STREAM_DECODE_WORKERS`, `FF_STREAM_PERSIST_WORKERS`, `FF_STREAM_COMMIT_INTERVAL`, `FF_SHUTDOWN_TIMEOUT` and `FF_STREAM_SESSION_TIMEOUT`; **new metrics** `flowforge_stream_backpressure_pauses_total`, `flowforge_stream_queued_batches` and `flowforge_stream_commits_total{result}` (00E §6, §11.1).
+- **Why:** FR-KAFKA-11/12. A per-poll commit loop cannot run batches in parallel or drain on a revoke.
+- **Impact:** delivery stays at least once; up to one commit interval of processed records is read again after a crash. `processor.Pipeline.Run` now takes the consumer (`Run(ctx, cons)`), and `processor.Deps` no longer carries it (the pipeline is the consumer's `Rebalancer`).

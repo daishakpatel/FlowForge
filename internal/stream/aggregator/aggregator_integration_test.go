@@ -286,17 +286,17 @@ func TestEndToEnd_LateTicksAndPublishing(t *testing.T) {
 	}
 	publish(vals...)
 
-	cons, err := kafka.NewConsumer(k.Config(), "live", ticksTopic)
-	if err != nil {
-		t.Fatal(err)
-	}
 	pm, _ := processor.NewMetrics(obs.NewRegistry())
 	p := processor.New(processor.Config{Group: "live", Topic: ticksTopic, InvalidTopic: invalidTopic, BatchSize: 500, BatchMaxWait: 100 * time.Millisecond,
 		AllowedLateness: 30 * time.Second, MaxLateness: 10 * time.Minute},
-		processor.Deps{Consumer: cons, DLQ: kp, Store: processor.NewPGStore(e.pool, "live", ticksTopic, clock.Real{}.Now), Sink: e.agg, Registry: reg, Clock: clock.Real{}, Metrics: pm})
+		processor.Deps{DLQ: kp, Store: processor.NewPGStore(e.pool, "live", ticksTopic, clock.Real{}.Now), Sink: e.agg, Registry: reg, Clock: clock.Real{}, Metrics: pm})
+	cons, err := kafka.NewStreamConsumer(k.Config(), "live", ticksTopic, p, kafka.StreamOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{}, 2)
-	go func() { _ = p.Run(ctx); done <- struct{}{} }()
+	go func() { _ = p.Run(ctx, cons); done <- struct{}{} }()
 	go func() { _ = e.agg.Run(ctx); done <- struct{}{} }()
 	defer func() { cancel(); <-done; <-done; cons.Close() }()
 

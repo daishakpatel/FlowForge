@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 type env struct {
 	k              *kafkatest.Broker
 	ticks, invalid string
+	dsn            string
 	pool           *pgxpool.Pool
 	kp             *kafka.Producer
 	reg            *events.Registry
@@ -55,7 +57,7 @@ func newEnv(t *testing.T, partitions int32) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &env{k: k, ticks: k.Topic(t, partitions), invalid: k.Topic(t, 1), pool: pool, kp: kp, reg: reg,
+	return &env{k: k, ticks: k.Topic(t, partitions), invalid: k.Topic(t, 1), dsn: db.DSN, pool: pool, kp: kp, reg: reg,
 		now: clock.Real{}.Now().UTC().Truncate(time.Millisecond)}
 }
 
@@ -73,29 +75,47 @@ func (e *env) publish(t *testing.T, values ...[]byte) {
 // start runs a pipeline as group until the test ends; it returns its metrics.
 func (e *env) start(t *testing.T, group string) *processor.Metrics {
 	t.Helper()
-	cons, err := kafka.NewConsumer(e.k.Config(), group, e.ticks)
-	if err != nil {
-		t.Fatal(err)
-	}
+	m, stop := e.startWith(t, group, e.pool)
+	t.Cleanup(func() {
+		if err := stop(); err != nil {
+			t.Errorf("Run: %v", err)
+		}
+	})
+	return m
+}
+
+// startWith runs a pipeline as group on pool, with optional config changes, until stop (which
+// returns Run's error after the consumer left the group).
+func (e *env) startWith(t *testing.T, group string, pool *pgxpool.Pool, mutate ...func(*processor.Config)) (*processor.Metrics, func() error) {
+	t.Helper()
 	m, err := processor.NewMetrics(obs.NewRegistry())
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := processor.New(processor.Config{Group: group, Topic: e.ticks, InvalidTopic: e.invalid, BatchSize: 500,
-		BatchMaxWait: 200 * time.Millisecond, AllowedLateness: 30 * time.Second, MaxLateness: 10 * time.Minute},
-		processor.Deps{Consumer: cons, DLQ: e.kp, Store: processor.NewPGStore(e.pool, group, e.ticks, clock.Real{}.Now),
-			Registry: e.reg, Clock: clock.Real{}, Metrics: m, Logger: slog.New(slog.NewTextHandler(t.Output(), nil))})
+	cfg := processor.Config{Group: group, Topic: e.ticks, InvalidTopic: e.invalid, BatchSize: 500,
+		BatchMaxWait: 200 * time.Millisecond, AllowedLateness: 30 * time.Second, MaxLateness: 10 * time.Minute}
+	for _, f := range mutate {
+		f(&cfg)
+	}
+	p := processor.New(cfg, processor.Deps{DLQ: e.kp, Store: processor.NewPGStore(pool, group, e.ticks, clock.Real{}.Now),
+		Registry: e.reg, Clock: clock.Real{}, Metrics: m, Logger: slog.New(slog.NewTextHandler(t.Output(), nil))})
+	cons, err := kafka.NewStreamConsumer(e.k.Config(), group, e.ticks, p, kafka.StreamOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- p.Run(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-done; err != nil {
-			t.Errorf("Run: %v", err)
-		}
-		cons.Close()
-	})
-	return m
+	go func() { done <- p.Run(ctx, cons) }()
+	var once sync.Once
+	var runErr error
+	return m, func() error {
+		once.Do(func() {
+			cancel()
+			runErr = <-done
+			cons.Close()
+		})
+		return runErr
+	}
 }
 
 func (e *env) rows(t *testing.T) int {

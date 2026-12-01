@@ -36,6 +36,10 @@ type Metrics struct {
 	Late          *prometheus.CounterVec // flowforge_stream_late_events_total{disposition}
 	BatchFailures *prometheus.CounterVec // flowforge_stream_batch_failures_total{stage}
 	DBWrite       prometheus.Observer    // flowforge_stream_db_write_seconds
+	Backpressure  prometheus.Gauge       // flowforge_stream_backpressure_active: 1 while the fetch is paused
+	Pauses        prometheus.Counter     // flowforge_stream_backpressure_pauses_total
+	Queued        prometheus.Gauge       // flowforge_stream_queued_batches: batches waiting in the stage queues
+	Commits       *prometheus.CounterVec // flowforge_stream_commits_total{result}: ok, error
 }
 
 func reasonValues() []string {
@@ -84,8 +88,34 @@ func NewMetrics(reg *obs.Registry) (*Metrics, error) {
 	if err != nil {
 		return nil, fmt.Errorf("stream metrics: %w", err)
 	}
+	gauge := func(name, help string) (prometheus.Gauge, error) {
+		g, err := reg.Gauge(prometheus.GaugeOpts{Name: name, Help: help})
+		if err != nil {
+			return nil, fmt.Errorf("stream metrics: %w", err)
+		}
+		return g.WithLabelValues(), nil
+	}
+	bp, err := gauge("flowforge_stream_backpressure_active", "1 while backpressure has paused the fetch, else 0.")
+	if err != nil {
+		return nil, err
+	}
+	queued, err := gauge("flowforge_stream_queued_batches", "Batches waiting in the processor's stage queues.")
+	if err != nil {
+		return nil, err
+	}
+	pauses, err := reg.Counter(prometheus.CounterOpts{Name: "flowforge_stream_backpressure_pauses_total", Help: "Times backpressure paused the fetch."})
+	if err != nil {
+		return nil, fmt.Errorf("stream metrics: %w", err)
+	}
+	commits, err := reg.Counter(prometheus.CounterOpts{Name: "flowforge_stream_commits_total", Help: "Offset commits, by result: ok, error (retried by the next commit)."}, "result")
+	if err != nil {
+		return nil, fmt.Errorf("stream metrics: %w", err)
+	}
+	commits.WithLabelValues("ok")
+	commits.WithLabelValues("error")
 	return &Metrics{
 		Inserted: vecs[0].WithLabelValues(), Duplicates: vecs[1].WithLabelValues(),
 		DLQ: vecs[2], Late: vecs[3], BatchFailures: vecs[4], DBWrite: h.WithLabelValues(),
+		Backpressure: bp, Pauses: pauses.WithLabelValues(), Queued: queued, Commits: commits,
 	}, nil
 }
