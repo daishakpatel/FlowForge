@@ -143,13 +143,18 @@ func (f *fakeStore) setState(s processor.PartitionState) {
 }
 
 type fakeSink struct {
-	mu sync.Mutex
-	ws []processor.DirtyWindow
+	mu   sync.Mutex
+	ws   []processor.DirtyWindow
+	busy int // answer backpressure this many times first
 }
 
 func (f *fakeSink) MarkDirty(_ context.Context, ws []processor.DirtyWindow) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.busy > 0 {
+		f.busy--
+		return fmt.Errorf("sink full: %w", processor.ErrBackpressure)
+	}
 	f.ws = append(f.ws, ws...)
 	return nil
 }
@@ -494,5 +499,36 @@ func TestPipeline_KeepRawStoresOnlyWhatJSONBAccepts(t *testing.T) {
 	}
 	if s := string(raw["surrogate"]); strings.Contains(s, `\ud800`) || !strings.Contains(s, "101.000000000000000001") {
 		t.Errorf("surrogate raw %s; want it re-encoded with the exact price", s)
+	}
+}
+
+// TestPipeline_BackpressureWaitsWithoutCountingFailures (05.05 review): a sink that is full
+// (processor.ErrBackpressure, e.g. aggregator.ErrBacklogFull) holds the batch uncommitted until it
+// accepts, without counting batch failures.
+func TestPipeline_BackpressureWaitsWithoutCountingFailures(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, []*kgo.Record{rec(0, 0, tickValue("e1", "ACME", "1", now.Add(-time.Minute), 1))})
+	h.sink.busy = 2
+	p := processor.New(baseConfig(), processor.Deps{Consumer: h.cons, DLQ: h.dlq, Store: h.store, Sink: h.sink, Registry: h.reg, Clock: h.clk, Metrics: h.m})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- p.Run(ctx) }()
+	for range 2 {
+		tc.WaitFor(t, func() bool { return h.clk.Waiters() >= 1 }, 10*time.Second)
+		h.cons.mu.Lock()
+		committed := len(h.cons.committed)
+		h.cons.mu.Unlock()
+		if committed != 0 {
+			t.Fatal("committed while the sink pushed back")
+		}
+		h.clk.Advance(time.Minute)
+	}
+	tc.WaitFor(t, func() bool { h.cons.mu.Lock(); defer h.cons.mu.Unlock(); return len(h.cons.committed) == 1 }, 10*time.Second)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if v := testutil.ToFloat64(h.m.BatchFailures.WithLabelValues("sink")); v != 0 {
+		t.Errorf("batch_failures{sink} = %v; backpressure is not a failure", v)
 	}
 }

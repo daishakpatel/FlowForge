@@ -15,6 +15,10 @@ import (
 	"github.com/daishakpatel/flowforge/pkg/events"
 )
 
+// ErrBackpressure means "wait", not "broken", when a step's error wraps it: the batch is retried as
+// usual, but the wait is not logged or counted as a failure (aggregator.ErrBacklogFull wraps it).
+var ErrBackpressure = errors.New("backpressure")
+
 // Consumer is the part of *kafka.Consumer the pipeline uses.
 type Consumer interface {
 	Poll(ctx context.Context, maxRecords int) ([]*kgo.Record, error)
@@ -262,9 +266,13 @@ func (p *Pipeline) retry(ctx context.Context, stage string, op func() error) err
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		p.Metrics.BatchFailures.WithLabelValues(stage).Inc()
 		wait := backoff(failures)
-		p.Logger.WarnContext(ctx, "stream: batch step failed; retrying", "stage", stage, "err", err, "attempt", failures+1, "backoff", wait)
+		if errors.Is(err, ErrBackpressure) { // waiting, not failing
+			p.Logger.DebugContext(ctx, "stream: batch waits for backpressure", "stage", stage, "err", err, "backoff", wait)
+		} else {
+			p.Metrics.BatchFailures.WithLabelValues(stage).Inc()
+			p.Logger.WarnContext(ctx, "stream: batch step failed; retrying", "stage", stage, "err", err, "attempt", failures+1, "backoff", wait)
+		}
 		if err := p.Clock.Sleep(ctx, wait); err != nil {
 			return err
 		}
