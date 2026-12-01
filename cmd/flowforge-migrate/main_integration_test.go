@@ -27,8 +27,8 @@ func TestRun_UpAndStatus(t *testing.T) {
 		{[]string{"--db", "flowforge", "up"}, []string{"flowforge: schema at version 4"}},
 		{[]string{"up"}, []string{"flowforge: schema at version 4"}}, // default --db, second run is a no-op
 		{[]string{"--db", "flowforge", "status"}, []string{"VERSION", "applied", "0004_triggers_approvals.sql"}},
-		{[]string{"--db", "marketdata", "up"}, []string{"marketdata: schema at version 5"}}, // 05.02's four migrations and 05.04's raw column
-		{[]string{"--db", "marketdata", "status"}, []string{"0001_ticks.sql", "0005_ticks_raw.sql", "applied"}},
+		{[]string{"--db", "marketdata", "up"}, []string{"marketdata: schema at version 6"}}, // 05.02's four, 05.04's raw column, 05.05's dirty set
+		{[]string{"--db", "marketdata", "status"}, []string{"0001_ticks.sql", "0006_dirty_windows.sql", "applied"}},
 	} {
 		var stdout, stderr bytes.Buffer
 		if err := run(t.Context(), tc.args, opts, &stdout, &stderr); err != nil {

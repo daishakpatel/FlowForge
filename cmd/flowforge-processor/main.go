@@ -1,8 +1,10 @@
-// Command flowforge-processor is the market-data stream processor's ingest service (task 05.04):
-// it consumes market.ticks as consumer group FF_STREAM_GROUP, sends invalid and too-late records to
-// market.invalid, stores valid ticks in TimescaleDB (FF_MD_PG_DSN) with dedupe, and commits offsets
-// only after both are durable. It runs until SIGINT/SIGTERM. Design:
-// docs/architecture/stream-processor.md.
+// Command flowforge-processor is the market-data stream processor (tasks 05.04, 05.05): it
+// consumes market.ticks as consumer group FF_STREAM_GROUP, sends invalid and too-late records to
+// market.invalid, stores valid ticks in TimescaleDB (FF_MD_PG_DSN) with dedupe, marks the windows
+// they touch dirty, and commits offsets only after all of that is durable. Its aggregator
+// recomputes the dirty 1m/5m windows into market_aggregates and publishes them to
+// market.aggregates. It runs until SIGINT/SIGTERM. Design: docs/architecture/stream-processor.md
+// and docs/architecture/stream-aggregation.md.
 package main
 
 import (
@@ -13,6 +15,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -23,6 +26,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/obs"
 	"github.com/daishakpatel/flowforge/internal/persistence/migrate"
 	"github.com/daishakpatel/flowforge/internal/persistence/pg"
+	"github.com/daishakpatel/flowforge/internal/stream/aggregator"
 	"github.com/daishakpatel/flowforge/internal/stream/processor"
 	"github.com/daishakpatel/flowforge/internal/stream/producer"
 	"github.com/daishakpatel/flowforge/internal/version"
@@ -84,16 +88,28 @@ func process(ctx context.Context, lookup func(string) (string, bool), stderr io.
 	if err != nil {
 		return err
 	}
+	aggMetrics, err := aggregator.NewMetrics(reg)
+	if err != nil {
+		return err
+	}
+	agg := aggregator.New(aggregator.Config{
+		ProvisionalInterval: cfg.ProvisionalInterval, AllowedLateness: cfg.AllowedLateness, MaxDirty: cfg.DirtyMax,
+	}, aggregator.Deps{Store: aggregator.NewPGStore(pool), Publisher: dlq, Registry: schemas, Clock: clk, Metrics: aggMetrics, Logger: logger})
 	p := processor.New(processor.Config{
 		Group: cfg.Group, Topic: producer.TopicTicks, InvalidTopic: producer.TopicInvalid,
 		BatchSize: cfg.BatchSize, BatchMaxWait: cfg.BatchMaxWait,
 		AllowedLateness: cfg.AllowedLateness, MaxLateness: cfg.MaxLateness, KeepRaw: cfg.KeepRaw == "true",
 	}, processor.Deps{
 		Consumer: cons, DLQ: dlq, Store: processor.NewPGStore(pool, cfg.Group, producer.TopicTicks, clk.Now),
-		Registry: schemas, Clock: clk, Metrics: metrics, Logger: logger,
+		Sink: agg, Registry: schemas, Clock: clk, Metrics: metrics, Logger: logger,
 	})
 	logger.Info("processing", "topic", producer.TopicTicks, "group", cfg.Group, "batch", cfg.BatchSize)
+	aggCtx, stopAgg := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() { _ = agg.Run(aggCtx) }) // returns nil when aggCtx ends; dirty windows stay in the table
 	err = p.Run(ctx)
+	stopAgg()
+	wg.Wait()
 	logger.Info("stopped")
 	if errors.Is(err, context.Canceled) {
 		return nil

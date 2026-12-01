@@ -90,6 +90,8 @@ Defaults are dev-only. "—" means there is no default.
 | `FF_STREAM_BATCH_MAX_WAIT` | `200ms` | positive; the longest wait for a batch | `Processor` |
 | `FF_STREAM_ALLOWED_LATENESS` | `30s` | positive; the watermark trails the latest event time by this | `Processor` |
 | `FF_STREAM_MAX_LATENESS` | `10m` | positive; how long a closed window takes late ticks before they go to the DLQ as `too_late` | `Processor` |
+| `FF_STREAM_PROVISIONAL_INTERVAL` | `5s` | positive; how often the aggregator recomputes dirty windows ([stream aggregation](architecture/stream-aggregation.md)) | `Processor` |
+| `FF_STREAM_DIRTY_MAX` | `100000` | positive; dirty windows at which the processor's batches wait (backpressure) | `Processor` |
 | `FF_STREAM_KEEP_RAW` | `false` | oneof `true false`; store each record's value in `market_ticks.raw` (debugging) | `Processor` |
 | `FF_WORKER_LEASE_TTL` | `15s` | positive | `API`, `Worker`, `Scheduler` (recovery) |
 | `FF_WORKER_HEARTBEAT` | `5s` | positive, < lease TTL/2 | `API`, `Worker`, `Scheduler` (recovery) |

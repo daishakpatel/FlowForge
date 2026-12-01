@@ -89,7 +89,7 @@ func TestRun_KillNineMidRunThenRestart(t *testing.T) {
 	kp.Close(t.Context())
 
 	env := append(os.Environ(), childEnv+"=1", "FF_KAFKA_BROKERS="+strings.Join(k.Brokers, ","), "FF_MD_PG_DSN="+db.DSN,
-		"FF_PROCESSOR_HTTP_ADDR=127.0.0.1:0", "FF_STREAM_BATCH_SIZE=50", "FF_LOG_LEVEL=warn")
+		"FF_PROCESSOR_HTTP_ADDR=127.0.0.1:0", "FF_STREAM_BATCH_SIZE=50", "FF_STREAM_PROVISIONAL_INTERVAL=200ms", "FF_LOG_LEVEL=warn")
 	start := func() (*exec.Cmd, *bytes.Buffer) {
 		cmd := exec.CommandContext(context.WithoutCancel(t.Context()), os.Args[0], "-test.run=^$") // #nosec G204 G702 -- this test binary, re-executed
 		var out bytes.Buffer
@@ -119,6 +119,14 @@ func TestRun_KillNineMidRunThenRestart(t *testing.T) {
 		}
 	}()
 	tc.WaitFor(t, func() bool { return rows(t, pool) == n }, 2*time.Minute)
+	// The aggregates recover too (05.05): the durable dirty set drains, and the 1m windows count
+	// every stored tick exactly once.
+	tc.WaitFor(t, func() bool {
+		var dirty, counted int
+		err := pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM market_dirty_windows),
+			(SELECT coalesce(sum(event_count), 0) FROM market_aggregates WHERE window_size = '1m')`).Scan(&dirty, &counted)
+		return err == nil && dirty == 0 && counted == n
+	}, 2*time.Minute)
 	if err := second.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}

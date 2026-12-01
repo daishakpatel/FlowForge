@@ -43,8 +43,10 @@ flowchart LR
 
    It returns the number of new rows. The rest are counted as `flowforge_stream_duplicates_total`.
    The transaction never wraps a Kafka call.
-5. **Mark dirty.** `WindowSink.MarkDirty` gets the windows that changed. It must be idempotent. Until
-   05.05 it is a no-op.
+5. **Mark dirty.** `WindowSink.MarkDirty` gets the windows that changed. It must be idempotent. In
+   `flowforge-processor` the sink is the aggregator, which writes the durable dirty set
+   ([stream-aggregation.md](stream-aggregation.md)); while that set is full it fails, and the batch
+   waits uncommitted.
 6. **Commit** the batch's offsets.
 
 Each of steps 3–5, and the state read, is **retried until it succeeds**, with a 100 ms backoff that
