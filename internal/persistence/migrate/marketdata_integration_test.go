@@ -33,7 +33,7 @@ func TestMarketdata_UpFromEachPreviousVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for prev := int64(1); prev <= 4; prev++ {
+	for prev := int64(1); prev <= 5; prev++ {
 		t.Run(fmt.Sprintf("from_%d", prev), func(t *testing.T) {
 			db := testutil.NewTimescale(t)
 			sqlDB, err := sql.Open("pgx", db.DSN)
@@ -48,8 +48,8 @@ func TestMarketdata_UpFromEachPreviousVersion(t *testing.T) {
 				t.Fatalf("UpTo(%d): %v", prev, err)
 			}
 			_ = p.Close() // also closes sqlDB
-			if v, err := migrate.Up(t.Context(), db.DSN, migrate.Marketdata); err != nil || v != 5 {
-				t.Fatalf("Up from %d = %d, %v; want 5", prev, v, err)
+			if v, err := migrate.Up(t.Context(), db.DSN, migrate.Marketdata); err != nil || v != 6 {
+				t.Fatalf("Up from %d = %d, %v; want 6", prev, v, err)
 			}
 		})
 	}

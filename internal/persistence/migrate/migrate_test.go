@@ -57,8 +57,8 @@ func TestLatest(t *testing.T) {
 	if v, err := migrate.Latest(migrate.Flowforge); err != nil || v != 4 {
 		t.Errorf("Latest(flowforge) = %d, %v; want 4", v, err)
 	}
-	if v, err := migrate.Latest(migrate.Marketdata); err != nil || v != 5 {
-		t.Errorf("Latest(marketdata) = %d, %v; want 5 (05.02, 05.04)", v, err)
+	if v, err := migrate.Latest(migrate.Marketdata); err != nil || v != 6 {
+		t.Errorf("Latest(marketdata) = %d, %v; want 6 (05.02, 05.04, 05.05)", v, err)
 	}
 }
 
