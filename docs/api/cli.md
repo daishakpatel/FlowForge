@@ -50,6 +50,16 @@ flowforgectl [-o table|json] <resource> <verb> [args] [flags]
 | `api-keys create --name n --role r [--expires-at RFC3339]` | `POST /api-keys` | The secret is printed once. |
 | `api-keys list` / `api-keys revoke <key_id>` | `GET /api-keys` / `DELETE /api-keys/{id}` | |
 
+### Market-data replay (direct, not the API)
+
+These talk to the marketdata database (`FF_MD_PG_DSN`) and the brokers (`FF_KAFKA_BROKERS`) directly, with the processor's stream settings, not to the API. Design, modes and safety: [market-data replay runbook](../runbooks/market-data-replay.md).
+
+| Command | Notes |
+|---|---|
+| `replay start --mode offset\|timestamp\|time_range [--id ID] [--from-offset N] [--from RFC3339] [--to RFC3339] [--partitions 0,1] [--symbols A,B] [--dry-run] [--topic market.ticks]` | Submits the job (idempotent by `--id`; default a new `rpl_` id) and runs it here until it ends, then prints it. Ctrl-C cancels it. Exits 1 unless it succeeded. |
+| `replay status <id>` | Prints the job; `-o json` adds the per-partition progress. |
+| `replay cancel <id>` | Cancels a pending or running job; its runner stops within about a second. A finished job is printed unchanged. |
+
 ## Example
 
 ```console

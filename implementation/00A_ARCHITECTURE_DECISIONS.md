@@ -439,3 +439,14 @@ Format: Context → Decision → Alternatives considered → Consequences.
   - **New config** `FF_STREAM_QUEUE_DEPTH`, `FF_STREAM_DECODE_WORKERS`, `FF_STREAM_PERSIST_WORKERS`, `FF_STREAM_COMMIT_INTERVAL`, `FF_SHUTDOWN_TIMEOUT` and `FF_STREAM_SESSION_TIMEOUT`; **new metrics** `flowforge_stream_backpressure_pauses_total`, `flowforge_stream_queued_batches` and `flowforge_stream_commits_total{result}` (00E §6, §11.1).
 - **Why:** FR-KAFKA-11/12. A per-poll commit loop cannot run batches in parallel or drain on a revoke.
 - **Impact:** delivery stays at least once; up to one commit interval of processed records is read again after a crash. `processor.Pipeline.Run` now takes the consumer (`Run(ctx, cons)`), and `processor.Deps` no longer carries it (the pipeline is the consumer's `Rebalancer`).
+
+### ADR-012 amendment — 05.07 — 2026-12-01
+- **What:**
+  - **Replay group name** is `flowforge-replay-<replay id>` (task 05.07 §4) rather than ADR-012's `md-replay-<id>`.
+  - **A replay joins no consumer group.** It reads its partitions by direct assignment (`kafka.NewPartitionReader`, `ConsumePartitions`) from offsets resolved at start, up to the end offsets captured at start, and commits no Kafka offsets: its progress (the pipeline's durable prefix per partition) is saved to `market_replay_jobs.progress` instead, through the pipeline's unchanged `Consumer.CommitOffsets` seam. The group name keys only the replay's own `market_ingest_state` rows (fresh watermarks).
+  - **The replay flag:** `processor.Config.Replay` judges `future_timestamp`/`too_old` at each record's timestamp instead of the clock; `processor.Config.Keep` filters valid ticks (symbols, event-time range) without storing, DLQ-ing or marking them, while their offsets count and they still advance the lateness watermark (as live). Both are optional fields whose zero values keep the live behaviour.
+  - **Replay DLQ writes are suppressed and counted** (`progress.dlq_suppressed`), as the task file decides.
+  - **New config** `FF_REPLAY_MAX_EVENTS_PER_SEC` (`config.Replay`, which embeds `config.Processor`); `flowforgectl replay start|status|cancel` reach the database and brokers directly, not through the API.
+  - **Additive APIs:** `kafka.NewPartitionReader`, `(*kafka.Consumer).PausePartitions`, `domain.ValidSymbol`; sqlc queries `internal/persistence/mdqueries/replay.sql`.
+- **Why:** precedence is task file > 00A for the name; direct assignment is the only way to guarantee a replay never moves a group's offsets and still gets a bounded, per-partition range; the record timestamp makes replay decisions match the live run's (determinism).
+- **Impact:** additive. The live processor, its group and its tables are unchanged; 05.10's REPLAY_RANGE handler and 06.06's `replay_range` action call `replay.Service` (`Submit`, `Run`, `Get`, `Cancel`).
