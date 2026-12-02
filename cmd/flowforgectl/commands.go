@@ -21,6 +21,7 @@ func commands() map[string]command {
 		"triggers enable": triggersSetEnabled(true), "triggers disable": triggersSetEnabled(false),
 		"api-keys create": apiKeysCreate, "api-keys list": apiKeysList, "api-keys revoke": apiKeysRevoke,
 		"topics ensure": topicsEnsure,
+		"replay start":  replayStart, "replay status": replayStatus, "replay cancel": replayCancel,
 	}
 }
 
