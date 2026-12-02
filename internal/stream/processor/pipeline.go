@@ -58,6 +58,13 @@ type Config struct {
 	CommitInterval               time.Duration // at most one commit per interval; 0 (tests only: the config requires > 0) after every batch
 	ShutdownTimeout              time.Duration // the drain's bound on shutdown and on a revoke (FF_SHUTDOWN_TIMEOUT)
 	BacklogMax                   int           // fetch pauses while Deps.Backlog() reaches this; 0 ignores the backlog
+	// Replay (05.07) judges the time-relative checks (future_timestamp, too_old) at each record's
+	// timestamp, when it was produced, instead of the clock. That is the live decision when the live
+	// run kept up; a tick live consumed too late to be valid (too_old) may be valid in a replay.
+	Replay bool
+	// Keep, when set, skips valid ticks it rejects (a replay's symbol and time filter, 05.07): not
+	// stored, not sent to the DLQ, no window marked, but their offsets are committed.
+	Keep func(domain.Tick) bool
 }
 
 func (c Config) withDefaults() Config {
@@ -187,6 +194,7 @@ func (p *Pipeline) plan(u *unit, marks watermarks) (batch, error) {
 	for i, r := range u.recs {
 		st.LastOffset = max(st.LastOffset, r.Offset)
 		t, reason, detail := u.dec[i].tick, u.dec[i].reason, u.dec[i].detail
+		valid := reason == domain.ReasonNone
 		late := false
 		if reason == domain.ReasonNone {
 			switch marks.classify(r.Partition, t, p.cfg.AllowedLateness, p.cfg.MaxLateness) {
@@ -201,6 +209,17 @@ func (p *Pipeline) plan(u *unit, marks watermarks) (batch, error) {
 			case domain.LateRecompute:
 				late = true
 			}
+		}
+		if valid && p.cfg.Keep != nil && !p.cfg.Keep(t) {
+			// Filtered out: not stored, DLQ'd or marked, but it moves the watermark as it did live,
+			// so the kept ticks are judged as live judged them. Its offset counts in st.LastOffset.
+			if reason == domain.ReasonNone {
+				marks.observe(r.Partition, t.EventTime)
+				if t.EventTime.After(st.MaxEventTime) {
+					st.MaxEventTime = t.EventTime
+				}
+			}
+			continue
 		}
 		if reason != domain.ReasonNone {
 			d, err := dlqRecord(p.Registry, p.cfg.InvalidTopic, r, reason, detail, u.now)

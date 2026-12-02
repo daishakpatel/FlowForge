@@ -139,6 +139,40 @@ func (c *Consumer) CommitOffsets(ctx context.Context, next map[int32]int64) erro
 	return nil
 }
 
+// NewPartitionReader returns a consumer that reads topic's partitions in starts from the given
+// offsets, by direct assignment (task 05.07, replays): it joins no consumer group and can commit
+// no offsets, so it can never move a group's position. Use Poll, PauseFetch, ResumeFetch and
+// PausePartitions; CommitOffsets and Commit fail.
+func NewPartitionReader(cfg Config, topic string, starts map[int32]int64) (*Consumer, error) {
+	if topic == "" || len(starts) == 0 {
+		return nil, errors.New("kafka partition reader: a topic and at least one partition are required")
+	}
+	base, err := clientOpts(cfg)
+	if err != nil {
+		return nil, err
+	}
+	offs := make(map[int32]kgo.Offset, len(starts))
+	for p, o := range starts {
+		offs[p] = kgo.NewOffset().At(o)
+	}
+	base = append(base,
+		kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{topic: offs}),
+		kgo.FetchMaxBytes(fetchMaxBytes),
+		kgo.FetchMaxPartitionBytes(fetchMaxPartitionBytes),
+	)
+	cl, err := kgo.NewClient(base...)
+	if err != nil {
+		return nil, fmt.Errorf("kafka partition reader: %w", err)
+	}
+	return &Consumer{cl: cl, topic: topic}, nil
+}
+
+// PausePartitions stops fetching the given partitions of the consumer's topic for good (until
+// the client closes). It is independent of PauseFetch: ResumeFetch does not undo it.
+func (c *Consumer) PausePartitions(partitions ...int32) {
+	c.cl.PauseFetchPartitions(map[string][]int32{c.topic: partitions})
+}
+
 // NewConsumer returns a consumer of topics in group. It does not dial: the first Poll joins the
 // group.
 func NewConsumer(cfg Config, group string, topics ...string) (*Consumer, error) {

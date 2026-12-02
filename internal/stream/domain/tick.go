@@ -54,6 +54,9 @@ const (
 
 var symbolRE = regexp.MustCompile(`^[A-Z]{1,6}(\.[A-Z])?$`)
 
+// ValidSymbol reports whether s is a normalized symbol (one Validate does not reject as bad_symbol).
+func ValidSymbol(s string) bool { return symbolRE.MatchString(s) }
+
 // Validate returns the first reason t is invalid at time now, in this order: missing_field,
 // bad_symbol, nonpositive_price, negative_volume, future_timestamp, too_old; or ReasonNone. A zero
 // size is valid (the VWAP of a zero-volume window is its close).

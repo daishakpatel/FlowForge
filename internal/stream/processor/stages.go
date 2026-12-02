@@ -152,7 +152,11 @@ func (p *Pipeline) decode(work context.Context, in <-chan *unit, persistQ []chan
 		u.now = p.Clock.Now()
 		u.dec = make([]decoded, len(u.recs))
 		for i, r := range u.recs {
-			t, reason, detail := Decode(p.Registry, r.Value, u.now)
+			at := u.now
+			if p.cfg.Replay && !r.Timestamp.IsZero() {
+				at = r.Timestamp // judged as when it was produced (the live decision, if live kept up)
+			}
+			t, reason, detail := Decode(p.Registry, r.Value, at)
 			u.dec[i] = decoded{tick: t, reason: reason, detail: detail}
 		}
 		select {
