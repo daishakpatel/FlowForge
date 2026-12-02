@@ -99,6 +99,7 @@ Defaults are dev-only. "—" means there is no default.
 | `FF_SHUTDOWN_TIMEOUT` | `30s` | positive; the drain's bound on SIGTERM and on a partition revoke ([backpressure](architecture/stream-backpressure.md)) | `Processor` |
 | `FF_STREAM_SESSION_TIMEOUT` | `45s` | positive; Kafka group session timeout: how long a dead processor keeps its partitions (broker minimum 6s) ([backpressure](architecture/stream-backpressure.md)) | `Processor` |
 | `FF_STREAM_KEEP_RAW` | `false` | oneof `true false`; store each record's value in `market_ticks.raw` (debugging) | `Processor` |
+| `FF_REPLAY_MAX_EVENTS_PER_SEC` | `5000` | positive; records a replay reads (and so writes) per second; replays reuse the `Processor` stream settings ([replay runbook](runbooks/market-data-replay.md)) | `Replay` |
 | `FF_WORKER_LEASE_TTL` | `15s` | positive | `API`, `Worker`, `Scheduler` (recovery) |
 | `FF_WORKER_HEARTBEAT` | `5s` | positive, < lease TTL/2 | `API`, `Worker`, `Scheduler` (recovery) |
 | `FF_WORKER_ID` | — | required | `Worker` |

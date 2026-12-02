@@ -338,6 +338,7 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_SHUTDOWN_TIMEOUT` | `30s` (the drain's bound on SIGTERM and on a partition revoke; 05.06) | processor |
 | `FF_STREAM_SESSION_TIMEOUT` | `45s` (Kafka group session timeout: how long a dead processor keeps its partitions (broker minimum 6s); 05.06) | processor |
 | `FF_STREAM_KEEP_RAW` | `false` (`true` stores each record's value in `market_ticks.raw`, for debugging; 05.04) | processor |
+| `FF_REPLAY_MAX_EVENTS_PER_SEC` | `5000` (records a replay reads, and so writes, per second; replays reuse the processor's stream settings; 05.07) | flowforgectl replay, worker (05.10) |
 | `FF_MD_PG_DSN` | `postgres://md:md@localhost:5433/marketdata?sslmode=disable` | processor, api(analytics), flowforge-migrate |
 | `FF_AI_URL`, `FF_AI_TOKEN` | `http://ai-ops:8000` | worker |
 | `AI_*` (Python: `AI_LLM_PROVIDER=mock|…`, `AI_EMBED_PROVIDER`, `AI_FLOWFORGE_URL`, `AI_FLOWFORGE_TOKEN`, `AI_PROM_URL`, `AI_DB_URL`) | — | ai-ops |
@@ -494,6 +495,8 @@ CREATE TABLE market_replay_jobs (                   -- 0003; bounded replays (05
   finished_at timestamptz, updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX ix_replay_jobs_active ON market_replay_jobs (created_at) WHERE status IN ('pending','running');
+-- market_replay_jobs (05.07): spec = replay.Spec JSON; progress = {"partitions":{"<p>":{"start","end","next"}},
+-- "inserted","dlq_suppressed"}; replays read as group flowforge-replay-<id> and commit no Kafka offsets.
 -- 0004: market_ticks compression after 2 days (segment by symbol) and retention of 14 days.
 -- 0005: market_ticks.raw jsonb (nullable; FF_STREAM_KEEP_RAW, 05.04).
 CREATE SEQUENCE market_dirty_generation;            -- 0006 (05.05)
