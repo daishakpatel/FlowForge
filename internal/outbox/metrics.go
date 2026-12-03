@@ -14,6 +14,8 @@ type Metrics struct {
 	OldestAge prometheus.Gauge    // flowforge_outbox_oldest_age_seconds: age of the oldest unpublished row
 	Lag       prometheus.Observer // flowforge_outbox_publish_lag_seconds: row creation → marked published
 	Failures  prometheus.Counter  // flowforge_outbox_publish_failures_total: failed Publish calls
+	// DeadLetters is flowforge_outbox_dead_letters_total: rows moved to the DLQ topic (05.08).
+	DeadLetters prometheus.Counter
 }
 
 // NewMetrics registers the relay metrics in reg.
@@ -41,6 +43,12 @@ func NewMetrics(reg *obs.Registry) (*Metrics, error) {
 	if err != nil {
 		return nil, fmt.Errorf("register outbox failure metric: %w", err)
 	}
+	dead, err := reg.Counter(prometheus.CounterOpts{
+		Name: "flowforge_outbox_dead_letters_total", Help: "Outbox rows that kept failing permanently and were moved to the DLQ topic.",
+	})
+	if err != nil {
+		return nil, fmt.Errorf("register outbox dead-letter metric: %w", err)
+	}
 	return &Metrics{Backlog: backlog.WithLabelValues(), OldestAge: age.WithLabelValues(),
-		Lag: lag.WithLabelValues(), Failures: failures.WithLabelValues()}, nil
+		Lag: lag.WithLabelValues(), Failures: failures.WithLabelValues(), DeadLetters: dead.WithLabelValues()}, nil
 }
