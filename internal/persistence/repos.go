@@ -213,6 +213,25 @@ type OutboxRepo interface {
 	Backlog(ctx context.Context, q Querier) (int64, *time.Time, error)
 }
 
+// OutboxFailure is one failed publish attempt of an outbox row (task 05.08).
+type OutboxFailure struct {
+	ID        int64
+	Err       string // the error, clipped; never logged with payloads
+	Permanent bool   // publishing it again cannot succeed
+}
+
+// OutboxFailureRepo records the relay's failed attempts and dead letters (task 05.08). It is
+// separate from OutboxRepo so a relay without it keeps the 03.07 behaviour.
+type OutboxFailureRepo interface {
+	// LockUnpublishedExcept is OutboxRepo.LockUnpublished leaving out the rows of the given keys.
+	LockUnpublishedExcept(ctx context.Context, tx pgx.Tx, keys []string, limit int) ([]OutboxView, error)
+	// RecordFailures adds one attempt, with its error, to each still-unpublished row.
+	RecordFailures(ctx context.Context, tx pgx.Tx, fs []OutboxFailure) error
+	// MarkDead sets dead_at and published_at = at on the given still-unpublished rows: they were
+	// dead-lettered and leave the backlog.
+	MarkDead(ctx context.Context, tx pgx.Tx, ids []int64, at time.Time) error
+}
+
 // RetentionTarget is what a retention pass removes (task 03.07).
 type RetentionTarget string
 

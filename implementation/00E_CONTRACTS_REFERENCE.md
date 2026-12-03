@@ -185,6 +185,12 @@ CREATE TABLE investigations (                         -- FlowForge-side record o
   id text PRIMARY KEY, run_id text, task_id text, question text NOT NULL,
   status text NOT NULL, result jsonb, created_at timestamptz NOT NULL DEFAULT now(), completed_at timestamptz
 );
+-- 0005_outbox_attempts.sql
+ALTER TABLE outbox                                   -- task 05.08: publish attempts and dead letters
+  ADD COLUMN attempts           integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  ADD COLUMN permanent_attempts integer NOT NULL DEFAULT 0 CHECK (permanent_attempts >= 0), -- of those, the permanent ones
+  ADD COLUMN last_error         text,
+  ADD COLUMN dead_at            timestamptz;                 -- dead-lettered to flowforge.dlq; published_at is set too
 ```
 
 Indexing/retention: `workflow_events`, `task_logs`, `outbox` (published) are pruned by a leader-run retention job (task 03.07) — defaults 30 d / 14 d / 3 d.
@@ -308,7 +314,8 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_SCHED_TICK` | `500ms` | scheduler |
 | `FF_SCHED_HTTP_ADDR` | `:8081` (`/metrics`, `/healthz`, `/readyz`) | scheduler |
 | `FF_QUEUE_LIMITS` | unset = unlimited (`queue=n,queue2=m`: max QUEUED+RUNNING tasks per queue across runs) | scheduler |
-| `FF_EVENT_PUBLISHER` | `log` (`log` \| `kafka` \| `none`: the outbox relay's publisher; `kafka` from 05.01; 03.07) | scheduler |
+| `FF_EVENT_PUBLISHER` | `log` (`log` \| `kafka` \| `none`: the outbox relay's publisher; `kafka` from 05.08, with `FF_KAFKA_*`; 03.07) | scheduler |
+| `FF_OUTBOX_MAX_ATTEMPTS` | `10` (permanent failures after which a row is dead-lettered to `flowforge.dlq`; transient failures retry indefinitely; 05.08) | scheduler |
 | `FF_CRON_MISSED_GRACE` | `60s` (a cron fire later than this follows the trigger's `missed_policy`; 03.08) | scheduler |
 | `FF_RETENTION_OUTBOX` / `FF_RETENTION_EVENTS` / `FF_RETENTION_TASK_LOGS` / `FF_RETENTION_IDEMPOTENCY` | `72h` / `720h` / `336h` / `24h` (published outbox rows, workflow events, task logs; Idempotency-Key lifetime; 03.07) | scheduler |
 | `FF_LEADER_TTL` / `FF_LEADER_RENEW` | `10s` / `3s` | scheduler |
@@ -360,7 +367,7 @@ Config precedence: defaults < config file (optional `FF_CONFIG_FILE`) < env. Sec
 | `market.aggregates` | symbol | 6 | 7 d (`cleanup.policy=compact,delete`) | emitted aggregate updates (informational) |
 | `flowforge.workflow-events` | run_id | 3 | 7 d | run lifecycle |
 | `flowforge.task-events` | run_id | 3 | 7 d | task/attempt lifecycle (keyed by run for ordering) |
-| `flowforge.dlq` | run_id | 3 | 14 d | outbox events the relay could not publish after its retries (05.08; added by 05.01) |
+| `flowforge.dlq` | run_id | 3 | 14 d | outbox events the relay could not publish after its retries: the original envelope, headers `event_id`, `dlq_reason`, `source_topic`, `attempts`, and `value_dropped` when it was too large to carry (05.08; topic added by 05.01) |
 
 Topics are created by `make topics` from `deploy/kafka/topics.yaml` (05.01), which must match this table; the broker never auto-creates topics. Replication factor 1 in dev.
 
@@ -436,7 +443,7 @@ Metric names (prefix per component; labels low-cardinality only: `queue`, `task_
 
 ### 11.1 Metric additions and canonical names (supersede any conflicting name above)
 - Streaming metrics use the prefix `flowforge_stream_*` (replacing the `marketdata_*` names): `flowforge_stream_ticks_inserted_total`, `flowforge_stream_duplicates_total`, `flowforge_stream_dlq_events_total{reason}`, `flowforge_stream_batch_failures_total{stage}` (poll, dlq, db, sink; 05.04; backpressure waits are not counted), `flowforge_stream_late_events_total{disposition}` (recompute, dlq), aggregator (05.05): `flowforge_stream_windows_marked_total`, `flowforge_stream_aggregates_total{result}` (open, final, unchanged, error), `flowforge_stream_aggregate_events_total{result}` (ok, error), `flowforge_stream_aggregator_cycles_total{result}`, `flowforge_stream_cascade_windows_total`, `flowforge_stream_dirty_windows`, `flowforge_stream_recompute_seconds`, `flowforge_stream_lag{partition}`, `flowforge_stream_freshness_seconds{symbol}` (symbol label only when the configured universe is at most 50), `flowforge_stream_backpressure_active`, stages (05.06): `flowforge_stream_backpressure_pauses_total`, `flowforge_stream_queued_batches`, `flowforge_stream_commits_total{result}` (ok, error), `flowforge_stream_db_write_seconds`; producer: `flowforge_producer_events_total{result}`, `flowforge_producer_publish_latency_seconds`.
-- Outbox: `flowforge_outbox_backlog`, `flowforge_outbox_oldest_age_seconds`, `flowforge_outbox_publish_failures_total`.
+- Outbox: `flowforge_outbox_backlog`, `flowforge_outbox_oldest_age_seconds`, `flowforge_outbox_publish_failures_total`, `flowforge_outbox_dead_letters_total` (05.08).
 - Cron (03.08): `flowforge_cron_fires_total{outcome}` (`outcome` = `fired`, `replayed`, `skipped`, `failed`).
 - Retention (03.07): `flowforge_retention_deleted_rows_total{kind}` (`kind` = `outbox`, `workflow_events`, `task_logs`, `idempotency_keys`).
 - Audit: `flowforge_audit_write_failures_total` (02.05; audit rows that could not be written while the request proceeded).

@@ -13,7 +13,7 @@ import (
 
 const lockUnpublishedOutbox = `-- name: LockUnpublishedOutbox :many
 
-SELECT id, event_id, topic, key, envelope, created_at, published_at FROM outbox
+SELECT id, event_id, topic, key, envelope, created_at, published_at, attempts, permanent_attempts, last_error, dead_at FROM outbox
 WHERE published_at IS NULL
 ORDER BY id
 LIMIT $1
@@ -40,6 +40,10 @@ func (q *Queries) LockUnpublishedOutbox(ctx context.Context, lim int32) ([]Outbo
 			&i.Envelope,
 			&i.CreatedAt,
 			&i.PublishedAt,
+			&i.Attempts,
+			&i.PermanentAttempts,
+			&i.LastError,
+			&i.DeadAt,
 		); err != nil {
 			return nil, err
 		}
@@ -49,6 +53,70 @@ func (q *Queries) LockUnpublishedOutbox(ctx context.Context, lim int32) ([]Outbo
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockUnpublishedOutboxExcept = `-- name: LockUnpublishedOutboxExcept :many
+SELECT id, event_id, topic, key, envelope, created_at, published_at, attempts, permanent_attempts, last_error, dead_at FROM outbox
+WHERE published_at IS NULL AND NOT (key = ANY($1::text[]))
+ORDER BY id
+LIMIT $2
+FOR UPDATE SKIP LOCKED
+`
+
+type LockUnpublishedOutboxExceptParams struct {
+	Keys []string
+	Lim  int32
+}
+
+// LockUnpublishedOutbox without the given keys (task 05.08): the relay leaves out the runs that
+// just failed, so their rows cannot fill every batch. Uses ix_outbox_unpublished.
+func (q *Queries) LockUnpublishedOutboxExcept(ctx context.Context, arg LockUnpublishedOutboxExceptParams) ([]Outbox, error) {
+	rows, err := q.db.Query(ctx, lockUnpublishedOutboxExcept, arg.Keys, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Outbox
+	for rows.Next() {
+		var i Outbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.EventID,
+			&i.Topic,
+			&i.Key,
+			&i.Envelope,
+			&i.CreatedAt,
+			&i.PublishedAt,
+			&i.Attempts,
+			&i.PermanentAttempts,
+			&i.LastError,
+			&i.DeadAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markOutboxDead = `-- name: MarkOutboxDead :exec
+UPDATE outbox SET dead_at = $1::timestamptz, published_at = $1::timestamptz
+WHERE id = ANY($2::bigint[]) AND published_at IS NULL
+`
+
+type MarkOutboxDeadParams struct {
+	DeadAt pgtype.Timestamptz
+	Ids    []int64
+}
+
+// Rows dead-lettered to the DLQ topic (task 05.08): out of the backlog like published rows, and
+// pruned with them by retention.
+func (q *Queries) MarkOutboxDead(ctx context.Context, arg MarkOutboxDeadParams) error {
+	_, err := q.db.Exec(ctx, markOutboxDead, arg.DeadAt, arg.Ids)
+	return err
 }
 
 const markOutboxPublished = `-- name: MarkOutboxPublished :exec
@@ -83,4 +151,24 @@ func (q *Queries) OutboxBacklog(ctx context.Context) (OutboxBacklogRow, error) {
 	var i OutboxBacklogRow
 	err := row.Scan(&i.Backlog, &i.Oldest)
 	return i, err
+}
+
+const recordOutboxFailures = `-- name: RecordOutboxFailures :exec
+UPDATE outbox o
+SET attempts = o.attempts + 1, permanent_attempts = o.permanent_attempts + f.permanent::int, last_error = f.err
+FROM (SELECT unnest($1::bigint[]) AS id, unnest($2::text[]) AS err, unnest($3::boolean[]) AS permanent) f
+WHERE o.id = f.id AND o.published_at IS NULL
+`
+
+type RecordOutboxFailuresParams struct {
+	Ids        []int64
+	Errors     []string
+	Permanents []bool
+}
+
+// Counts one failed publish attempt per row, with its error (task 05.08). The arrays are zipped;
+// rows published meanwhile are left alone.
+func (q *Queries) RecordOutboxFailures(ctx context.Context, arg RecordOutboxFailuresParams) error {
+	_, err := q.db.Exec(ctx, recordOutboxFailures, arg.Ids, arg.Errors, arg.Permanents)
+	return err
 }

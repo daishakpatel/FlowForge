@@ -85,13 +85,17 @@ type Investigation struct {
 }
 
 type Outbox struct {
-	ID          int64
-	EventID     string
-	Topic       string
-	Key         string
-	Envelope    []byte
-	CreatedAt   pgtype.Timestamptz
-	PublishedAt pgtype.Timestamptz
+	ID                int64
+	EventID           string
+	Topic             string
+	Key               string
+	Envelope          []byte
+	CreatedAt         pgtype.Timestamptz
+	PublishedAt       pgtype.Timestamptz
+	Attempts          int32
+	PermanentAttempts int32
+	LastError         pgtype.Text
+	DeadAt            pgtype.Timestamptz
 }
 
 type TaskAttempt struct {

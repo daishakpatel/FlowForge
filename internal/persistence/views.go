@@ -172,6 +172,9 @@ type OutboxView struct {
 	Key       string // run id, or the aggregate id of a cluster event; the per-key order is kept
 	Envelope  json.RawMessage
 	CreatedAt time.Time
+	Attempts  int // failed publish attempts so far (task 05.08)
+	// PermanentAttempts are those that failed permanently: they count toward dead-lettering.
+	PermanentAttempts int
 }
 
 // Missed-fire policies of a cron trigger (00E §2).

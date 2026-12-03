@@ -53,18 +53,18 @@ func TestUp_FromEmptyIsIdempotent(t *testing.T) {
 	db := testutil.NewPostgres(t)
 	ctx := t.Context()
 	for run := 1; run <= 2; run++ {
-		if v, err := migrate.Up(ctx, db.DSN, migrate.Flowforge); err != nil || v != 4 {
-			t.Fatalf("Up #%d = %d, %v; want 4", run, v, err)
+		if v, err := migrate.Up(ctx, db.DSN, migrate.Flowforge); err != nil || v != 5 {
+			t.Fatalf("Up #%d = %d, %v; want 5", run, v, err)
 		}
 	}
-	if v, err := migrate.Version(ctx, db.DSN, migrate.Flowforge); err != nil || v != 4 {
-		t.Fatalf("Version = %d, %v; want 4", v, err)
+	if v, err := migrate.Version(ctx, db.DSN, migrate.Flowforge); err != nil || v != 5 {
+		t.Fatalf("Version = %d, %v; want 5", v, err)
 	}
 	st, err := migrate.Status(ctx, db.DSN, migrate.Flowforge)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"0001_core.sql", "0002_events_outbox_logs.sql", "0003_workers_security.sql", "0004_triggers_approvals.sql"}
+	want := []string{"0001_core.sql", "0002_events_outbox_logs.sql", "0003_workers_security.sql", "0004_triggers_approvals.sql", "0005_outbox_attempts.sql"}
 	if len(st) != len(want) {
 		t.Fatalf("Status has %d entries, want %d", len(st), len(want))
 	}
@@ -81,7 +81,7 @@ func TestUp_FromEachPreviousVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for prev := int64(1); prev <= 3; prev++ {
+	for prev := int64(1); prev <= 4; prev++ { // up to 0004: 0005 (05.08) applies on top of it
 		t.Run(fmt.Sprintf("from_%d", prev), func(t *testing.T) {
 			db := testutil.NewPostgres(t)
 			sqlDB, err := sql.Open("pgx", db.DSN)
@@ -100,8 +100,8 @@ func TestUp_FromEachPreviousVersion(t *testing.T) {
 			if err != nil || st[prev].Applied {
 				t.Fatalf("migration %d should be pending: %v %+v", prev+1, err, st)
 			}
-			if v, err := migrate.Up(t.Context(), db.DSN, migrate.Flowforge); err != nil || v != 4 {
-				t.Fatalf("Up from %d = %d, %v; want 4", prev, v, err)
+			if v, err := migrate.Up(t.Context(), db.DSN, migrate.Flowforge); err != nil || v != 5 {
+				t.Fatalf("Up from %d = %d, %v; want 5", prev, v, err)
 			}
 		})
 	}
@@ -121,8 +121,8 @@ func TestUp_ConcurrentRunnersSerialised(t *testing.T) {
 			t.Errorf("runner %d: %v", i, err)
 		}
 	}
-	if v, err := migrate.Version(t.Context(), db.DSN, migrate.Flowforge); err != nil || v != 4 {
-		t.Errorf("Version = %d, %v; want 4", v, err)
+	if v, err := migrate.Version(t.Context(), db.DSN, migrate.Flowforge); err != nil || v != 5 {
+		t.Errorf("Version = %d, %v; want 5", v, err)
 	}
 }
 
