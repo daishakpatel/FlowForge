@@ -61,6 +61,28 @@ func (p *Producer) Produce(ctx context.Context, recs ...*kgo.Record) error {
 	return nil
 }
 
+// MaxRecordBytes bounds one record (key, value and headers, with Kafka's own overhead): the
+// producer's batch size, which the broker's default message size matches. A larger record fails.
+const MaxRecordBytes = producerBatchBytes
+
+// ProduceEach publishes recs like Produce, but reports each record's fate: errs[i] is nil when
+// recs[i] was acknowledged by all in-sync replicas. Records that fail do not stop the others,
+// so a caller that needs per-key order must not count a record whose key failed earlier.
+func (p *Producer) ProduceEach(ctx context.Context, recs ...*kgo.Record) []error {
+	at := make(map[*kgo.Record]int, len(recs))
+	for i, r := range recs {
+		InjectTrace(ctx, r)
+		at[r] = i
+	}
+	errs := make([]error, len(recs))
+	for _, res := range p.cl.ProduceSync(ctx, recs...) {
+		if res.Err != nil {
+			errs[at[res.Record]] = fmt.Errorf("kafka produce: %w", res.Err)
+		}
+	}
+	return errs
+}
+
 // Close flushes buffered records (for at most closeFlushTimeout, or until ctx ends) and closes the
 // client. Records still unacknowledged then fail.
 func (p *Producer) Close(ctx context.Context) {
