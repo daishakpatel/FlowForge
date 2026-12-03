@@ -34,6 +34,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/clock"
 	"github.com/daishakpatel/flowforge/internal/config"
 	"github.com/daishakpatel/flowforge/internal/events"
+	"github.com/daishakpatel/flowforge/internal/events/kafkapub"
 	"github.com/daishakpatel/flowforge/internal/ids"
 	"github.com/daishakpatel/flowforge/internal/logging"
 	"github.com/daishakpatel/flowforge/internal/obs"
@@ -47,6 +48,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/version"
 	"github.com/daishakpatel/flowforge/internal/workerapi"
 	"github.com/daishakpatel/flowforge/internal/workflow/expr"
+	evschema "github.com/daishakpatel/flowforge/pkg/events"
 )
 
 // shutdownTimeout bounds the drain of the operational HTTP server.
@@ -81,7 +83,7 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 	}
 	// A scheduler frozen inside a transaction keeps AssertEpoch's share lock, which a new leader's
 	// fence activation waits for: Postgres ends such a session after 10 s (04.07). Scheduler
-	// transactions are short; the slowest step inside one is an outbox publish (keep it well under 10 s).
+	// transactions are short; none spans a network call (the outbox publishes outside its transactions).
 	pool, err := pg.NewPool(ctx, cfg.PGDSN, pg.SessionParam("idle_in_transaction_session_timeout", "10s"))
 	if err != nil {
 		return err
@@ -134,9 +136,11 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		Ender:  ender, Notify: pg.SchedulerRepo{}, Events: rec, Clock: clock.Real{}, Tick: 2 * time.Second,
 		LeaseTTL: cfg.WorkerLeaseTTL, Heartbeat: cfg.WorkerHeartbeat, Errors: loopErrors,
 	})
-	if err := registerEventLoops(runner, cfg, reg, logger, pool, txm, loopErrors); err != nil {
+	closePub, err := registerEventLoops(ctx, runner, cfg, opts, reg, logger, pool, txm, loopErrors)
+	if err != nil {
 		return err
 	}
+	defer closePub() // runner.Run, and so the relay, has returned by then
 	if err := registerCron(runner, cfg, reg, pool, txm, gen, rec, loopErrors); err != nil {
 		return err
 	}
@@ -193,44 +197,62 @@ func shutdown(ctx context.Context, srv *http.Server, served <-chan error) error 
 	return nil
 }
 
-// registerEventLoops adds the outbox relay and the retention loop (task 03.07).
-func registerEventLoops(runner *scheduler.Runner, cfg config.Scheduler, reg *obs.Registry, logger *slog.Logger,
-	pool *pgxpool.Pool, txm *pg.TxManager, loopErrors *prometheus.CounterVec) error {
-	publisher, err := newPublisher(cfg.EventPublisher, logger)
+// registerEventLoops adds the outbox relay and the retention loop (tasks 03.07, 05.08). The
+// returned func closes the publisher, after the loops stop.
+func registerEventLoops(ctx context.Context, runner *scheduler.Runner, cfg config.Scheduler, opts config.Options, reg *obs.Registry, logger *slog.Logger,
+	pool *pgxpool.Pool, txm *pg.TxManager, loopErrors *prometheus.CounterVec) (func(), error) {
+	publisher, closePub, err := newPublisher(ctx, cfg.EventPublisher, logger, opts)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if cfg.EventPublisher != "kafka" {
 		logger.Warn("workflow events are not published outside FlowForge: the outbox relay marks them published "+
-			"without sending them anywhere (Kafka arrives with task 05.01)", "FF_EVENT_PUBLISHER", cfg.EventPublisher)
+			"without sending them anywhere (FF_EVENT_PUBLISHER=kafka sends them to Kafka)", "FF_EVENT_PUBLISHER", cfg.EventPublisher)
 	}
 	relayMetrics, err := outbox.NewMetrics(reg)
 	if err != nil {
-		return err
+		closePub()
+		return nil, err
 	}
 	deleted, err := retention.NewDeletedRows(reg)
 	if err != nil {
-		return err
+		closePub()
+		return nil, err
 	}
 	runner.RegisterLoop(&outbox.RelayLoop{
-		DB: pool, Tx: txm, Cluster: pg.ClusterRepo{}, Outbox: pg.OutboxRepo{}, Publisher: publisher,
-		Clock: clock.Real{}, Tick: cfg.Tick, Metrics: relayMetrics, Errors: loopErrors,
+		DB: pool, Tx: txm, Cluster: pg.ClusterRepo{}, Outbox: pg.OutboxRepo{}, Failures: pg.OutboxRepo{}, Publisher: publisher,
+		Clock: clock.Real{}, Tick: cfg.Tick, MaxAttempts: cfg.OutboxMaxAttempts, Metrics: relayMetrics, Errors: loopErrors,
 	})
 	runner.RegisterLoop(&retention.Loop{
 		DB: pool, Repo: pg.RetentionRepo{}, Clock: clock.Real{}, Deleted: deleted, Errors: loopErrors,
 		Policy: retention.Policy{Outbox: cfg.RetentionOutbox, Events: cfg.RetentionEvents,
 			TaskLogs: cfg.RetentionTaskLogs, IdempotencyKeys: cfg.RetentionIdempotency},
 	})
-	return nil
+	return closePub, nil
 }
 
-// newPublisher returns the outbox publisher FF_EVENT_PUBLISHER names.
-func newPublisher(kind string, logger *slog.Logger) (outbox.Publisher, error) {
+// newPublisher returns the outbox publisher FF_EVENT_PUBLISHER names, and a func that closes it:
+// log, none, or kafka (task 05.08, from the FF_KAFKA_* settings; it connects on first use).
+func newPublisher(ctx context.Context, kind string, logger *slog.Logger, opts config.Options) (outbox.Publisher, func(), error) {
 	switch kind {
 	case "log":
-		return outbox.LogPublisher{Logger: logger}, nil
+		return outbox.LogPublisher{Logger: logger}, func() {}, nil
 	case "none":
-		return outbox.DiscardPublisher{}, nil
+		return outbox.DiscardPublisher{}, func() {}, nil
+	case "kafka":
+		kcfg, err := config.Load[config.Kafka](opts)
+		if err != nil {
+			return nil, nil, err
+		}
+		schemas, err := evschema.NewRegistry()
+		if err != nil {
+			return nil, nil, err
+		}
+		prod, err := kafkapub.NewProducer(kcfg)
+		if err != nil {
+			return nil, nil, err
+		}
+		return kafkapub.New(prod, schemas), func() { prod.Close(context.WithoutCancel(ctx)) }, nil
 	}
-	return nil, fmt.Errorf("FF_EVENT_PUBLISHER=%s: the Kafka publisher arrives with task 05.01; use log or none", kind)
+	return nil, nil, fmt.Errorf("FF_EVENT_PUBLISHER=%s: unknown publisher; use log, kafka or none", kind)
 }

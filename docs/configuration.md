@@ -70,7 +70,8 @@ Defaults are dev-only. "—" means there is no default.
 | `FF_SCHED_HTTP_ADDR` | `:8081` | addr; serves `/metrics`, `/healthz`, `/readyz` | `Scheduler` |
 | `FF_SCHED_TICK` | `500ms` | positive | `Scheduler` |
 | `FF_QUEUE_LIMITS` | — (unlimited) | queue_limits: `queue=n` items, n > 0; caps QUEUED+RUNNING tasks per queue across runs | `Scheduler` |
-| `FF_EVENT_PUBLISHER` | `log` | oneof `log kafka none`; the outbox relay's publisher (`kafka` from task 05.01) ([events](architecture/events.md)) | `Scheduler` |
+| `FF_EVENT_PUBLISHER` | `log` | oneof `log kafka none`; the outbox relay's publisher (`kafka`: task 05.08, with the `FF_KAFKA_*` settings) ([events](architecture/events.md), [publishing](architecture/event-publishing.md)) | `Scheduler` |
+| `FF_OUTBOX_MAX_ATTEMPTS` | `10` | positive; how many permanent failures (invalid, too large) move a row to `flowforge.dlq` and mark it dead; transient failures retry indefinitely ([publishing](architecture/event-publishing.md)) | `Scheduler` |
 | `FF_RETENTION_OUTBOX` | `72h` | positive; published outbox rows are deleted after this | `Scheduler` |
 | `FF_RETENTION_EVENTS` | `720h` | positive; workflow events (run history) are deleted after this | `Scheduler` |
 | `FF_RETENTION_TASK_LOGS` | `336h` | positive; task log lines are deleted after this | `Scheduler` |

@@ -62,6 +62,10 @@ type Harness struct {
 	raftEndpoints string
 	Raft          []*Proc
 
+	// SchedulerEnv is added to (and overrides) the environment of schedulers started after it is
+	// set (05.08: the Kafka publisher).
+	SchedulerEnv map[string]string
+
 	mu    sync.Mutex
 	procs []*Proc
 }
@@ -250,10 +254,10 @@ func (h *Harness) StartSchedulers(n int) []*Proc {
 func (h *Harness) startScheduler(name string) *Proc {
 	h.t.Helper()
 	addr := freeAddr(h.t)
-	return h.start(name, "flowforge-scheduler", addr, merge(map[string]string{
+	return h.start(name, "flowforge-scheduler", addr, merge(merge(map[string]string{
 		"FF_PG_DSN": h.DSN, "FF_SCHED_HTTP_ADDR": addr, "FF_SCHED_TICK": schedTick, "FF_EVENT_PUBLISHER": "log",
 		"FF_SCHED_NODE_ID": name,
-	}, h.coordinationEnv()))
+	}, h.coordinationEnv()), h.SchedulerEnv))
 }
 
 // merge returns a with b's entries added.

@@ -32,6 +32,10 @@ type Scheduler struct {
 	// EventPublisher is where the outbox relay publishes events (task 03.07): log (debug log
 	// lines), none (discard), or kafka (task 05.01).
 	EventPublisher string `env:"FF_EVENT_PUBLISHER" default:"log" validate:"oneof=log kafka none"`
+	// OutboxMaxAttempts is how many permanent failures (invalid or too large for Kafka) move an
+	// outbox row to flowforge.dlq and mark it dead (task 05.08).
+	// Transient failures (Kafka down) are retried for as long as they last.
+	OutboxMaxAttempts int `env:"FF_OUTBOX_MAX_ATTEMPTS" default:"10" validate:"positive"`
 	// Retention (task 03.07): how long published outbox rows, workflow events and task log lines
 	// are kept, and how long a run's Idempotency-Key is honoured.
 	RetentionOutbox      time.Duration `env:"FF_RETENTION_OUTBOX" default:"72h" validate:"positive"`
