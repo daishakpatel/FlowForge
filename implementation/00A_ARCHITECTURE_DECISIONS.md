@@ -450,3 +450,17 @@ Format: Context → Decision → Alternatives considered → Consequences.
   - **Additive APIs:** `kafka.NewPartitionReader`, `(*kafka.Consumer).PausePartitions`, `domain.ValidSymbol`; sqlc queries `internal/persistence/mdqueries/replay.sql`.
 - **Why:** precedence is task file > 00A for the name; direct assignment is the only way to guarantee a replay never moves a group's offsets and still gets a bounded, per-partition range; the record timestamp makes replay decisions match the live run's (determinism).
 - **Impact:** additive. The live processor, its group and its tables are unchanged; 05.10's REPLAY_RANGE handler and 06.06's `replay_range` action call `replay.Service` (`Submit`, `Run`, `Get`, `Cancel`).
+
+### ADR-009 amendment — 05.08 — 2026-12-03
+- **What:**
+  - **The relay no longer holds a transaction while publishing** (supersedes the relay-transaction point of "ADR-009 amendment — 03.07"). A pass reads in one short transaction and marks in another; both assert the epoch. There is no row lease (`locked_until`).
+  - **Per-message outcomes:** `outbox.Results`, `ErrPermanent`, `ErrNotAttempted` and `Outcomes` extend the `Publisher` contract. The relay marks every delivered row, not only a prefix, so a failing run holds back only itself. 03.07's publishers behave as before. Failing runs are left out of the next reads (by key, not id), and the relay backs off only when a whole batch failed.
+  - **Attempts and dead letters:** migration `0005` adds `outbox.attempts`, `permanent_attempts`, `last_error` and `dead_at` (00E §2). A row failing *permanently* (invalid envelope, too large) `FF_OUTBOX_MAX_ATTEMPTS` (10) times is sent to `flowforge.dlq` and marked dead (`dead_at`, and `published_at` so it leaves the backlog and is pruned). Transient failures are retried without limit.
+  - **The Kafka publisher** is `FF_EVENT_PUBLISHER=kafka` (00E §6), not the task file's `FF_OUTBOX_PUBLISHER=kafka|noop`; `none` is the no-op, and the default stays `log`.
+  - **Its producer allows cancelling in-flight idempotent records** (`kafkapub.NewProducer`, `kgo.AllowIdempotentProduceCancellation`). Other producers are unchanged.
+  - **Additive APIs:** `kafka.Producer.ProduceEach`, `kafka.MaxRecordBytes`, `persistence.OutboxFailureRepo`, `OutboxView.Attempts`; metric `flowforge_outbox_dead_letters_total`; `cmd/flowforge-eventtail`.
+- **Why:**
+  - Task 05.08 §5 forbids holding the transaction while publishing (as `00C` §9 does). Its "claim with `locked_until`, as in 03.07" does not match 03.07, which had no lease; a lease would let an overlapping relay skip a run's leased rows and publish its later rows first, breaking per-run order.
+  - A dead letter for a transient failure would empty the outbox into a topic on the same unreachable Kafka.
+  - Without cancellation, franz-go waits for an unanswered idempotent request for as long as Kafka is away, whatever the context says: the relay hung, and so would a shutdown (found by the outage test).
+- **Impact:** delivery stays at least once, ordered per run. A deposed leader may now finish publishing a batch while the new leader starts (03.07's share lock prevented that): duplicates only, which the task accepts; its marks still fail on the epoch, so ADR-003 holds. Idempotent duplicate-avoidance is given up for cancelled records only. The version pins in three migration test files move from 4 to 5. Tested by `TestRelay_*`, `TestOutcomes`, `TestPublisher_*`, `TestRelayKafka_*`, `TestWorkflowEventsReachKafka` and `TestKafkaOutageDoesNotAffectWorkflows`.

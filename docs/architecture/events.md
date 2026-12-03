@@ -32,12 +32,11 @@ flowchart LR
 
 ## The relay
 
-`outbox.RelayLoop` runs on the scheduler leader every `FF_SCHED_TICK`. Each pass is one transaction:
+`outbox.RelayLoop` runs on the scheduler leader every `FF_SCHED_TICK`. Each pass is (since 05.08):
 
-1. **Fence.** It calls `AssertEpoch`, so a deposed leader publishes nothing (ADR-003).
-2. **Lock.** It locks up to 500 unpublished rows in id order with `FOR UPDATE SKIP LOCKED`.
-3. **Publish.** It hands them to the `Publisher`, bounded by a 10 s timeout.
-4. **Mark.** It sets `published_at` on exactly the prefix the publisher reports delivered, and commits.
+1. **Read.** In a short transaction it calls `AssertEpoch`, so a deposed leader reads and publishes nothing (ADR-003), and reads up to 500 unpublished rows in id order.
+2. **Publish.** It hands them to the `Publisher`, with no transaction open, bounded by a 10 s timeout.
+3. **Mark.** In a second short transaction it calls `AssertEpoch` again and sets `published_at` on exactly the rows the publisher reports delivered. It also counts failed attempts and marks dead letters ([`event-publishing.md`](event-publishing.md)).
 
 Passes repeat until the backlog is drained or leadership ends. A failed pass backs off: the tick doubles per failure, up to 30 s (`scheduler.RunTicking`).
 
@@ -45,6 +44,7 @@ Passes repeat until the backlog is drained or leadership ends. A failed pass bac
 - Messages with the same key are delivered in order, and none after one of that key failed.
 - `nil` means everything was delivered.
 - `*PartialError{Published: n}` means the first `n` were delivered.
+- `*Results` gives each message its own outcome: delivered, `ErrNotAttempted` (held behind an earlier failure of its key), or an error, which may wrap `ErrPermanent` (05.08).
 - Any other error means nothing can be assumed delivered.
 
 **Selecting a publisher** with `FF_EVENT_PUBLISHER`:
@@ -53,7 +53,7 @@ Passes repeat until the backlog is drained or leadership ends. A failed pass bac
 |---|---|---|
 | `log` (default) | `LogPublisher` | Logs topic, key and event id at debug level, never the envelope |
 | `none` | `DiscardPublisher` | Drops events but marks them published, so the outbox stays small |
-| `kafka` | — | A startup error until task 05.01 adds the Kafka publisher; the relay doesn't change |
+| `kafka` | `kafkapub.Publisher` | Publishes to Kafka ([`event-publishing.md`](event-publishing.md)) |
 
 With `log` or `none` no event leaves the system, so the scheduler logs a warning at startup saying so.
 
@@ -63,20 +63,21 @@ With `log` or `none` no event leaves the system, so the scheduler logs a warning
 |---|---|
 | Publish fails outright | Nothing is marked. The next pass retries from the first unpublished id, so order holds |
 | Publish fails after a prefix (`PartialError`) | The prefix is marked; the rest is retried next pass |
-| The acknowledgement is lost, or the relay crashes after publishing but before commit | Nothing is marked, and the batch is published again |
-| The transaction manager reruns the pass after a serialization failure | The batch is published again |
+| Some messages fail (`Results`) | Every delivered row is marked; only the failing runs are held back |
+| The acknowledgement is lost, or the relay crashes after publishing but before the marks commit | Nothing is marked, and the batch is published again |
+| The transaction manager reruns a transaction after a serialization failure | Only the read or the marks run again; nothing is published twice |
 | This scheduler loses leadership | Its next `AssertEpoch` fails and it stops; the new leader continues from the first unpublished id |
 
 **Delivery is at least once, ordered per run.** Duplicates carry the same `event_id`, so consumers dedupe on it; it is also sent as the `event_id` header. `TestRelayPG_CrashBetweenPublishAndMark` kills the relay between publish and mark (failpoint `outbox/after-publish-before-mark`). The restarted relay publishes all 120 events a second time, and deduping restores exactly one of each.
 
 **Ordering across concurrent transactions.** Ids come from a sequence assigned at insert, and transactions can commit out of id order. A row is only published once it's visible, so two *concurrent* transactions of the same run may be published in commit order rather than id order. Events that depend on each other can't be reordered this way: a decision that reacts to a change can only see it after that change committed, so its event always gets a later id.
 
-**The transaction spans the publish call.** The task requires the row locks, which conflicts with `00C` §9's rule against network calls inside transactions (see the `00A` amendment for 03.07). The publish timeout bounds how long the outbox row locks and the epoch share lock are held. A new leader's epoch raise can therefore wait up to that long.
+**No transaction is open while publishing** (05.08; until then the transaction spanned the publish call). So a new leader's epoch raise does not wait for a publish, and a deposed leader may finish publishing a batch it had read. The new leader publishes the same unmarked rows again: duplicates, in the same order. The deposed leader's marks fail on the stale epoch.
 
 **Metrics:**
 - `flowforge_outbox_backlog` and `flowforge_outbox_oldest_age_seconds`, refreshed after each pass;
 - `flowforge_outbox_publish_lag_seconds`, from row creation to publication;
-- `flowforge_outbox_publish_failures_total`;
+- `flowforge_outbox_publish_failures_total` and `flowforge_outbox_dead_letters_total`;
 - `flowforge_loop_errors_total{loop="outbox"}`.
 
 ## The SSE stream
@@ -143,9 +144,8 @@ data: {"event_id":"evt_…","event_type":"task.succeeded","event_version":1,"occ
 
 ## Limitations
 
-- **No Kafka yet.** Kafka publishing arrives in 05.01. Until then, `log` only writes debug lines.
 - **NOTIFY serializes commits.** Postgres takes a global lock at commit for every transaction that sent NOTIFY, so run-event transactions commit one at a time. The task requires the NOTIFY for SSE latency; if it ever limits throughput, the 500 ms poll alone still delivers.
-- **A hung publisher holds the relay.** The relay relies on the publisher honoring its context. One that ignores it keeps the relay's transaction, and the epoch share lock, open until it returns. 05.01's Kafka publisher must honor `ctx`.
+- **A hung publisher holds the relay.** The relay relies on the publisher honoring its context; no transaction is held meanwhile. The Kafka publisher honors it (`TestRelayKafka_OutageGrowsTheBacklogThenDrains`).
 - **A new live-only stream can miss a concurrent commit.** Without `run_id`, `since` or `Last-Event-ID`, a stream starts after the newest visible id, so an event with a lower id that commits at that same moment is not sent.
 - **Rebuilt envelopes lack `producer`,** and their `aggregate_id` is the task id even for attempt events.
 - **Global `since` is slow on a large history.** Without `run_id`, `since` scans `workflow_events` from the start on the stream's first read; there is no `created_at` index. With `run_id`, the run index is used.
