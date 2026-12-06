@@ -9,10 +9,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"sync"
@@ -30,6 +32,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/persistence/migrate"
 	"github.com/daishakpatel/flowforge/internal/persistence/pg"
 	"github.com/daishakpatel/flowforge/internal/stream/aggregator"
+	"github.com/daishakpatel/flowforge/internal/stream/monitor"
 	"github.com/daishakpatel/flowforge/internal/stream/processor"
 	"github.com/daishakpatel/flowforge/internal/stream/producer"
 	"github.com/daishakpatel/flowforge/internal/version"
@@ -72,9 +75,9 @@ func process(ctx context.Context, lookup func(string) (string, bool), stderr io.
 	if err := migrate.RequireLatest(ctx, cfg.MDDSN.Reveal(), migrate.Marketdata); err != nil {
 		return err // run flowforge-migrate --db marketdata up first
 	}
-	// The DB write limiter is the persist workers; the pool keeps two connections more for the
-	// aggregator and /readyz.
-	pool, err := pg.NewPool(ctx, cfg.MDDSN, func(c *pgxpool.Config) { c.MaxConns = max(c.MaxConns, int32(cfg.PersistWorkers)+2) }) // #nosec G115 -- validated small positive
+	// The DB write limiter is the persist workers; the pool keeps three connections more for the
+	// aggregator, /readyz and the freshness gauges.
+	pool, err := pg.NewPool(ctx, cfg.MDDSN, func(c *pgxpool.Config) { c.MaxConns = max(c.MaxConns, int32(cfg.PersistWorkers)+3) }) // #nosec G115 -- validated small positive
 	if err != nil {
 		return err
 	}
@@ -110,7 +113,12 @@ func process(ctx context.Context, lookup func(string) (string, bool), stderr io.
 		DLQ: dlq, Store: processor.NewPGStore(pool, cfg.Group, producer.TopicTicks, clk.Now),
 		Sink: agg, Backlog: agg.Backlog, Registry: schemas, Clock: clk, Metrics: metrics, Logger: logger,
 	})
-	stopServer, err := serve(ctx, cfg.HTTPAddr, reg,
+	stopGauges, err := runGauges(ctx, cfg, reg, pool, clk, logger)
+	if err != nil {
+		return err
+	}
+	defer stopGauges()
+	stopServer, err := serve(ctx, cfg.HTTPAddr, reg, statsHandler(metrics),
 		obs.ReadinessCheck{Name: "timescale", Check: pool.Ping}, obs.ReadinessCheck{Name: "pipeline", Check: p.Ready})
 	if err != nil {
 		return err
@@ -169,17 +177,65 @@ func runStages(ctx context.Context, clk clock.Clock, p *processor.Pipeline, cons
 	return err
 }
 
-// serve starts /metrics, /healthz and /readyz on addr; the returned func shuts them down.
-func serve(ctx context.Context, addr string, reg *obs.Registry, ready ...obs.ReadinessCheck) (func(), error) {
+// serve starts /metrics, /healthz, /readyz and /stats on addr; the returned func shuts them down.
+func serve(ctx context.Context, addr string, reg *obs.Registry, stats http.Handler, ready ...obs.ReadinessCheck) (func(), error) {
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("listen on %s: %w", addr, err)
 	}
 	srv := obs.NewServer("", reg, ready...)
+	mux := http.NewServeMux()
+	mux.Handle("GET /stats", stats)
+	mux.Handle("/", srv.Handler)
+	srv.Handler = mux
 	go func() { _ = srv.Serve(ln) }() // ends with ErrServerClosed at shutdown
 	return func() {
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(sctx) // best effort at exit
 	}, nil
+}
+
+// statsHandler serves GET /stats (task 05.09): the metrics snapshot the API's pipeline view reads.
+func statsHandler(m *processor.Metrics) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		s, err := m.Snapshot()
+		if err != nil {
+			http.Error(w, "stats unavailable", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(s) // the client may be gone; nothing to do then
+	})
+}
+
+// gaugeInterval is how often the lag and freshness gauges are refreshed.
+const gaugeInterval = 15 * time.Second
+
+// runGauges exports flowforge_stream_lag and flowforge_stream_freshness_seconds (task 05.09),
+// refreshed every gaugeInterval from Kafka and TimescaleDB; the returned func stops and joins it.
+func runGauges(ctx context.Context, cfg config.Processor, reg *obs.Registry, pool *pgxpool.Pool, clk clock.Clock, logger *slog.Logger) (func(), error) {
+	g, err := monitor.NewGauges(reg)
+	if err != nil {
+		return nil, err
+	}
+	adm, err := kafka.NewAdmin(cfg.Kafka)
+	if err != nil {
+		return nil, err
+	}
+	gctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		g.Run(gctx, clk, gaugeInterval,
+			func(ctx context.Context) (monitor.Lag, error) {
+				return monitor.ReadLag(ctx, adm, cfg.Group, producer.TopicTicks, clk.Now())
+			},
+			func(ctx context.Context) (monitor.Freshness, error) {
+				return monitor.ReadFreshness(ctx, pool, clk.Now())
+			},
+			func(err error) {
+				logger.Warn("stream gauges: source unavailable; its series are dropped until it answers", "err", err)
+			})
+	})
+	return func() { cancel(); wg.Wait(); adm.Close() }, nil
 }
