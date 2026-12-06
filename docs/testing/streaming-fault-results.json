@@ -1,0 +1,217 @@
+{
+  "rows": 30,
+  "last_run_at": "2026-12-06T22:30:06Z",
+  "scenarios_passed": 10,
+  "scenarios": [
+    {
+      "id": "1",
+      "scenario": "Processor kill -9",
+      "level": "process",
+      "fault": "SIGKILL to flowforge-processor 5 times mid-ingest (no drain, no final commit), then a restart",
+      "expected": "uncommitted offsets are redelivered and deduplicated, the durable dirty set is recomputed: no loss, no double count, golden digest, queues bounded",
+      "observed": "5 kills; 2011 of 6000 ticks stored before the last start; converged 7.9 s after the fault: 6000 ticks stored once each, digest = golden; peak 3 queued batches in the last run (bound 16)",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 7.275554792,
+        "median": 7.281761583,
+        "max": 7.875977333
+      },
+      "target": "converges ≤ 2m0s",
+      "target_met": true,
+      "ops": 6000,
+      "last_run_at": "2026-12-06T22:29:19Z"
+    },
+    {
+      "id": "2",
+      "scenario": "Kafka broker restart",
+      "level": "in-process",
+      "fault": "the processor's broker connections dropped and refused for 8s mid-ingest",
+      "expected": "the consumer reconnects and resumes from its committed offsets: no loss, no double count, golden digest",
+      "observed": "3000 of 6000 ticks stored when the broker came back; converged 2.4 s after the fault: 6000 ticks stored once each, digest = golden; peak 3 queued batches (bound 16), heap grew 7 MiB (bound 64 MiB)",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 2.421192209,
+        "median": 5.021881583,
+        "max": 5.421509875
+      },
+      "target": "converges ≤ 2m0s",
+      "target_met": true,
+      "ops": 6000,
+      "last_run_at": "2026-12-06T22:29:30Z"
+    },
+    {
+      "id": "3",
+      "scenario": "TimescaleDB outage",
+      "level": "in-process",
+      "fault": "the processor's database connections cut for 8s mid-ingest",
+      "expected": "failed batch writes are retried and no offset is committed past a failed write: no loss, golden digest, queues bounded (backpressure itself: scenario 9)",
+      "observed": "backpressure engaged during the outage: false; 7 failed batch writes; converged 1.0 s after the fault: 6000 ticks stored once each, digest = golden; peak 1 queued batches (bound 16), heap grew 0 MiB (bound 64 MiB)",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 1.024077167,
+        "median": 1.026364666,
+        "max": 1.229442416
+      },
+      "target": "converges ≤ 2m0s",
+      "target_met": true,
+      "ops": 6000,
+      "last_run_at": "2026-12-06T22:29:44Z"
+    },
+    {
+      "id": "4",
+      "scenario": "Duplicate storm",
+      "level": "in-process",
+      "fault": "the batch published 3 times (every tick delivered 3 times, same event ids)",
+      "expected": "every duplicate is recognised by event id and counted, never stored or aggregated twice: golden digest",
+      "observed": "converged 0.2 s after the fault: 6000 ticks stored once each, digest = golden; 12000 duplicates counted (2 × 6000 expected); peak 3 queued batches (bound 16), heap grew 11 MiB (bound 64 MiB)",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 0.243302125,
+        "median": 0.435761917,
+        "max": 0.436901625
+      },
+      "target": "converges ≤ 2m0s",
+      "target_met": true,
+      "ops": 6000,
+      "last_run_at": "2026-12-06T22:29:46Z"
+    },
+    {
+      "id": "5",
+      "scenario": "Late-data flood",
+      "level": "in-process",
+      "fault": "the batch's last minute published first, then the four earlier minutes (late behind the watermark, within the max lateness)",
+      "expected": "late ticks are stored and their windows recomputed (late_events{recompute}), none dropped: golden digest",
+      "observed": "converged 0.6 s after the fault: 6000 ticks stored once each, digest = golden; 4800 late ticks recomputed, 0 sent to the DLQ as too late; peak 1 queued batches (bound 16), heap grew 9 MiB (bound 64 MiB)",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 0.625737417,
+        "median": 0.629355208,
+        "max": 0.633779667
+      },
+      "target": "converges ≤ 2m0s",
+      "target_met": true,
+      "ops": 6000,
+      "last_run_at": "2026-12-06T22:29:47Z"
+    },
+    {
+      "id": "6",
+      "scenario": "Malformed/poison flood",
+      "level": "in-process",
+      "fault": "3000 malformed records (1000 not JSON, 1000 wrong envelope, 1000 invalid ticks) interleaved with the batch",
+      "expected": "every poison record goes to market.invalid with its reason and never blocks the partition: golden digest, DLQ count exact",
+      "observed": "converged 0.8 s after the fault: 6000 ticks stored once each, digest = golden; 3000 poison records sent to the DLQ (3000 published); peak 5 queued batches (bound 16), heap grew 8 MiB (bound 64 MiB)",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 0.436337875,
+        "median": 0.64616575,
+        "max": 0.831919833
+      },
+      "target": "converges ≤ 2m0s",
+      "target_met": true,
+      "ops": 6000,
+      "last_run_at": "2026-12-06T22:29:48Z"
+    },
+    {
+      "id": "7",
+      "scenario": "Consumer rebalance during load",
+      "level": "in-process",
+      "fault": "a second processor joins the group after a third of the batch, the first leaves after two thirds",
+      "expected": "partitions move with their committed offsets; redelivered ticks are deduplicated: no loss, no double count, golden digest",
+      "observed": "converged 0.2 s after the fault: 6000 ticks stored once each, digest = golden; 0 duplicates absorbed after the moves; peak 2 queued batches (bound 16), heap grew 0 MiB (bound 64 MiB)",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 0.223591708,
+        "median": 0.424347541,
+        "max": 0.427003583
+      },
+      "target": "converges ≤ 2m0s",
+      "target_met": true,
+      "ops": 6000,
+      "last_run_at": "2026-12-06T22:29:49Z"
+    },
+    {
+      "id": "8",
+      "scenario": "Replay during live ingest",
+      "level": "in-process",
+      "fault": "replay.Service replays the batch's first half (time_range) while the live group ingests the whole batch",
+      "expected": "the replay's ticks are duplicates of the live ones and its recomputations are idempotent: no double count, golden digest",
+      "observed": "replay succeeded read 3000, wrote or found 3000 ticks; converged 0.0 s after the fault: 6000 ticks stored once each, digest = golden; peak 1 queued batches (bound 16), heap grew 9 MiB (bound 64 MiB)",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 0.016800833,
+        "median": 0.01785275,
+        "max": 0.019502458
+      },
+      "target": "converges ≤ 2m0s",
+      "target_met": true,
+      "ops": 6000,
+      "last_run_at": "2026-12-06T22:29:50Z"
+    },
+    {
+      "id": "9",
+      "scenario": "Slow database",
+      "level": "in-process",
+      "fault": "300 ms added to every database round trip of the processor while it ingests the batch",
+      "expected": "the fetch pauses (backpressure) instead of buffering: queues and heap bounded, no loss, golden digest",
+      "observed": "backpressure engaged while slow: true (1 pauses); converged 0.8 s after the fault: 6000 ticks stored once each, digest = golden; peak 8 queued batches (bound 16), heap grew 10 MiB (bound 64 MiB)",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 0.824390083,
+        "median": 0.824402541,
+        "max": 1.024145833
+      },
+      "target": "converges ≤ 2m0s",
+      "target_met": true,
+      "ops": 6000,
+      "last_run_at": "2026-12-06T22:30:00Z"
+    },
+    {
+      "id": "10",
+      "scenario": "Topic partition skew",
+      "level": "in-process",
+      "fault": "the batch on a 12-partition topic keyed by symbol: 3 hot partitions, 9 idle",
+      "expected": "idle partitions hold nothing back (no commit, no watermark stall): golden digest, every hot partition fully committed",
+      "observed": "converged 0.4 s after the fault: 6000 ticks stored once each, digest = golden; 3 hot partitions of 12, all committed to their end; peak 5 queued batches (bound 16), heap grew 11 MiB (bound 64 MiB)",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 0.430484875,
+        "median": 0.435686625,
+        "max": 0.435717667
+      },
+      "target": "converges ≤ 2m0s",
+      "target_met": true,
+      "ops": 6000,
+      "last_run_at": "2026-12-06T22:30:06Z"
+    }
+  ]
+}

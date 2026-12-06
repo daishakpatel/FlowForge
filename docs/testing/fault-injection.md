@@ -68,3 +68,18 @@ flowchart LR
 5. **Finish** with `l.stop()`, `s.check()` (Porcupine) and `s.converged(...)` or `s.containersConverged()`. The row is written when the test ends; a scenario that never reached `check` counts as failed.
 6. **Order:** IDs order the report as numbers (v1.0 §8.7), then `X*` (extra), `N` (negative control) and `C*` (container level).
 7. **Verify:** run it 5× (`go test -count=5 -tags=fault -run TestFault_<ID>`) before committing, then `make test-fault-raft` to refresh the report.
+
+## The streaming suite
+
+The streaming fault suite (task 05.10, NFR-TEST-02/03) is the Phase 05 gate: ten faults against the market-data pipeline, each run 3 times in a row. The latest results are [`streaming-fault-report.md`](streaming-fault-report.md), with its data file [`streaming-fault-results.json`](streaming-fault-results.json) and the hand-written analysis [`streaming-fault-notes.md`](streaming-fault-notes.md).
+
+```bash
+make test-fault-streaming                        # 10 scenarios × 3 runs (Docker: Kafka, TimescaleDB), then render the report
+make test-fault-streaming STREAM_FAULT_RUNS=1    # one run (what CI does on every push; the nightly runs 3)
+```
+
+- **The input:** every scenario feeds the canonical batch (`marketdata.CanonicalSpec`, 6000 ticks) to a processor under one fault.
+- **The checks, in every scenario:** the batch's 6000 ticks are stored once each (rows and distinct event ids); the dirty set drains and the stored windows' digest equals `testdata/golden/market-data-hourly.sha256` ([golden digest](../architecture/marketdata-workflow.md#the-golden-digest)); the stage queues hold at most 16 batches and the heap grows by at most 64 MiB.
+- **Time-to-recover** is from the fault's end to convergence; the target is 2 minutes.
+- **Levels:** scenario 1 kills the real `flowforge-processor` binary (process level). The others compose the processor in-process as `cmd/flowforge-processor` does: database faults go through `testutil.Proxy`, the broker "restart" is a dialer that drops and refuses the processor's Kafka connections (`kafka.StreamOptions.ClientOpts`). A container-level broker restart is not covered.
+- **Adding a scenario:** write `TestFault_<n>_<Name>` in `test/fault/streaming/scenarios_test.go` with `newScenario` (its fault and expected behaviour), start the pipeline with `e.start(group)` and the sampler with `s.bounds(p.m)`, inject the fault, then `s.converge(e, since)` and the sampler's check. Run it 3× before refreshing the report.
