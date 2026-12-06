@@ -22,6 +22,11 @@ type Worker struct {
 	KafkaBrokers       []string `env:"FF_KAFKA_BROKERS" default:"localhost:9092" validate:"addr"`
 	AIURL              string   `env:"FF_AI_URL" default:"http://ai-ops:8000" validate:"url"`
 	AIToken            Secret   `env:"FF_AI_TOKEN"`
+	// The market-data handlers (task 05.10), registered only with FF_MD_PG_DSN, so a worker without
+	// it is never offered their tasks; Kafka comes from the FF_KAFKA_* settings.
+	MDDSN             Secret `env:"FF_MD_PG_DSN"`
+	StreamGroup       string `env:"FF_STREAM_GROUP" default:"flowforge-processor" validate:"required"`
+	ProcessorReadyURL string `env:"FF_PROCESSOR_READY_URL" default:"http://localhost:8085/readyz" validate:"url"`
 }
 
 // Redacted returns every variable with secrets masked, for the startup log.

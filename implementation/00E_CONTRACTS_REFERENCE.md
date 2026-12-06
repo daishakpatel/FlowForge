@@ -305,6 +305,7 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_API_RATE_LIMIT_RPS` | `50` (per API key; burst 2×; `worker` and `ai-readonly` keys 4×) | api |
 | `FF_SSE_MAX_CONNECTIONS` | `200` (open `GET /api/v1/events/stream` streams; 503 beyond; 03.07) | api |
 | `FF_PROCESSOR_STATS_URL` | `http://localhost:8085/stats` (the processor's `/stats`, for the market-data pipeline view; 05.09) | api |
+| `FF_PROCESSOR_READY_URL` | `http://localhost:8085/readyz` (what the worker's `ENSURE_PROCESSOR` task probes; 05.10) | worker |
 | `FF_RAFT_ENDPOINTS` | `raft-1:7000,raft-2:7000,raft-3:7000` | api, scheduler |
 | `FF_COORDINATION` | `local` (`local`: single scheduler, always leader, worker leases in Postgres; `raft`: Raft leader election + worker leases, needs `FF_WORKER_LEASE_TTL` ≥ 3 s; 04.07) | api, scheduler |
 | `FF_RAFT_NODE_ID`, `FF_RAFT_PEERS`, `FF_RAFT_DATA_DIR`, `FF_RAFT_CLIENT_ADDR`, `FF_RAFT_PEER_ADDR` | — | raft |
@@ -332,7 +333,7 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_PRODUCER_RATE` | `100` (ticks per second; `--rate` overrides; 05.03) | producer |
 | `FF_PRODUCER_HTTP_ADDR` | `:8084` (`/metrics`, `/healthz`, `/readyz`; 05.03) | producer |
 | `FF_PROCESSOR_HTTP_ADDR` | `:8085` (`/metrics`, `/healthz`, `/readyz`; 05.04) | processor |
-| `FF_STREAM_GROUP` | `flowforge-processor` (the live consumer group; 05.04; the API reports its lag, 05.09) | processor, api |
+| `FF_STREAM_GROUP` | `flowforge-processor` (the live consumer group; 05.04; the API reports its lag, 05.09; `WAIT_FOR_CATCHUP` waits on it, 05.10) | processor, api, worker |
 | `FF_STREAM_BATCH_SIZE` | `500` (records per batch; 05.04) | processor |
 | `FF_STREAM_BATCH_MAX_WAIT` | `200ms` (longest wait for a batch; 05.04) | processor |
 | `FF_STREAM_ALLOWED_LATENESS` | `30s` (watermark = latest event time − this; FR-KAFKA-09; 05.04) | processor |
@@ -347,7 +348,7 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_STREAM_SESSION_TIMEOUT` | `45s` (Kafka group session timeout: how long a dead processor keeps its partitions (broker minimum 6s); 05.06) | processor |
 | `FF_STREAM_KEEP_RAW` | `false` (`true` stores each record's value in `market_ticks.raw`, for debugging; 05.04) | processor |
 | `FF_REPLAY_MAX_EVENTS_PER_SEC` | `5000` (records a replay reads, and so writes, per second; replays reuse the processor's stream settings; 05.07) | flowforgectl replay, worker (05.10) |
-| `FF_MD_PG_DSN` | `postgres://md:md@localhost:5433/marketdata?sslmode=disable` | processor, api(analytics), flowforge-migrate |
+| `FF_MD_PG_DSN` | `postgres://md:md@localhost:5433/marketdata?sslmode=disable` | processor, api(analytics), worker (market-data tasks, 05.10), flowforge-migrate |
 | `FF_AI_URL`, `FF_AI_TOKEN` | `http://ai-ops:8000` | worker |
 | `AI_*` (Python: `AI_LLM_PROVIDER=mock|…`, `AI_EMBED_PROVIDER`, `AI_FLOWFORGE_URL`, `AI_FLOWFORGE_TOKEN`, `AI_PROM_URL`, `AI_DB_URL`) | — | ai-ops |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://otel-collector:4317` | all |
@@ -519,6 +520,11 @@ CREATE INDEX ix_dirty_windows_generation ON market_dirty_windows (generation);
 CREATE INDEX ix_aggregates_open ON market_aggregates (window_start) WHERE status = 'open';
 -- market_aggregates (05.05): status is 'final' once the symbol's latest stored tick minus the allowed
 -- lateness reaches the window end; a row is written only when a computed column changes (then version + 1).
+CREATE TABLE market_tick_batches (                  -- 0007 (05.10); GENERATE_TICKS idempotency by batch_id
+  batch_id text PRIMARY KEY, spec jsonb NOT NULL,   -- spec: the first attempt's resolved GenerateSpec
+  status text NOT NULL DEFAULT 'publishing' CHECK (status IN ('publishing','published')),
+  summary jsonb, created_at timestamptz NOT NULL DEFAULT now(), published_at timestamptz
+);
 ```
 Formulas (`internal/stream/domain`, worked examples in `docs/architecture/market-data-math.md`):
 

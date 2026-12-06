@@ -1,7 +1,8 @@
 // Command flowforge-worker runs task handlers for FlowForge (task 03.03): it registers with
 // flowforge-api's WorkerService (FF_API_GRPC_TARGET, key FF_WORKER_TOKEN), polls within
 // FF_WORKER_CAPACITY, and runs the built-in handlers (noop, sleep, fail, flaky, echo, plus crash
-// with FF_WORKER_ENABLE_CRASH_HANDLER=true). It serves /metrics, /healthz and /readyz on
+// with FF_WORKER_ENABLE_CRASH_HANDLER=true) and the market-data handlers (05.10; configured by
+// FF_MD_PG_DSN, wire_marketdata.go). It serves /metrics, /healthz and /readyz on
 // FF_WORKER_HTTP_ADDR. On SIGTERM or SIGINT it stops polling, lets running attempts finish for
 // FF_WORKER_SHUTDOWN_GRACE, cancels the rest, deregisters and exits 0. Configuration: 00E §6.
 package main
@@ -28,6 +29,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/obs"
 	"github.com/daishakpatel/flowforge/internal/version"
 	"github.com/daishakpatel/flowforge/internal/worker/handlers"
+	"github.com/daishakpatel/flowforge/internal/worker/handlers/marketdata"
 	"github.com/daishakpatel/flowforge/internal/worker/runtime"
 )
 
@@ -56,7 +58,13 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer,
 		Level: cfg.LogLevel, Format: cfg.LogFormat, Service: "flowforge-worker", Version: version.Version(), Writer: logOut,
 	}).With("worker_id", cfg.ID)
 	logger.Info("starting", "config", cfg.Redacted())
-	registry, err := newRegistry(cfg, exit, logger)
+	reg := obs.NewRegistry()
+	md, closeMD, err := marketData(ctx, cfg, opts, reg, logger)
+	if err != nil {
+		return err
+	}
+	defer closeMD()
+	registry, err := newRegistry(cfg, exit, logger, md)
 	if err != nil {
 		return err
 	}
@@ -66,7 +74,6 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer,
 	}
 	defer func() { _ = conn.Close() }() // closing a client connection only releases resources
 
-	reg := obs.NewRegistry()
 	metrics, err := runtime.NewMetrics(reg)
 	if err != nil {
 		return err
@@ -97,13 +104,19 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer,
 	return err
 }
 
-// newRegistry registers the built-in handlers; crash only when enabled (dev and test only).
-func newRegistry(cfg config.Worker, exit func(int), logger *slog.Logger) (*handlers.Registry, error) {
+// newRegistry registers the built-in handlers (crash only when enabled: dev and test only) and,
+// with FF_MD_PG_DSN, the market-data handlers (05.10). A worker advertises what it registers and
+// is offered only those task types, so an unconfigured worker never claims a market-data task.
+func newRegistry(cfg config.Worker, exit func(int), logger *slog.Logger, md marketdata.Deps) (*handlers.Registry, error) {
 	if cfg.EnableCrashHandler != "true" {
 		exit = nil
 	}
+	hs := handlers.Builtins(clock.Real{}, exit)
+	if cfg.MDDSN.Reveal() != "" {
+		hs = append(hs, marketdata.All(md)...)
+	}
 	r := handlers.NewRegistry()
-	for _, h := range handlers.Builtins(clock.Real{}, exit) {
+	for _, h := range hs {
 		if err := r.Register(h); err != nil {
 			return nil, err
 		}

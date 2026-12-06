@@ -57,7 +57,7 @@ Defaults are dev-only. "—" means there is no default.
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://otel-collector:4317` | url | all (`Common`) |
 | `FF_CONFIG_FILE` | — | file path | `Load` itself (`<Prefix>_CONFIG_FILE`) |
 | `FF_PG_DSN` | `postgres://flowforge:flowforge@localhost:5432/flowforge?sslmode=disable` | dsn, secret | `API`, `Scheduler`, `Migrate` |
-| `FF_MD_PG_DSN` | `postgres://md:md@localhost:5433/marketdata?sslmode=disable` | dsn, secret | `Processor`, `API` (analytics), `Migrate` |
+| `FF_MD_PG_DSN` | `postgres://md:md@localhost:5433/marketdata?sslmode=disable` | dsn, secret | `Processor`, `API` (analytics), `Worker` (market-data tasks; unset disables them), `Migrate` |
 | `FF_API_HTTP_ADDR` | `:8080` | addr | `API` |
 | `FF_API_GRPC_ADDR` | `:9090` | addr | `API` |
 | `FF_ADMIN_BOOTSTRAP_KEY` | — | required_in_prod, secret | `API` |
@@ -66,6 +66,7 @@ Defaults are dev-only. "—" means there is no default.
 | `FF_API_RATE_LIMIT_RPS` | `50` | positive; per API key, burst 2×, service roles 4× | `API` |
 | `FF_SSE_MAX_CONNECTIONS` | `200` | positive; open event streams beyond this get 503 ([events](architecture/events.md)) | `API` |
 | `FF_PROCESSOR_STATS_URL` | `http://localhost:8085/stats` | url; the processor's counters for `GET /api/v1/marketdata/pipeline` ([market data API](api/marketdata.md)) | `API` |
+| `FF_PROCESSOR_READY_URL` | `http://localhost:8085/readyz` | url; what the `ENSURE_PROCESSOR` task probes ([market-data workflow](architecture/marketdata-workflow.md)) | `Worker` |
 | `FF_RAFT_ENDPOINTS` | `raft-1:7000,raft-2:7000,raft-3:7000` | addr (each) | `API`, `Scheduler` |
 | `FF_COORDINATION` | `local` | one of `local`, `raft` (leader election and worker leases; 04.07) | `API`, `Scheduler` |
 | `FF_SCHED_HTTP_ADDR` | `:8081` | addr; serves `/metrics`, `/healthz`, `/readyz` | `Scheduler` |
@@ -87,7 +88,7 @@ Defaults are dev-only. "—" means there is no default.
 | `FF_PRODUCER_RATE` | `100` | positive; ticks per second; `--rate` overrides ([generator](architecture/market-data-generator.md)) | `Producer` |
 | `FF_PRODUCER_HTTP_ADDR` | `:8084` | addr; `/metrics`, `/healthz`, `/readyz` | `Producer` |
 | `FF_PROCESSOR_HTTP_ADDR` | `:8085` | addr; `/metrics`, `/healthz`, `/readyz` ([stream processor](architecture/stream-processor.md)) | `Processor` |
-| `FF_STREAM_GROUP` | `flowforge-processor` | required; the live consumer group (the API reports its lag) | `Processor`, `API` |
+| `FF_STREAM_GROUP` | `flowforge-processor` | required; the live consumer group (the API reports its lag; `WAIT_FOR_CATCHUP` waits on it) | `Processor`, `API`, `Worker` |
 | `FF_STREAM_BATCH_SIZE` | `500` | positive; records per batch | `Processor` |
 | `FF_STREAM_BATCH_MAX_WAIT` | `200ms` | positive; the longest wait for a batch | `Processor` |
 | `FF_STREAM_ALLOWED_LATENESS` | `30s` | positive; the watermark trails the latest event time by this | `Processor` |
