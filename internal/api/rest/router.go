@@ -55,6 +55,9 @@ type Deps struct {
 
 	// Task 04.07: GET /api/v1/cluster/status.
 	Cluster ClusterInfo
+
+	// Task 05.09: the /marketdata routes; nil answers 503.
+	MarketData MarketData
 }
 
 type handlers struct {
@@ -71,6 +74,7 @@ type handlers struct {
 	events    *sse.Handler
 	triggers  *service.TriggerService
 	cluster   ClusterInfo
+	md        MarketData
 }
 
 // NewRouter builds the API router. Every request passes RequestID → Recover → Logging →
@@ -88,7 +92,7 @@ func NewRouter(d Deps) (chi.Router, error) {
 		return nil, err
 	}
 	h := &handlers{workflows: d.Workflows, runs: d.Runs, db: d.DB, tx: d.Tx, keys: d.APIKeys, auth: d.Auth, clock: d.Clock,
-		workers: d.Workers, logs: d.Logs, leaseTTL: d.WorkerLeaseTTL, events: d.Events, triggers: d.Triggers, cluster: d.Cluster}
+		workers: d.Workers, logs: d.Logs, leaseTTL: d.WorkerLeaseTTL, events: d.Events, triggers: d.Triggers, cluster: d.Cluster, md: d.MarketData}
 	acl := routeACL()
 	lim := newLimiter(d.Clock, d.RateLimitRPS, 2*d.RateLimitRPS)
 
@@ -138,6 +142,23 @@ func NewRouter(d Deps) (chi.Router, error) {
 			r.Get("/triggers/{trigger_id}", h.getTrigger)
 			r.Patch("/triggers/{trigger_id}", h.updateTrigger)
 			r.Delete("/triggers/{trigger_id}", h.deleteTrigger)
+			r.Get("/marketdata/ohlcv", h.mdOHLCV(publicMD))
+			r.Get("/marketdata/symbols", h.mdSymbols(publicMD))
+			r.Get("/marketdata/freshness", h.mdFreshness(publicMD))
+			r.Get("/marketdata/lag", h.mdLag)
+			r.Get("/marketdata/pipeline", h.mdPipeline)
+		})
+	})
+	// The internal read API for the AI tools (role ai-readonly; 06.02 adds the rest): the same
+	// payloads with tighter limits, behind the same middleware.
+	r.Route("/internal/v1", func(r chi.Router) {
+		r.Group(func(r chi.Router) { // a Group, so the middleware sees the full route pattern (RBAC)
+			r.Use(auditMiddleware(d.Audit, d.DB, m.auditFailures), authMiddleware(d.Auth), rateLimitMiddleware(lim), rbacMiddleware(acl))
+			r.Get("/marketdata/ohlcv", h.mdOHLCV(internalMD))
+			r.Get("/marketdata/symbols", h.mdSymbols(internalMD))
+			r.Get("/marketdata/freshness", h.mdFreshness(internalMD))
+			r.Get("/marketdata/lag", h.mdLag)
+			r.Get("/marketdata/pipeline", h.mdPipeline)
 		})
 	})
 	return r, nil

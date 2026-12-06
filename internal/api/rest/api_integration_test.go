@@ -111,6 +111,7 @@ func newAPIEnv(t *testing.T) *apiEnv {
 		Fence: func(ctx context.Context) (int64, string, error) { return pg.ClusterRepo{}.GetEpoch(ctx, pool) },
 		Alive: func(ctx context.Context) ([]persistence.WorkerView, error) { return pg.WorkerRepo{}.List(ctx, pool) },
 	}
+	deps.MarketData = &fakeMarketData{} // 05.09: the handlers' contract; the monitor has its own integration tests
 	deps.Triggers = &service.TriggerService{
 		DB: pool, Triggers: pg.NewTriggerRepo(g), DefRepo: runs.DefRepo, RunRepo: runs.RunRepo, Runs: runs, Clock: clock.Real{},
 	}
@@ -443,6 +444,8 @@ func TestContract_API(t *testing.T) {
 		want(t, c.do(t, limited, s.method, s.samplePath(), nil, e.bearer(auth.RoleAdmin)...).Code, 429, what+" rate limited")
 	}
 
+	exerciseMarketData(t, c, e) // 05.09, while the keys still authenticate
+
 	// Postgres gone: /readyz is 503 with Retry-After, /healthz stays 200, writes are 503.
 	dropDatabase(t, e.db)
 	code, body, h = do("GET", "/readyz", nil)
@@ -457,6 +460,7 @@ func TestContract_API(t *testing.T) {
 		t.Errorf("write with the database gone = %d (Retry-After %q), want 503 with Retry-After", code, h.Get("Retry-After"))
 	}
 
+	exerciseMarketData(t, c, e) // 05.09
 	if m := c.missing(); len(m) > 0 {
 		t.Errorf("documented responses never produced: %v", m)
 	}

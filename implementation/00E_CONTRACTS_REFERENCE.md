@@ -304,6 +304,7 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_CANCEL_GRACE` | `30s` (cancel: grace before RUNNING attempts are force-cancelled; 03.05) | api |
 | `FF_API_RATE_LIMIT_RPS` | `50` (per API key; burst 2×; `worker` and `ai-readonly` keys 4×) | api |
 | `FF_SSE_MAX_CONNECTIONS` | `200` (open `GET /api/v1/events/stream` streams; 503 beyond; 03.07) | api |
+| `FF_PROCESSOR_STATS_URL` | `http://localhost:8085/stats` (the processor's `/stats`, for the market-data pipeline view; 05.09) | api |
 | `FF_RAFT_ENDPOINTS` | `raft-1:7000,raft-2:7000,raft-3:7000` | api, scheduler |
 | `FF_COORDINATION` | `local` (`local`: single scheduler, always leader, worker leases in Postgres; `raft`: Raft leader election + worker leases, needs `FF_WORKER_LEASE_TTL` ≥ 3 s; 04.07) | api, scheduler |
 | `FF_RAFT_NODE_ID`, `FF_RAFT_PEERS`, `FF_RAFT_DATA_DIR`, `FF_RAFT_CLIENT_ADDR`, `FF_RAFT_PEER_ADDR` | — | raft |
@@ -331,7 +332,7 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_PRODUCER_RATE` | `100` (ticks per second; `--rate` overrides; 05.03) | producer |
 | `FF_PRODUCER_HTTP_ADDR` | `:8084` (`/metrics`, `/healthz`, `/readyz`; 05.03) | producer |
 | `FF_PROCESSOR_HTTP_ADDR` | `:8085` (`/metrics`, `/healthz`, `/readyz`; 05.04) | processor |
-| `FF_STREAM_GROUP` | `flowforge-processor` (the live consumer group; 05.04) | processor |
+| `FF_STREAM_GROUP` | `flowforge-processor` (the live consumer group; 05.04; the API reports its lag, 05.09) | processor, api |
 | `FF_STREAM_BATCH_SIZE` | `500` (records per batch; 05.04) | processor |
 | `FF_STREAM_BATCH_MAX_WAIT` | `200ms` (longest wait for a batch; 05.04) | processor |
 | `FF_STREAM_ALLOWED_LATENESS` | `30s` (watermark = latest event time − this; FR-KAFKA-09; 05.04) | processor |
@@ -416,7 +417,8 @@ Auth: `authorization: Bearer <worker token>` metadata (role `worker`). Stale tok
 | CRUD | `/api/v1/triggers` | admin (read: viewer) |
 | GET/POST | `/api/v1/approvals` ; `/api/v1/approvals/{id}` ; `POST …/{id}/approve|reject` | viewer / operator |
 | POST/GET | `/api/v1/investigations` ; `/{id}` (proxy to AI + record) | operator / viewer |
-| GET | `/api/v1/marketdata/ohlcv` ; `/freshness` ; `/lag` | viewer |
+| GET | `/api/v1/marketdata/ohlcv` ; `/freshness` ; `/lag` ; `/symbols` ; `/pipeline` (05.09) | viewer |
+| GET | `/internal/v1/marketdata/ohlcv` ; `/symbols` ; `/freshness` ; `/lag` ; `/pipeline` (05.09; the same payloads, at most 200 rows over 24 h) | ai-readonly |
 | CRUD | `/api/v1/api-keys` | admin |
 | GET | `/api/v1/events/stream` (SSE) | viewer |
 | GET | `/healthz` `/readyz` `/metrics` `/openapi.json` | none (metrics: network-restricted) |
@@ -442,7 +444,7 @@ Metric names (prefix per component; labels low-cardinality only: `queue`, `task_
 - AI: `flowforge_ai_investigations_total{outcome}`, `flowforge_ai_investigation_duration_seconds`, `flowforge_ai_tool_calls_total{tool,outcome}`, `flowforge_ai_retrieval_results`, `flowforge_ai_llm_tokens_total{kind}`.
 
 ### 11.1 Metric additions and canonical names (supersede any conflicting name above)
-- Streaming metrics use the prefix `flowforge_stream_*` (replacing the `marketdata_*` names): `flowforge_stream_ticks_inserted_total`, `flowforge_stream_duplicates_total`, `flowforge_stream_dlq_events_total{reason}`, `flowforge_stream_batch_failures_total{stage}` (poll, dlq, db, sink; 05.04; backpressure waits are not counted), `flowforge_stream_late_events_total{disposition}` (recompute, dlq), aggregator (05.05): `flowforge_stream_windows_marked_total`, `flowforge_stream_aggregates_total{result}` (open, final, unchanged, error), `flowforge_stream_aggregate_events_total{result}` (ok, error), `flowforge_stream_aggregator_cycles_total{result}`, `flowforge_stream_cascade_windows_total`, `flowforge_stream_dirty_windows`, `flowforge_stream_recompute_seconds`, `flowforge_stream_lag{partition}`, `flowforge_stream_freshness_seconds{symbol}` (symbol label only when the configured universe is at most 50), `flowforge_stream_backpressure_active`, stages (05.06): `flowforge_stream_backpressure_pauses_total`, `flowforge_stream_queued_batches`, `flowforge_stream_commits_total{result}` (ok, error), `flowforge_stream_db_write_seconds`; producer: `flowforge_producer_events_total{result}`, `flowforge_producer_publish_latency_seconds`.
+- Streaming metrics use the prefix `flowforge_stream_*` (replacing the `marketdata_*` names): `flowforge_stream_ticks_inserted_total`, `flowforge_stream_duplicates_total`, `flowforge_stream_dlq_events_total{reason}`, `flowforge_stream_batch_failures_total{stage}` (poll, dlq, db, sink; 05.04; backpressure waits are not counted), `flowforge_stream_late_events_total{disposition}` (recompute, dlq), aggregator (05.05): `flowforge_stream_windows_marked_total`, `flowforge_stream_aggregates_total{result}` (open, final, unchanged, error), `flowforge_stream_aggregate_events_total{result}` (ok, error), `flowforge_stream_aggregator_cycles_total{result}`, `flowforge_stream_cascade_windows_total`, `flowforge_stream_dirty_windows`, `flowforge_stream_recompute_seconds`, `flowforge_stream_lag{partition}`, `flowforge_stream_freshness_seconds{symbol}` (05.09: per-symbol series only while at most 50 symbols are seen, since no universe is configured; the overall freshness is always `symbol="all"`; both gauges refreshed by the processor every 15 s), `flowforge_stream_backpressure_active`, stages (05.06): `flowforge_stream_backpressure_pauses_total`, `flowforge_stream_queued_batches`, `flowforge_stream_commits_total{result}` (ok, error), `flowforge_stream_db_write_seconds`; producer: `flowforge_producer_events_total{result}`, `flowforge_producer_publish_latency_seconds`.
 - Outbox: `flowforge_outbox_backlog`, `flowforge_outbox_oldest_age_seconds`, `flowforge_outbox_publish_failures_total`, `flowforge_outbox_dead_letters_total` (05.08).
 - Cron (03.08): `flowforge_cron_fires_total{outcome}` (`outcome` = `fired`, `replayed`, `skipped`, `failed`).
 - Retention (03.07): `flowforge_retention_deleted_rows_total{kind}` (`kind` = `outbox`, `workflow_events`, `task_logs`, `idempotency_keys`).

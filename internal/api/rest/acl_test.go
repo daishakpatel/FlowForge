@@ -25,7 +25,7 @@ func TestACL_EveryRouteHasAnEntry(t *testing.T) {
 	acl := routeACL()
 	var routes []string
 	err := chi.Walk(newUnauthRouter(t), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
-		if strings.HasPrefix(route, "/api/v1/") {
+		if strings.HasPrefix(route, "/api/v1/") || strings.HasPrefix(route, "/internal/v1/") {
 			routes = append(routes, method+" "+route)
 		}
 		return nil

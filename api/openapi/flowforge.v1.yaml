@@ -710,6 +710,124 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/marketdata/ohlcv:
+    get:
+      operationId: listMarketWindows
+      summary: One symbol's 1m or 5m OHLCV windows, oldest first (task 05.09)
+      description: At most 1000 windows a page, over at most 7 days. Prices are exact decimal strings.
+      parameters: &ohlcvParams
+        - {$ref: '#/components/parameters/MdSymbol'}
+        - {$ref: '#/components/parameters/MdWindow'}
+        - {$ref: '#/components/parameters/MdFrom'}
+        - {$ref: '#/components/parameters/MdTo'}
+        - {$ref: '#/components/parameters/MdLimit'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses: &ohlcvResponses
+        '200':
+          description: A page of windows.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MarketWindowList'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/marketdata/symbols:
+    get:
+      operationId: listMarketSymbols
+      summary: The symbols with a 1m window in the last 7 days, by name (task 05.09)
+      responses: &symbolsResponses
+        '200':
+          description: The symbols (at most 1000).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MarketSymbolList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/marketdata/freshness:
+    get:
+      operationId: getMarketFreshness
+      summary: Now minus the latest tick's event time, overall and for the stalest symbols (task 05.09)
+      description: Cached for 2 s. Symbols without a tick in the last 24 h are not listed.
+      parameters: [{$ref: '#/components/parameters/MdTop'}]
+      responses: &freshnessResponses
+        '200':
+          description: Freshness as of fetched_at.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MarketFreshness'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/marketdata/lag:
+    get:
+      operationId: getMarketLag
+      summary: The live processor group's consumer lag on market.ticks, per partition (task 05.09)
+      description: End offset minus committed offset, from Kafka; cached for 2 s. 503 without Kafka.
+      responses: &lagResponses
+        '200':
+          description: The lag as of fetched_at.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MarketLag'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/marketdata/pipeline:
+    get:
+      operationId: getMarketPipeline
+      summary: Lag, the processor's counters, recent rates and DB-write p95 (task 05.09)
+      description: >-
+        A part whose source is down (Kafka, the processor) is null instead of failing the request.
+        Rates and the p95 cover the interval between the two latest processor samples.
+      responses: &pipelineResponses
+        '200':
+          description: The pipeline as of fetched_at.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MarketPipeline'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/marketdata/ohlcv:
+    get:
+      operationId: internalListMarketWindows
+      summary: As listMarketWindows, for the AI tools (role ai-readonly; at most 200 rows over 24 h)
+      parameters: *ohlcvParams
+      responses: *ohlcvResponses
+  /internal/v1/marketdata/symbols:
+    get:
+      operationId: internalListMarketSymbols
+      summary: As listMarketSymbols, for the AI tools (role ai-readonly; at most 200)
+      responses: *symbolsResponses
+  /internal/v1/marketdata/freshness:
+    get:
+      operationId: internalGetMarketFreshness
+      summary: As getMarketFreshness, for the AI tools (role ai-readonly; top at most 20)
+      parameters: [{$ref: '#/components/parameters/MdTop'}]
+      responses: *freshnessResponses
+  /internal/v1/marketdata/lag:
+    get:
+      operationId: internalGetMarketLag
+      summary: As getMarketLag, for the AI tools (role ai-readonly)
+      responses: *lagResponses
+  /internal/v1/marketdata/pipeline:
+    get:
+      operationId: internalGetMarketPipeline
+      summary: As getMarketPipeline, for the AI tools (role ai-readonly)
+      responses: *pipelineResponses
 
 components:
   securitySchemes:
@@ -731,6 +849,37 @@ components:
       schema: {type: string}
 
   parameters:
+    MdSymbol:
+      name: symbol
+      in: query
+      required: true
+      description: An upper-case ticker such as ACME or BRK.B.
+      schema: {type: string, pattern: '^[A-Z]{1,6}(\.[A-Z])?$'}
+    MdWindow:
+      name: window
+      in: query
+      description: Window size; default 1m.
+      schema: {type: string, enum: [1m, 5m]}
+    MdFrom:
+      name: from
+      in: query
+      description: Start, inclusive (RFC 3339); default one hour before to.
+      schema: {type: string, format: date-time}
+    MdTo:
+      name: to
+      in: query
+      description: End, exclusive (RFC 3339); default now. At most 7 days after from (24 h internally).
+      schema: {type: string, format: date-time}
+    MdLimit:
+      name: limit
+      in: query
+      description: Windows per page; default 500, clamped to 1000 (internally 100 and 200).
+      schema: {type: integer, minimum: 1}
+    MdTop:
+      name: top
+      in: query
+      description: How many of the stalest symbols to list; default 20, clamped to 100 (internally 10 and 20).
+      schema: {type: integer, minimum: 1}
     TriggerID:
       name: trigger_id
       in: path
@@ -1275,3 +1424,139 @@ components:
           type: array
           items: {$ref: '#/components/schemas/LogLine'}
         next_cursor: {$ref: '#/components/schemas/NextCursor'}
+    MarketWindow:
+      type: object
+      additionalProperties: false
+      required: [symbol, window_size, window_start, open, high, low, close, volume, vwap, event_count, moving_avg, volatility, anomaly, status, version]
+      properties:
+        symbol: {type: string}
+        window_size: {type: string, enum: [1m, 5m]}
+        window_start: {type: string, format: date-time}
+        open: {type: string, description: Exact decimal.}
+        high: {type: string}
+        low: {type: string}
+        close: {type: string}
+        volume: {type: string}
+        vwap: {type: string}
+        event_count: {type: integer}
+        moving_avg: {type: [string, 'null'], description: 'Mean of the last 5 closes; null with too few.'}
+        volatility: {type: [number, 'null'], description: 'Sample std-dev of log returns; null below 3 closes.'}
+        anomaly: {type: boolean}
+        status: {type: string, enum: [open, final]}
+        version: {type: integer, format: int64}
+    MarketWindowList:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/MarketWindow'}
+        next_cursor: {$ref: '#/components/schemas/NextCursor'}
+    MarketSymbolList:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [symbol, latest_window_start]
+            properties:
+              symbol: {type: string}
+              latest_window_start: {type: string, format: date-time}
+        next_cursor: {$ref: '#/components/schemas/NextCursor'}
+    MarketFreshness:
+      type: object
+      additionalProperties: false
+      required: [latest_event_time, freshness_seconds, symbol_count, symbols, fetched_at]
+      properties:
+        latest_event_time: {type: [string, 'null'], format: date-time, description: 'The newest tick of any symbol in the last 24 h; null with none.'}
+        freshness_seconds: {type: [number, 'null'], description: Now minus latest_event_time.}
+        symbol_count: {type: integer, description: Symbols with a tick in the last 24 h.}
+        symbols:
+          type: array
+          description: The stalest symbols first, at most top.
+          items:
+            type: object
+            additionalProperties: false
+            required: [symbol, latest_event_time, freshness_seconds]
+            properties:
+              symbol: {type: string}
+              latest_event_time: {type: string, format: date-time}
+              freshness_seconds: {type: number}
+        fetched_at: {type: string, format: date-time}
+    MarketLag:
+      type: object
+      additionalProperties: false
+      required: [group, topic, total, partitions, fetched_at]
+      properties:
+        group: {type: string}
+        topic: {type: string}
+        total: {type: integer, format: int64}
+        partitions:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [partition, end_offset, committed_offset, lag]
+            properties:
+              partition: {type: integer}
+              end_offset: {type: integer, format: int64}
+              committed_offset: {type: [integer, 'null'], format: int64, description: 'null: nothing committed yet (lag counts from the log start).'}
+              lag: {type: integer, format: int64}
+        fetched_at: {type: string, format: date-time}
+    MarketPipeline:
+      type: object
+      additionalProperties: false
+      required: [lag, stats, rates, db_write_p95_seconds, fetched_at]
+      properties:
+        lag:
+          oneOf: [{$ref: '#/components/schemas/MarketLag'}, {type: 'null'}]
+        stats:
+          oneOf: [{$ref: '#/components/schemas/ProcessorStats'}, {type: 'null'}]
+        rates:
+          oneOf: [{$ref: '#/components/schemas/PipelineRates'}, {type: 'null'}]
+        db_write_p95_seconds: {type: [number, 'null']}
+        fetched_at: {type: string, format: date-time}
+    ProcessorStats:
+      type: object
+      description: The processor's counters, cumulative since it started (its /stats).
+      additionalProperties: false
+      required: [inserted, duplicates, dlq, late_recompute, late_dlq, batch_failures, queued_batches, backpressure, db_write]
+      properties:
+        inserted: {type: integer, format: int64}
+        duplicates: {type: integer, format: int64}
+        dlq: {type: integer, format: int64}
+        late_recompute: {type: integer, format: int64}
+        late_dlq: {type: integer, format: int64}
+        batch_failures: {type: integer, format: int64}
+        queued_batches: {type: integer, format: int64}
+        backpressure: {type: boolean}
+        db_write:
+          type: object
+          additionalProperties: false
+          required: [count, sum, buckets]
+          properties:
+            count: {type: integer, format: int64}
+            sum: {type: number}
+            buckets:
+              type: [array, 'null']
+              items:
+                type: object
+                additionalProperties: false
+                required: [le, count]
+                properties:
+                  le: {type: number}
+                  count: {type: integer, format: int64}
+    PipelineRates:
+      type: object
+      additionalProperties: false
+      required: [interval_seconds, inserted_per_second, duplicates_per_second, dlq_per_second]
+      properties:
+        interval_seconds: {type: number}
+        inserted_per_second: {type: number}
+        duplicates_per_second: {type: number}
+        dlq_per_second: {type: number}

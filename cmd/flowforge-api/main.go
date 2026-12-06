@@ -107,6 +107,11 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		return err
 	}
 	defer closeCoordination()
+	md, closeMarketData, err := newMarketData(ctx, cfg, opts)
+	if err != nil {
+		return err
+	}
+	defer closeMarketData()
 	runRepo := pg.NewRunRepo(gen, rec)
 	// One LISTEN ff_events connection wakes every SSE stream (task 03.07).
 	eventsWaker := workerapi.NewChannelWaker(func(ctx context.Context) (*pgx.Conn, error) {
@@ -129,8 +134,9 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		Metrics: reg,
 		DB:      pool, Tx: txm, APIKeys: keys, Audit: pg.AuditRepo{}, RateLimitRPS: float64(cfg.RateLimitRPS),
 		Workers: pg.WorkerRepo{}, Logs: pg.TaskLogRepo{}, WorkerLeaseTTL: cfg.WorkerLeaseTTL,
-		Events:  &sse.Handler{Hub: streams, DB: pool, Events: pg.EventRepo{}, Clock: clock.Real{}},
-		Cluster: cluster,
+		Events:     &sse.Handler{Hub: streams, DB: pool, Events: pg.EventRepo{}, Clock: clock.Real{}},
+		Cluster:    cluster,
+		MarketData: md,
 		Ready: func(ctx context.Context) error {
 			if err := pool.Ping(ctx); err != nil {
 				return err

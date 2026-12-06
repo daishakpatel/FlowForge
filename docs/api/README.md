@@ -29,6 +29,7 @@ Every `/api/v1` route needs an API key: `Authorization: Bearer ff_<keyid>_<secre
 Key management, roles, rate limits and the audit log are covered in [`authentication.md`](authentication.md).
 
 The command-line client, `flowforgectl`, is covered in [`cli.md`](cli.md).
+Market-data analytics, pipeline monitoring and the quality check are covered in [`marketdata.md`](marketdata.md).
 
 `GET /api/v1/cluster/status` (viewer, task 04.07) reports the scheduler leader and its epoch, the Raft cluster's health and the live worker count; a part whose source is down is `null` rather than an error. Its fields and the coordination modes are in [`leadership-and-fencing.md`](../architecture/leadership-and-fencing.md#events-and-status).
 

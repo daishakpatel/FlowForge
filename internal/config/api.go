@@ -28,6 +28,10 @@ type API struct {
 	// SSEMaxConnections caps open GET /api/v1/events/stream streams; more are refused with 503
 	// (task 03.07).
 	SSEMaxConnections int `env:"FF_SSE_MAX_CONNECTIONS" default:"200" validate:"positive"`
+	// The /marketdata routes (task 05.09): the live processor group whose lag they report, and
+	// the processor's /stats for the pipeline view. Kafka comes from the FF_KAFKA_* settings.
+	StreamGroup       string `env:"FF_STREAM_GROUP" default:"flowforge-processor" validate:"required"`
+	ProcessorStatsURL string `env:"FF_PROCESSOR_STATS_URL" default:"http://localhost:8085/stats" validate:"url"`
 }
 
 // Redacted returns every variable with secrets masked, for the startup log.
