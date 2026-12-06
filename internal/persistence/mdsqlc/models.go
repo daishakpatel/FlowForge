@@ -73,3 +73,12 @@ type MarketTick struct {
 	Late           bool
 	Raw            []byte
 }
+
+type MarketTickBatch struct {
+	BatchID     string
+	Spec        []byte
+	Status      string
+	Summary     []byte
+	CreatedAt   pgtype.Timestamptz
+	PublishedAt pgtype.Timestamptz
+}

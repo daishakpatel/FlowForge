@@ -145,15 +145,15 @@ func TestUp_MarketdataFromEmptyIsIdempotent(t *testing.T) {
 	db := testutil.NewTimescale(t)
 	ctx := t.Context()
 	for run := 1; run <= 2; run++ {
-		if v, err := migrate.Up(ctx, db.DSN, migrate.Marketdata); err != nil || v != 6 {
-			t.Fatalf("Up #%d = %d, %v; want 6", run, v, err)
+		if v, err := migrate.Up(ctx, db.DSN, migrate.Marketdata); err != nil || v != 7 {
+			t.Fatalf("Up #%d = %d, %v; want 7", run, v, err)
 		}
 	}
 	st, err := migrate.Status(ctx, db.DSN, migrate.Marketdata)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"0001_ticks.sql", "0002_aggregates.sql", "0003_state_replay.sql", "0004_policies.sql", "0005_ticks_raw.sql", "0006_dirty_windows.sql"}
+	want := []string{"0001_ticks.sql", "0002_aggregates.sql", "0003_state_replay.sql", "0004_policies.sql", "0005_ticks_raw.sql", "0006_dirty_windows.sql", "0007_tick_batches.sql"}
 	if len(st) != len(want) {
 		t.Fatalf("Status has %d entries, want %d", len(st), len(want))
 	}
@@ -162,8 +162,8 @@ func TestUp_MarketdataFromEmptyIsIdempotent(t *testing.T) {
 			t.Errorf("status[%d] = %+v", i, m)
 		}
 	}
-	if v, err := migrate.Version(ctx, db.DSN, migrate.Marketdata); err != nil || v != 6 {
-		t.Errorf("Version = %d, %v; want 6", v, err)
+	if v, err := migrate.Version(ctx, db.DSN, migrate.Marketdata); err != nil || v != 7 {
+		t.Errorf("Version = %d, %v; want 7", v, err)
 	}
 }
 
