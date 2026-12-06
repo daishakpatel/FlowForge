@@ -65,6 +65,8 @@ type Harness struct {
 	// SchedulerEnv is added to (and overrides) the environment of schedulers started after it is
 	// set (05.08: the Kafka publisher).
 	SchedulerEnv map[string]string
+	// WorkerEnv is the same for workers (05.10: the market-data handlers' settings).
+	WorkerEnv map[string]string
 
 	mu    sync.Mutex
 	procs []*Proc
@@ -276,11 +278,11 @@ func (h *Harness) StartWorker(id string, capacity int, queues ...string) *Proc {
 		queues = []string{"default"}
 	}
 	addr := freeAddr(h.t)
-	return h.start(id, "flowforge-worker", addr, map[string]string{
+	return h.start(id, "flowforge-worker", addr, merge(map[string]string{
 		"FF_WORKER_ID": id, "FF_WORKER_QUEUES": strings.Join(queues, ","), "FF_WORKER_CAPACITY": fmt.Sprint(capacity),
 		"FF_API_GRPC_TARGET": h.apiGRPC, "FF_WORKER_TOKEN": h.workerKey, "FF_WORKER_HTTP_ADDR": addr,
 		"FF_WORKER_SHUTDOWN_GRACE": "2s", "FF_WORKER_ENABLE_CRASH_HANDLER": "true",
-	})
+	}, h.WorkerEnv))
 }
 
 // StartAll starts the API, the scheduler and workers w1..wn of the given capacity.
