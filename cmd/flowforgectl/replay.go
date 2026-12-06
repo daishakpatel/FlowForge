@@ -16,8 +16,6 @@ import (
 	"github.com/daishakpatel/flowforge/internal/kafka"
 	"github.com/daishakpatel/flowforge/internal/persistence/migrate"
 	"github.com/daishakpatel/flowforge/internal/persistence/pg"
-	"github.com/daishakpatel/flowforge/internal/stream/aggregator"
-	"github.com/daishakpatel/flowforge/internal/stream/processor"
 	"github.com/daishakpatel/flowforge/internal/stream/producer"
 	"github.com/daishakpatel/flowforge/internal/stream/replay"
 	"github.com/daishakpatel/flowforge/pkg/events"
@@ -192,20 +190,5 @@ func newReplayService(ctx context.Context, e *env, topic string, run bool) (*rep
 		d.Publisher = pub
 		closeAll = func() { pub.Close(context.WithoutCancel(ctx)); pool.Close() }
 	}
-	return replay.New(replayConfig(cfg, topic), d), closeAll, nil
-}
-
-// replayConfig maps the processor's stream settings onto a replay, as flowforge-processor maps
-// them onto the live pipeline.
-func replayConfig(cfg config.Replay, topic string) replay.Config {
-	return replay.Config{
-		Topic: topic, InvalidTopic: producer.TopicInvalid, MaxEventsPerSec: cfg.MaxEventsPerSec,
-		Pipeline: processor.Config{
-			BatchSize: cfg.BatchSize, BatchMaxWait: cfg.BatchMaxWait, AllowedLateness: cfg.AllowedLateness,
-			MaxLateness: cfg.MaxLateness, KeepRaw: cfg.KeepRaw == "true", QueueDepth: cfg.QueueDepth,
-			DecodeWorkers: cfg.DecodeWorkers, PersistWorkers: cfg.PersistWorkers, CommitInterval: cfg.CommitInterval,
-			ShutdownTimeout: cfg.ShutdownTimeout,
-		},
-		Aggregator: aggregator.Config{ProvisionalInterval: cfg.ProvisionalInterval, AllowedLateness: cfg.AllowedLateness, MaxDirty: cfg.DirtyMax},
-	}
+	return replay.New(replay.ConfigFrom(cfg, topic), d), closeAll, nil
 }

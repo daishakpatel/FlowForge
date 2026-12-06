@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
+
+	"go.yaml.in/yaml/v3"
 )
 
 func commands() map[string]command {
@@ -99,18 +102,33 @@ func esc(s string) string { return url.PathEscape(s) }
 
 func workflowsCreate(ctx context.Context, e *env, args []string) error {
 	fs := flag.NewFlagSet("workflows create", flag.ContinueOnError)
-	file := fs.String("f", "", "definition JSON file")
-	if _, err := parse(fs, args, 0, "workflows create -f file.json"); err != nil {
+	file := fs.String("f", "", "definition file: JSON, or YAML (.yaml/.yml)")
+	if _, err := parse(fs, args, 0, "workflows create -f file.json|file.yaml"); err != nil {
 		return err
 	}
 	if *file == "" {
-		return usagef("usage: workflows create -f file.json")
+		return usagef("usage: workflows create -f file.json|file.yaml")
 	}
 	raw, err := os.ReadFile(*file)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", *file, err)
 	}
+	if ext := strings.ToLower(filepath.Ext(*file)); ext == ".yaml" || ext == ".yml" {
+		if raw, err = yamlToJSON(raw); err != nil {
+			return fmt.Errorf("%s: %w", *file, err)
+		}
+	}
 	return e.send(ctx, "POST", "/api/v1/workflows", raw, workflowCols)
+}
+
+// yamlToJSON converts a YAML definition to the JSON the API takes (05.10: workflows/*.yaml). The
+// API validates it; only the syntax is checked here.
+func yamlToJSON(raw []byte) ([]byte, error) {
+	var v any
+	if err := yaml.Unmarshal(raw, &v); err != nil {
+		return nil, fmt.Errorf("parse YAML: %w", err)
+	}
+	return json.Marshal(v)
 }
 
 func workflowsList(ctx context.Context, e *env, args []string) error {

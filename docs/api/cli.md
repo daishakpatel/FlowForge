@@ -30,7 +30,7 @@ flowforgectl [-o table|json] <resource> <verb> [args] [flags]
 
 | Command | API call | Notes |
 |---|---|---|
-| `workflows create -f def.json` | `POST /workflows` | Stores a new version. An invalid DAG exits 1 with the validation code, e.g. `CYCLE`. |
+| `workflows create -f def.json` | `POST /workflows` | Stores a new version. A `.yaml`/`.yml` file is converted to JSON first (05.10: `workflows/*.yaml`). An invalid DAG exits 1 with the validation code, e.g. `CYCLE`. |
 | `workflows list` | `GET /workflows` | |
 | `workflows get <wf_id\|name>` | `GET /workflows/{id}` or `/workflows/by-name/{name}` | A name gives its latest version. |
 | `runs start <wf_id\|name> [--input in.json] [--idempotency-key k]` | `POST /workflows/{id}/runs` (a name is first resolved to its latest version) | Repeating the same key returns the first run (`Idempotent-Replay`). |

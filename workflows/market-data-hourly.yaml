@@ -1,0 +1,81 @@
+# market-data-hourly (task 05.10): the workflow controls and verifies the streaming pipeline; the
+# processor runs as its own service (ADR-012). docs/architecture/marketdata-workflow.md.
+#
+#   flowforgectl workflows create -f workflows/market-data-hourly.yaml
+#   flowforgectl triggers create --name market-data-hourly --workflow market-data-hourly --schedule '0 * * * *'
+#   flowforgectl runs start market-data-hourly
+#
+# The batch below is the canonical one: its windows' digest is testdata/golden/market-data-hourly.sha256
+# (marketdata.CanonicalSpec), and the e2e test compares the run's stored windows with it.
+name: market-data-hourly
+timeout_seconds: 1800
+on_failure: fail
+concurrency: {max_parallel_tasks: 2}
+tasks:
+  - id: ensure_processor
+    type: ENSURE_PROCESSOR
+    timeout_seconds: 60
+    config: {wait_seconds: 45}
+    retry: {max_attempts: 3, strategy: exponential, initial_delay_ms: 2000, max_delay_ms: 20000, multiplier: 2.0, jitter: 0.2}
+
+  - id: generate_ticks
+    type: GENERATE_TICKS
+    depends_on: [ensure_processor]
+    timeout_seconds: 120
+    # batch_id defaults to the run id, so a retry or a duplicate execution never publishes twice.
+    config: {seed: 42, symbols: [ACME, BETA, GAMMA], rate: 20, count: 6000}
+    retry: {max_attempts: 3, strategy: exponential, initial_delay_ms: 2000, max_delay_ms: 20000, multiplier: 2.0, jitter: 0.2,
+            non_retryable_errors: [INVALID_INPUT, BATCH_CONFLICT, HANDLER_NOT_CONFIGURED]}
+
+  - id: wait_for_catchup
+    type: WAIT_FOR_CATCHUP
+    depends_on: [generate_ticks]
+    timeout_seconds: 150
+    config: {max_lag: 0, timeout_seconds: 120}
+    retry: {max_attempts: 3, strategy: fixed, initial_delay_ms: 5000, max_delay_ms: 5000}
+
+  - id: quality_check
+    type: QUALITY_CHECK
+    depends_on: [wait_for_catchup]
+    timeout_seconds: 60
+    config:
+      symbols: "${tasks.generate_ticks.result.symbols}"
+      window: 1m
+      from: "${tasks.generate_ticks.result.from}"
+      to: "${tasks.generate_ticks.result.to}"
+    retry: {max_attempts: 2, strategy: fixed, initial_delay_ms: 2000, max_delay_ms: 2000,
+            non_retryable_errors: [QUALITY_FAILED, INVALID_INPUT]}
+
+  - id: publish_summary
+    type: PUBLISH_SUMMARY
+    depends_on: [quality_check]
+    timeout_seconds: 60
+    config:
+      batch: "${tasks.generate_ticks.result}"
+      quality: "${tasks.quality_check.result}"
+
+  # The failure branch: a stall (wait_for_catchup) or bad data (quality_check). AI_INVESTIGATION is
+  # a logging placeholder that fails until task 06.06 brings the real handler, so such a run ends
+  # FAILED; notify runs whenever the investigation was attempted.
+  - id: ai_investigation
+    type: AI_INVESTIGATION
+    depends_on: [wait_for_catchup, quality_check]
+    run_if: on_failure
+    timeout_seconds: 300
+    config:
+      question: "Why did the market-data pipeline fail?"
+      wait_for_catchup: "${tasks.wait_for_catchup.status}"
+      quality_check: "${tasks.quality_check.status}"
+    retry: {max_attempts: 1}
+
+  - id: notify
+    type: NOTIFY
+    depends_on: [ai_investigation]
+    run_if: expr
+    run_if_expr: 'tasks.ai_investigation.status != "SKIPPED"'
+    timeout_seconds: 30
+    config:
+      workflow: market-data-hourly
+      wait_for_catchup: "${tasks.wait_for_catchup.status}"
+      quality_check: "${tasks.quality_check.status}"
+      ai_investigation: "${tasks.ai_investigation.status}"

@@ -1,0 +1,70 @@
+# market-data-demo (task 05.10): market-data-hourly for manual runs and demos
+# (scripts/demo/market-data.sh): the same DAG and batch, with short waits and few retries, so a
+# stalled processor reaches the failure branch in under a minute. It has no cron trigger.
+name: market-data-demo
+timeout_seconds: 600
+on_failure: fail
+concurrency: {max_parallel_tasks: 2}
+tasks:
+  - id: ensure_processor
+    type: ENSURE_PROCESSOR
+    timeout_seconds: 30
+    config: {wait_seconds: 20}
+    retry: {max_attempts: 2, strategy: fixed, initial_delay_ms: 1000, max_delay_ms: 1000}
+
+  - id: generate_ticks
+    type: GENERATE_TICKS
+    depends_on: [ensure_processor]
+    timeout_seconds: 60
+    config: {seed: 42, symbols: [ACME, BETA, GAMMA], rate: 20, count: 6000}
+    retry: {max_attempts: 2, strategy: fixed, initial_delay_ms: 1000, max_delay_ms: 1000,
+            non_retryable_errors: [INVALID_INPUT, BATCH_CONFLICT, HANDLER_NOT_CONFIGURED]}
+
+  - id: wait_for_catchup
+    type: WAIT_FOR_CATCHUP
+    depends_on: [generate_ticks]
+    timeout_seconds: 20
+    config: {max_lag: 0, timeout_seconds: 10}
+    retry: {max_attempts: 2, strategy: fixed, initial_delay_ms: 1000, max_delay_ms: 1000}
+
+  - id: quality_check
+    type: QUALITY_CHECK
+    depends_on: [wait_for_catchup]
+    timeout_seconds: 30
+    config:
+      symbols: "${tasks.generate_ticks.result.symbols}"
+      window: 1m
+      from: "${tasks.generate_ticks.result.from}"
+      to: "${tasks.generate_ticks.result.to}"
+    retry: {max_attempts: 1}
+
+  - id: publish_summary
+    type: PUBLISH_SUMMARY
+    depends_on: [quality_check]
+    timeout_seconds: 30
+    config:
+      batch: "${tasks.generate_ticks.result}"
+      quality: "${tasks.quality_check.result}"
+
+  - id: ai_investigation
+    type: AI_INVESTIGATION
+    depends_on: [wait_for_catchup, quality_check]
+    run_if: on_failure
+    timeout_seconds: 30
+    config:
+      question: "Why did the market-data pipeline fail?"
+      wait_for_catchup: "${tasks.wait_for_catchup.status}"
+      quality_check: "${tasks.quality_check.status}"
+    retry: {max_attempts: 1}
+
+  - id: notify
+    type: NOTIFY
+    depends_on: [ai_investigation]
+    run_if: expr
+    run_if_expr: 'tasks.ai_investigation.status != "SKIPPED"'
+    timeout_seconds: 30
+    config:
+      workflow: market-data-demo
+      wait_for_catchup: "${tasks.wait_for_catchup.status}"
+      quality_check: "${tasks.quality_check.status}"
+      ai_investigation: "${tasks.ai_investigation.status}"
