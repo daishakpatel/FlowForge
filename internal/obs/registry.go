@@ -4,6 +4,9 @@ package obs
 
 import (
 	"fmt"
+	"slices"
+	"strings"
+	"sync"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
@@ -13,7 +16,17 @@ import (
 // and the label allow-list (labels.go). Each service creates one in main; there is no global
 // registry. It always includes the Go runtime and process collectors.
 type Registry struct {
-	reg *prometheus.Registry
+	reg   *prometheus.Registry
+	mu    sync.Mutex
+	names []string // every metric registered through Counter, Gauge or Histogram (Names)
+}
+
+// Names returns the names of the metrics registered through r, sorted (task 05.09: the metric
+// name golden tests; 08.02's catalogue audit).
+func (r *Registry) Names() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Sorted(slices.Values(r.names))
 }
 
 // NewRegistry returns a Registry with the Go and process collectors registered.
@@ -65,5 +78,25 @@ func register[C prometheus.Collector](r *Registry, c C) (C, error) {
 		var zero C
 		return zero, fmt.Errorf("obs: register metric: %w", err)
 	}
+	ch := make(chan *prometheus.Desc, 1) // a vector describes itself once
+	c.Describe(ch)
+	close(ch)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for d := range ch {
+		r.names = append(r.names, descName(d))
+	}
 	return c, nil
+}
+
+// descName extracts fqName from a Desc's String() (Prometheus does not export it):
+// `Desc{fqName: "name", help: …}`.
+func descName(d *prometheus.Desc) string {
+	s := d.String()
+	start := strings.Index(s, `fqName: "`) + len(`fqName: "`)
+	end := strings.Index(s[start:], `"`)
+	if start < len(`fqName: "`) || end < 0 {
+		return s
+	}
+	return s[start : start+end]
 }
