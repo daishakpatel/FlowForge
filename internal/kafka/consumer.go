@@ -53,6 +53,9 @@ type StreamOptions struct {
 	// RebalanceTimeout bounds a rebalance, Rebalancer.Revoked included: a member whose callback runs
 	// longer is removed. Set it above the revoke's drain.
 	RebalanceTimeout time.Duration
+	// ClientOpts are appended to the client's options, as NewProducer's opts are (05.10: the
+	// streaming fault suite's dialer, which cuts the broker off).
+	ClientOpts []kgo.Opt
 }
 
 // NewStreamConsumer returns a consumer of topic in group for pipelines that process records
@@ -93,6 +96,7 @@ func NewStreamConsumer(cfg Config, group, topic string, rb Rebalancer, so Stream
 	if so.RebalanceTimeout > 0 {
 		base = append(base, kgo.RebalanceTimeout(so.RebalanceTimeout))
 	}
+	base = append(base, so.ClientOpts...)
 	cl, err := kgo.NewClient(base...)
 	if err != nil {
 		return nil, fmt.Errorf("kafka stream consumer: %w", err)

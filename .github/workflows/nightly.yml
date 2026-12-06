@@ -37,3 +37,25 @@ jobs:
             bin/raft-fault-results.jsonl
             fault-artifacts
           if-no-files-found: ignore
+
+  # The streaming fault suite (05.10) at gate strength: every scenario 3 times in a row.
+  fault-streaming:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120 # above go test -timeout=90m, so a hang dumps goroutines and the report uploads
+    env:
+      FF_TEST_REQUIRE_DOCKER: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: make test-fault-streaming STREAM_FAULT_RUNS=3
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: streaming-fault-report
+          path: |
+            docs/testing/streaming-fault-report.md
+            docs/testing/streaming-fault-results.json
+            bin/streaming-fault-results.jsonl
+          if-no-files-found: ignore
