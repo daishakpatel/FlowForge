@@ -534,7 +534,7 @@ Tick when the task's completion report exists and all acceptance criteria are me
 
 **Phase 06 — AI Operations Copilot**
 
-- [ ] `06.01` AI service skeleton: FastAPI app, config, provider abstraction with deterministic mocks — `phase-06-ai-ops/06.01_ai_service_skeleton_providers.md`
+- [x] `06.01` AI service skeleton: FastAPI app, config, provider abstraction with deterministic mocks — `phase-06-ai-ops/06.01_ai_service_skeleton_providers.md`
 - [ ] `06.02` FlowForge internal read-only API and `ai-readonly` role — `phase-06-ai-ops/06.02_internal_read_api.md`
 - [ ] `06.03` Knowledge base: ingestion, chunking, embeddings in pgvector, retrieval with citations — `phase-06-ai-ops/06.03_kb_ingestion_retrieval.md`
 - [ ] `06.04` Typed read-only investigation tools and prompt-injection guardrails — `phase-06-ai-ops/06.04_ai_tools_guardrails.md`

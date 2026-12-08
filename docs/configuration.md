@@ -131,7 +131,31 @@ Not read through `internal/config`:
 - `FF_DEV_PG_PORT`, `FF_DEV_MD_PORT`: Compose host ports ([development guide](development.md)).
 - `FF_TEST_PG_DSN`, `FF_TEST_MD_DSN`, `FF_TEST_REQUIRE_DOCKER`: read by `internal/testutil`, the one package besides `internal/config` and `cmd/**` that the lint rule lets read the environment (`00A` amendment of 01.02).
 - `FF_FAILPOINTS`: read by `internal/testutil/failpoint` in test builds with the tag `failpoint` only; `name=error|panic` items arm crash-consistency failpoints ([recovery](architecture/recovery.md)). Production builds ignore it.
-- `AI_*`: the Python AI service's own settings (task 06.01), with the names in `00E` §6.
+- `AI_*`, `FF_AI_SERVICE_KEY`: the Python AI service's own settings, read by `aiops.core.config.Settings` ([below](#ai-service)).
+
+## AI service
+
+`services/aiops` reads its settings with `Settings.load(os.environ)` (pydantic-settings, no `.env` file), and any invalid value stops startup with one `ConfigError` naming each variable. The startup log prints `Settings.redacted()`, where secrets show as `***` ([AI service](architecture/ai-service.md)).
+
+| Variable | Default | Validation | Notes |
+|---|---|---|---|
+| `AI_MODE` | `mock` | `mock` or `live` | `mock` needs `AI_LLM_PROVIDER=mock` and `AI_EMBED_PROVIDER=hash`, and never imports an SDK. |
+| `AI_LLM_PROVIDER` | `mock` | `mock`, `anthropic` or `openai_compat` | `anthropic` reads the SDK's own `ANTHROPIC_API_KEY`. |
+| `AI_EMBED_PROVIDER` | `hash` | `hash` or `openai` | `openai` needs `AI_OPENAI_BASE_URL` and `AI_EMBED_MODEL`. |
+| `AI_EMBED_DIM` | `384` | positive | Must equal the `kb_chunks.embedding` column's dimension: with `AI_DB_URL` set, startup compares them and stops on a mismatch. Changing it needs a new migration and a reindex. |
+| `AI_LLM_MODEL` | `claude-opus-5-5` | — | Live mode only. |
+| `AI_EMBED_MODEL` | — | — | Live `openai` embeddings only. |
+| `AI_OPENAI_BASE_URL` | — | url | Needed by `openai_compat` and `openai`. |
+| `AI_OPENAI_API_KEY` | — | secret | Bearer key for the OpenAI-compatible endpoints. |
+| `AI_DB_URL` | — | secret (DSN) | The `aiops` database; also read by `alembic` (`make ai-migrate`). Unset: investigations are kept in memory (development only). |
+| `AI_FLOWFORGE_URL` | `http://flowforge-api:8080` | url | FlowForge's internal read API (06.02). |
+| `AI_FLOWFORGE_TOKEN` | — | secret | The `ai-readonly` key the tools use (06.04). |
+| `AI_PROM_URL` | — | url | Prometheus, for the metric tools (06.04). |
+| `FF_AI_SERVICE_KEY` | — | secret | The bearer key callers present (the worker's `FF_AI_TOKEN`). Unset: every authenticated route answers 401. |
+| `AI_MAX_TOKENS` | `4096` | positive | Per model call. |
+| `AI_MAX_TOOL_CALLS` | `25` | positive | Per investigation (FR-AI-05, used from 06.05). |
+| `AI_TIMEOUT_S` | `60` | positive | Per provider call. |
+| `AI_LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` | |
 
 ## Secrets
 
