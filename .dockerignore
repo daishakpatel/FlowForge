@@ -1,0 +1,7 @@
+# Local Python environments and caches (task 06.01): Dockerfile.aiops installs from uv.lock and
+# must not copy a host virtualenv. Nothing the Go images build from is excluded.
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache

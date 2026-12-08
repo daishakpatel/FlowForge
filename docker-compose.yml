@@ -228,6 +228,7 @@ services:
       FF_WORKER_QUEUES: default
       FF_WORKER_CAPACITY: "4"
       FF_API_GRPC_TARGET: flowforge-api:9090
+      FF_AI_TOKEN: ${FF_AI_TOKEN:-dev-only-ai-key} # dev only; ai-ops accepts the same value (FF_AI_SERVICE_KEY)
     volumes:
       - workerbootstrap:/bootstrap:ro
     depends_on:
@@ -239,6 +240,26 @@ services:
     environment:
       <<: *worker-env
       FF_WORKER_ID: worker-2
+
+  # The AI service (task 06.01) in mock mode: no keys, no network calls to a model. It migrates
+  # the aiops database, then serves on 127.0.0.1:${FF_DEV_AI_PORT:-8000}.
+  ai-ops:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.aiops
+    image: flowforge-aiops:dev
+    profiles: [ai, full]
+    environment:
+      AI_MODE: mock
+      AI_DB_URL: postgresql://aiops:aiops@postgres:5432/aiops # the dev-only role of postgres-init
+      AI_FLOWFORGE_URL: http://flowforge-api:8080
+      FF_AI_SERVICE_KEY: ${FF_AI_TOKEN:-dev-only-ai-key} # dev only; the worker sends FF_AI_TOKEN
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn --factory aiops.api.main:build --host 0.0.0.0 --port 8000"]
+    ports:
+      - "127.0.0.1:${FF_DEV_AI_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
 
 volumes:
   pgdata:
