@@ -83,6 +83,21 @@ jobs:
           go-version-file: go.mod
       - run: make test-fault-streaming STREAM_FAULT_RUNS=1 FAULT_TIMEOUT=25m
 
+  # The Python AI service (06.01): lint and types, unit tests with no network, the OpenAPI drift
+  # check, and the migrations on a pgvector container. uv provisions Python 3.12 from uv.lock.
+  aiops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      UV_VERSION: "0.12.19" # docs/decisions/versions.md
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # pipx (preinstalled on the runner) installs into its own venv: the system Python is
+      # externally managed (PEP 668), so pip install --user would be refused.
+      - run: pipx install "uv==${UV_VERSION}"
+      - run: make ai-lint ai-test ai-openapi-check
+      - run: make ai-test-integration
+
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 30 # above go test -timeout=20m, so a hang dumps goroutines and logs upload

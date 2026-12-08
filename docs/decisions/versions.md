@@ -45,3 +45,18 @@ The one place agents record the versions they choose (`00C` §2.6, §10.3). Add 
 | `github.com/testcontainers/testcontainers-go` | v0.45.0 | 2026-11-24 | 05.01 | Was indirect; now direct: `kafkatest` starts the Kafka container with the generic API (the `modules/kafka` module supports only Confluent's image, so it is not used). |
 | Image `apache/kafka` | `4.1.1` | 2026-11-24 | 05.01 | Apache-2.0. Compose `kafka` (KRaft, single broker) and `internal/kafka/kafkatest` (`Image`); keep both in step. |
 | `github.com/shopspring/decimal` | v1.5.0 | 2026-11-24 | 05.02 | MIT. Exact decimal prices in `internal/stream/domain` (00A amendment 05.02). Was already in `go.sum` as an indirect dependency at this version; now direct, not upgraded. |
+| Python | 3.12.14 | 2026-12-06 | 06.01 | `services/aiops` (`requires-python >=3.12,<3.13`); uv provisions it locally and in CI. |
+| uv | 0.12.19 | 2026-12-06 | 06.01 | Apache-2.0/MIT. Python package manager and runner for `services/aiops`; every `make ai-*` target runs `uv run --frozen` from `uv.lock`. CI installs it with pip (`UV_VERSION` in the `aiops` job). |
+| Image `ghcr.io/astral-sh/uv` | 0.12.19 | 2026-12-06 | 06.01 | Copies the `uv` binary into the build stage of `deploy/docker/Dockerfile.aiops`. Digest pinning is 09.02. |
+| Image `python` | 3.12.14-slim-bookworm | 2026-12-06 | 06.01 | Build and runtime stages of `Dockerfile.aiops`; runs as uid 10001. Digest pinning is 09.02. |
+| `fastapi` | 0.165.2 | 2026-12-06 | 06.01 | MIT. AI service HTTP app; approved stack. Brings `starlette`. |
+| `uvicorn` | 0.55.0 | 2026-12-06 | 06.01 | BSD-3-Clause. ASGI server (`uvicorn --factory aiops.api.main:build`). |
+| `pydantic` / `pydantic-settings` | 2.14.4 / 2.16.4 | 2026-12-06 | 06.01 | MIT. Schemas and the `AI_*` settings; approved stack (Pydantic v2). |
+| `prometheus-client` | 0.26.0 | 2026-12-06 | 06.01 | Apache-2.0 AND BSD-2-Clause. `/metrics`, on a per-app registry. |
+| `httpx` | 0.29.0 | 2026-12-06 | 06.01 | BSD-3-Clause. The OpenAI-compatible adapters' HTTP client (no SDK). |
+| `psycopg[binary,pool]` / `psycopg-pool` | 3.3.9 / 3.3.3 | 2026-12-06 | 06.01 | LGPL-3.0-only, used unmodified as a library; named in the `00C` §10.3 approved Python stack ("SQLAlchemy/psycopg"). The investigation store's async pool. |
+| `alembic` / `sqlalchemy` | 1.20.1 / 2.1.10 | 2026-12-06 | 06.01 | MIT. `aiops` migrations (task 06.01 §4 chooses alembic); SQLAlchemy is only alembic's engine, with raw-SQL migrations and no ORM models. |
+| `anthropic` (extra `live`) | 2.17.0 | 2026-12-06 | 06.01 | Apache-2.0. `AnthropicLLM`, imported lazily only when `AI_MODE=live`. Pulls `httpx2` 2.18.0 (BSD-3-Clause), whose `MockTransport` the adapter tests use. |
+| `pytest` / `pytest-asyncio` / `pytest-socket` | 9.2.0 / 1.5.0 / 0.8.1 | 2026-12-06 | 06.01 | MIT / Apache-2.0 / MIT. Dev group; `--disable-socket` makes any real network call fail the suite. |
+| `ruff` / `mypy` | 0.17.6 / 2.4.1 | 2026-12-06 | 06.01 | MIT. Dev group; `make ai-lint` (mypy strict on `aiops.core` and `aiops.api`). |
+| `testcontainers[postgres]` (Python) | 4.15.0 | 2026-12-06 | 06.01 | Apache-2.0. Dev group; `make ai-test-integration` starts the `pgvector/pgvector` image pinned above. |
