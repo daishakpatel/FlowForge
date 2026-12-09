@@ -3,6 +3,8 @@ package rest
 import (
 	"net/http"
 	"time"
+
+	"github.com/daishakpatel/flowforge/internal/persistence"
 )
 
 // workerResponse is the Worker schema. status is ACTIVE, DEREGISTERED, or LOST for an ACTIVE
@@ -29,15 +31,20 @@ func (h *handlers) listWorkers(w http.ResponseWriter, r *http.Request) {
 	liveAfter := h.clock.Now().Add(-h.leaseTTL)
 	items := make([]workerResponse, len(views))
 	for i, v := range views {
-		status := v.Status
-		if status == "ACTIVE" && !v.Alive(liveAfter) {
-			status = "LOST"
-		}
-		items[i] = workerResponse{
-			WorkerID: v.WorkerID, Status: status, Capacity: v.Capacity, ActiveTasks: v.ActiveTasks,
-			TaskTypes: v.TaskTypes, Queues: v.Queues, Version: v.Version,
-			FirstSeenAt: v.FirstSeenAt.UTC(), LastSeenAt: v.LastSeenAt.UTC(),
-		}
+		items[i] = toWorker(v, liveAfter)
 	}
 	writeJSON(w, http.StatusOK, newList(items, ""))
+}
+
+// toWorker is v as the Worker schema; an ACTIVE worker last seen before liveAfter is LOST.
+func toWorker(v persistence.WorkerView, liveAfter time.Time) workerResponse {
+	status := v.Status
+	if status == "ACTIVE" && !v.Alive(liveAfter) {
+		status = "LOST"
+	}
+	return workerResponse{
+		WorkerID: v.WorkerID, Status: status, Capacity: v.Capacity, ActiveTasks: v.ActiveTasks,
+		TaskTypes: v.TaskTypes, Queues: v.Queues, Version: v.Version,
+		FirstSeenAt: v.FirstSeenAt.UTC(), LastSeenAt: v.LastSeenAt.UTC(),
+	}
 }

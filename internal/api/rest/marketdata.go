@@ -41,9 +41,12 @@ var (
 // mdRetryAfter is the Retry-After of a 503: about the monitor's cache lifetime.
 const mdRetryAfter = 2 * time.Second
 
-// mdUnavailable logs a source failure once and returns the client-safe 503.
-func mdUnavailable(r *http.Request, err error) error {
-	logging.FromContext(r.Context()).WarnContext(r.Context(), "market data source unavailable", logging.Err(err))
+// mdUnavailable logs a source failure once and returns the client-safe 503; nil stays nil.
+func mdUnavailable(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	logging.FromContext(ctx).WarnContext(ctx, "market data source unavailable", logging.Err(err))
 	return apperrors.Unavailable("market data is unavailable", mdRetryAfter, err)
 }
 
@@ -67,20 +70,29 @@ func (h *handlers) mdOHLCV(l mdLimits) http.HandlerFunc {
 			writeError(w, r, err)
 			return
 		}
-		want := q.Limit
-		q.Limit++ // one more tells whether there is a next page
-		rows, err := h.md.OHLCV(r.Context(), q)
+		rows, next, err := h.ohlcvPage(r.Context(), q)
 		if err != nil {
-			writeError(w, r, mdUnavailable(r, err))
+			writeError(w, r, err)
 			return
-		}
-		next := ""
-		if len(rows) > want {
-			rows = rows[:want]
-			next = base64.RawURLEncoding.EncodeToString([]byte(rows[want-1].WindowStart.Format(time.RFC3339Nano)))
 		}
 		writeJSON(w, http.StatusOK, newList(rows, next))
 	}
+}
+
+// ohlcvPage reads one page of windows and the cursor of the next ("" on the last).
+func (h *handlers) ohlcvPage(ctx context.Context, q monitor.OHLCVQuery) ([]monitor.Window, string, error) {
+	want := q.Limit
+	q.Limit++ // one more tells whether there is a next page
+	rows, err := h.md.OHLCV(ctx, q)
+	if err != nil {
+		return nil, "", mdUnavailable(ctx, err)
+	}
+	next := ""
+	if len(rows) > want {
+		rows = rows[:want]
+		next = base64.RawURLEncoding.EncodeToString([]byte(rows[want-1].WindowStart.Format(time.RFC3339Nano)))
+	}
+	return rows, next, nil
 }
 
 // ohlcvQuery validates the query parameters (00C §10.4): a normalized symbol, 1m or 5m,
@@ -140,7 +152,7 @@ func (h *handlers) mdSymbols(l mdLimits) http.HandlerFunc {
 		}
 		syms, err := h.md.Symbols(r.Context(), l.maxRows)
 		if err != nil {
-			writeError(w, r, mdUnavailable(r, err))
+			writeError(w, r, mdUnavailable(r.Context(), err))
 			return
 		}
 		writeJSON(w, http.StatusOK, newList(syms, ""))
@@ -153,23 +165,28 @@ func (h *handlers) mdFreshness(l mdLimits) http.HandlerFunc {
 		if !h.marketData(w, r) {
 			return
 		}
-		top := l.defaultTop
-		if s := r.URL.Query().Get("top"); s != "" {
-			n, err := strconv.Atoi(s)
-			if err != nil || n < 1 {
-				writeError(w, r, apperrors.InvalidArgument("top must be a positive integer"))
-				return
-			}
-			top = min(n, l.maxTop)
-		}
-		f, err := h.md.Freshness(r.Context())
+		top, err := topParam(r, l)
 		if err != nil {
-			writeError(w, r, mdUnavailable(r, err))
+			writeError(w, r, err)
 			return
 		}
-		f.Symbols = f.Symbols[:min(top, len(f.Symbols))]
+		f, err := h.freshness(r.Context(), top)
+		if err != nil {
+			writeError(w, r, err)
+			return
+		}
 		writeJSON(w, http.StatusOK, f)
 	}
+}
+
+// freshness reads overall freshness with the top stalest symbols.
+func (h *handlers) freshness(ctx context.Context, top int) (monitor.Freshness, error) {
+	f, err := h.md.Freshness(ctx)
+	if err != nil {
+		return f, mdUnavailable(ctx, err)
+	}
+	f.Symbols = f.Symbols[:min(top, len(f.Symbols))]
+	return f, nil
 }
 
 // mdLag serves GET …/marketdata/lag: the live group's lag per partition.
@@ -179,7 +196,7 @@ func (h *handlers) mdLag(w http.ResponseWriter, r *http.Request) {
 	}
 	l, err := h.md.Lag(r.Context())
 	if err != nil {
-		writeError(w, r, mdUnavailable(r, err))
+		writeError(w, r, mdUnavailable(r.Context(), err))
 		return
 	}
 	writeJSON(w, http.StatusOK, l)
@@ -192,8 +209,12 @@ func (h *handlers) mdPipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, errs := h.md.Pipeline(r.Context())
-	if err := errors.Join(errs...); err != nil {
-		logging.FromContext(r.Context()).WarnContext(r.Context(), "market data pipeline: source unavailable", logging.Err(err))
-	}
+	logPipelineErrors(r.Context(), errs)
 	writeJSON(w, http.StatusOK, p)
+}
+
+func logPipelineErrors(ctx context.Context, errs []error) {
+	if err := errors.Join(errs...); err != nil {
+		logging.FromContext(ctx).WarnContext(ctx, "market data pipeline: source unavailable", logging.Err(err))
+	}
 }

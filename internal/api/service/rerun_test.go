@@ -85,7 +85,7 @@ func TestHeads(t *testing.T) {
 	t.Parallel()
 	rows := []persistence.TaskView{{ID: "1", Key: "a"}, {ID: "2", Key: "b"}, {ID: "3", Key: "a", SupersedesTaskID: "1"}, {ID: "4", Key: "a", SupersedesTaskID: "3"}}
 	var got []string
-	for _, h := range heads(rows) {
+	for _, h := range Heads(rows) {
 		got = append(got, h.ID)
 	}
 	if !slices.Equal(got, []string{"2", "4"}) {

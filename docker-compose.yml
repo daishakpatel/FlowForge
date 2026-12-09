@@ -163,6 +163,8 @@ services:
       FF_LEADER_TTL: 6s
       FF_LEADER_RENEW: 2s
       FF_ADMIN_BOOTSTRAP_KEY: ${FF_ADMIN_BOOTSTRAP_KEY:-ff_devcompose27_ZGV2LW9ubHktY29tcG9zZS1hZG1pbi1rZXktMDQuMDc} # dev-only
+      # The ai-readonly key "aiops" (task 06.02) that ai-ops reads /internal/v1 with. Dev-only.
+      FF_AI_BOOTSTRAP_KEY: ${FF_AI_READ_KEY:-ff_aidevcompose_ZGV2LW9ubHktY29tcG9zZS1haS1yZWFkb25seS0wNjI}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on: &control-plane-deps
@@ -253,6 +255,7 @@ services:
       AI_MODE: mock
       AI_DB_URL: postgresql://aiops:aiops@postgres:5432/aiops # the dev-only role of postgres-init
       AI_FLOWFORGE_URL: http://flowforge-api:8080
+      AI_FLOWFORGE_TOKEN: ${FF_AI_READ_KEY:-ff_aidevcompose_ZGV2LW9ubHktY29tcG9zZS1haS1yZWFkb25seS0wNjI} # dev-only; flowforge-api seeds it (FF_AI_BOOTSTRAP_KEY)
       FF_AI_SERVICE_KEY: ${FF_AI_TOKEN:-dev-only-ai-key} # dev only; the worker sends FF_AI_TOKEN
     command: ["sh", "-c", "alembic upgrade head && exec uvicorn --factory aiops.api.main:build --host 0.0.0.0 --port 8000"]
     ports:

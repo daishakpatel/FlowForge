@@ -27,6 +27,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/daishakpatel/flowforge/internal/api/auth"
+	"github.com/daishakpatel/flowforge/internal/api/internalread"
 	"github.com/daishakpatel/flowforge/internal/api/rest"
 	"github.com/daishakpatel/flowforge/internal/api/service"
 	"github.com/daishakpatel/flowforge/internal/api/sse"
@@ -90,6 +91,9 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		// readable once. Dev only (auth.Bootstrap); it is not stored anywhere in clear text.
 		_, _ = fmt.Fprintf(logOut, "WARN flowforge-api: no admin API key existed, generated one (dev only, shown once): %s\n", generated)
 	}
+	if err := auth.BootstrapAIKey(ctx, pool, keys, crand.Reader, cfg.AIBootstrapKey); err != nil { // dev/demo only (06.02)
+		return fmt.Errorf("bootstrap ai-readonly key: %w", err)
+	}
 	authn := auth.NewStub(true)
 	if !authDisabled {
 		authn = auth.NewKeyAuthenticator(pool, keys, clock.Real{})
@@ -124,6 +128,10 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		AttemptRepo: pg.NewAttemptRepo(gen, rec), EventRepo: pg.EventRepo{},
 		RunControl: pg.RunControlRepo{}, Notify: pg.SchedulerRepo{}, Clock: clock.Real{}, CancelGrace: cfg.CancelGrace,
 	}
+	redactor, err := internalread.NewRedactor(cfg.RedactPatterns()) // the patterns were validated by config.Load
+	if err != nil {
+		return err
+	}
 	router, err := rest.NewRouter(rest.Deps{
 		Workflows: &service.WorkflowService{DB: pool, DefRepo: defs},
 		Runs:      runService,
@@ -137,6 +145,8 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		Events:     &sse.Handler{Hub: streams, DB: pool, Events: pg.EventRepo{}, Clock: clock.Real{}},
 		Cluster:    cluster,
 		MarketData: md,
+		// The internal read API for the AI tools (task 06.02).
+		AIReadRateLimitRPS: float64(cfg.AIReadRateLimitRPS), Redactor: redactor, DBStat: pool.Stat,
 		Ready: func(ctx context.Context) error {
 			if err := pool.Ping(ctx); err != nil {
 				return err

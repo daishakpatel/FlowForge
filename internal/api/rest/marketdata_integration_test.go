@@ -49,12 +49,4 @@ func exerciseMarketData(t *testing.T, c *contract, e *apiEnv) {
 	none := e.routerWith(t, func(d *Deps) { d.MarketData = nil })
 	want(t, c.do(t, none, "GET", "/api/v1/marketdata/pipeline", nil, viewer...).Code, 503, "pipeline, nothing configured")
 	want(t, c.do(t, none, "GET", "/internal/v1/marketdata/pipeline", nil, ai...).Code, 503, "internal pipeline, nothing configured")
-	// TestContract_API's 401/403/429 loop covers /api/v1 only; the internal routes get theirs here.
-	limited := e.routerWith(t, func(d *Deps) { d.RateLimitRPS = 0.001 })
-	for _, p := range []string{"ohlcv?symbol=ACME", "symbols", "freshness", "lag", "pipeline"} {
-		path := "/internal/v1/marketdata/" + p
-		want(t, c.do(t, e.raw, "GET", path, nil).Code, 401, path+" without a key")
-		want(t, c.do(t, e.raw, "GET", path, nil, e.bearer(auth.RoleWorker)...).Code, 403, path+" as worker")
-		want(t, c.do(t, limited, "GET", path, nil, ai...).Code, 429, path+" rate limited")
-	}
 }

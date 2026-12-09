@@ -63,14 +63,14 @@ func TestOpenAPI_SpecServedAsJSON(t *testing.T) {
 	}
 }
 
-// TestRouter_EveryAPIRouteRequiresAuth: every /api/v1 operation answers 401 with the envelope
-// when the caller is not authenticated.
+// TestRouter_EveryAPIRouteRequiresAuth: every /api/v1 and /internal/v1 operation answers 401
+// with the envelope when the caller is not authenticated.
 func TestRouter_EveryAPIRouteRequiresAuth(t *testing.T) {
 	t.Parallel()
 	c := newContract(t)
 	r := newUnauthRouter(t)
 	for _, s := range c.operations() {
-		if !strings.HasPrefix(s.path, "/api/v1/") {
+		if !strings.HasPrefix(s.path, "/api/v1/") && !strings.HasPrefix(s.path, "/internal/v1/") {
 			continue
 		}
 		rec := c.do(t, r, s.method, s.samplePath(), nil)
@@ -157,6 +157,8 @@ func TestClassify(t *testing.T) {
 		"protocol violation":    {&pgconn.PgError{Code: "08P01"}, apperrors.CodeInternal}, // a client bug, not an outage
 		"server killed":         {fmt.Errorf("list runs: %w", io.ErrUnexpectedEOF), apperrors.CodeUnavailable},
 		"connection reset":      {&net.OpError{Op: "read", Net: "tcp", Err: errors.New("connection reset by peer")}, apperrors.CodeUnavailable},
+		// statement_timeout (the internal read API's 2 s, 06.02) cancelled the query: retryable.
+		"statement timeout": {fmt.Errorf("list runs: %w", &pgconn.PgError{Code: "57014"}), apperrors.CodeUnavailable},
 	}
 	for name, c := range cases {
 		e := classify(c.err)

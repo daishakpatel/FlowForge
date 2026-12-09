@@ -801,33 +801,248 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/Error'}
+  # The internal read API (task 06.02): GET only, role ai-readonly. Every response is redacted
+  # and bounded, is sent with Cache-Control: no-store, and carries evidence refs that
+  # GET /internal/v1/evidence/{ref} resolves. Any other method on these routes is 403.
+  /internal/v1/runs:
+    get:
+      operationId: internalListRuns
+      summary: Runs, newest first (as listRuns), each cited run:<id>
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - {name: status, in: query, schema: {$ref: '#/components/schemas/RunStatus'}}
+        - {name: workflow, in: query, description: Definition name., schema: {type: string}}
+        - {name: since, in: query, description: Runs created at or after this time., schema: {type: string, format: date-time}}
+        - {name: until, in: query, description: Runs created before this time., schema: {type: string, format: date-time}}
+      responses:
+        '200': {description: One page., content: {application/json: {schema: {$ref: '#/components/schemas/InternalRunList'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/runs/{run_id}:
+    get:
+      operationId: internalGetRun
+      summary: A run with the state of each current task (evidence run:<id>)
+      parameters:
+        - $ref: '#/components/parameters/RunID'
+      responses:
+        '200': {description: The run., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalRunSummary'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/runs/{run_id}/tasks:
+    get:
+      operationId: internalListRunTasks
+      summary: The run's current tasks (no rerun superseded them), in insertion order, each cited task:<id>
+      parameters:
+        - $ref: '#/components/parameters/RunID'
+      responses:
+        '200': {description: All of them; next_cursor is always null., content: {application/json: {schema: {$ref: '#/components/schemas/InternalTaskList'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/runs/{run_id}/events:
+    get:
+      operationId: internalListRunEvents
+      summary: The run's events, oldest first, each cited event:<run>:<id>
+      parameters:
+        - $ref: '#/components/parameters/RunID'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200': {description: One page., content: {application/json: {schema: {$ref: '#/components/schemas/InternalEventList'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/tasks/{task_id}/attempts:
+    get:
+      operationId: internalListTaskAttempts
+      summary: The task's attempts by attempt number, each cited attempt:<id>
+      parameters:
+        - $ref: '#/components/parameters/TaskID'
+      responses:
+        '200': {description: All of them; next_cursor is always null., content: {application/json: {schema: {$ref: '#/components/schemas/InternalAttemptList'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/attempts/{attempt_id}/logs:
+    get:
+      operationId: internalGetAttemptLogs
+      summary: Redacted log lines of an attempt, at most 500 lines and 64 KiB (evidence log:<attempt>:<first>-<last>)
+      description: >-
+        The first limit lines after cursor, or with tail the last tail lines; either way only
+        lines at or after since. truncated is true when matching lines were left out.
+      parameters:
+        - {name: attempt_id, in: path, required: true, schema: {type: string}}
+        - {name: tail, in: query, description: Return the last N lines (at most 500)., schema: {type: integer, minimum: 1}}
+        - {name: since, in: query, description: Only lines at or after this time., schema: {type: string, format: date-time}}
+        - {name: limit, in: query, description: 'Lines to return (default 100, at most 500).', schema: {type: integer, minimum: 1}}
+        - {name: cursor, in: query, description: The next_cursor of the previous page (not with tail)., schema: {type: string}}
+      responses:
+        '200': {description: The lines., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalLogPage'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/workers:
+    get:
+      operationId: internalListWorkers
+      summary: Every known worker with its lease status, each cited worker:<id>
+      responses:
+        '200': {description: All workers., content: {application/json: {schema: {$ref: '#/components/schemas/InternalWorkerList'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/workers/{worker_id}:
+    get:
+      operationId: internalGetWorker
+      summary: One worker with its lease status (evidence worker:<id>)
+      parameters:
+        - {name: worker_id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: The worker., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalWorker'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/cluster/status:
+    get:
+      operationId: internalGetClusterStatus
+      summary: As getClusterStatus (evidence snapshot:cluster)
+      responses:
+        '200': {description: The cluster., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalClusterStatus'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/kafka/lag:
+    get:
+      operationId: internalGetKafkaLag
+      summary: The live processor group's lag, as getMarketLag (evidence snapshot:lag)
+      responses:
+        '200': {description: The lag., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalMarketLag'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/db/health:
+    get:
+      operationId: internalGetDBHealth
+      summary: The FlowForge database's round-trip latency and pool statistics (evidence snapshot:db)
+      responses:
+        '200': {description: The database., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalDBHealth'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/definitions/{name}:
+    get:
+      operationId: internalGetDefinition
+      summary: The latest version of a workflow definition (evidence definition:<id>)
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: The definition., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalWorkflow'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/evidence/{ref}:
+    get:
+      operationId: internalResolveEvidence
+      summary: The record an evidence ref cites
+      description: >-
+        data has the shape the route that issued the ref returns. Snapshot refs resolve to the
+        current view. A malformed, out-of-bounds or unknown ref is 404.
+      parameters:
+        - {name: ref, in: path, required: true, description: 'An evidence ref, such as attempt:att_01.', schema: {type: string}}
+      responses:
+        '200': {description: The record., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalFact'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
   /internal/v1/marketdata/ohlcv:
     get:
       operationId: internalListMarketWindows
-      summary: As listMarketWindows, for the AI tools (role ai-readonly; at most 200 rows over 24 h)
+      summary: As listMarketWindows, at most 200 rows over 24 h (evidence ohlcv:<symbol>:<size>:<first>-<last>)
       parameters: *ohlcvParams
-      responses: *ohlcvResponses
+      responses:
+        '200': {description: A page of windows., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalMarketWindows'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
   /internal/v1/marketdata/symbols:
     get:
       operationId: internalListMarketSymbols
-      summary: As listMarketSymbols, for the AI tools (role ai-readonly; at most 200)
-      responses: *symbolsResponses
+      summary: As listMarketSymbols, at most 200 (evidence snapshot:symbols)
+      responses:
+        '200': {description: The symbols., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalMarketSymbols'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
   /internal/v1/marketdata/freshness:
     get:
       operationId: internalGetMarketFreshness
-      summary: As getMarketFreshness, for the AI tools (role ai-readonly; top at most 20)
-      parameters: [{$ref: '#/components/parameters/MdTop'}]
-      responses: *freshnessResponses
+      summary: As getMarketFreshness, top at most 20 (evidence snapshot:freshness)
+      parameters:
+        - $ref: '#/components/parameters/MdTop'
+      responses:
+        '200': {description: Freshness., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalMarketFreshness'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
   /internal/v1/marketdata/lag:
     get:
       operationId: internalGetMarketLag
-      summary: As getMarketLag, for the AI tools (role ai-readonly)
-      responses: *lagResponses
+      summary: As getMarketLag (evidence snapshot:lag); the same as /internal/v1/kafka/lag
+      responses:
+        '200': {description: The lag., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalMarketLag'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
   /internal/v1/marketdata/pipeline:
     get:
       operationId: internalGetMarketPipeline
-      summary: As getMarketPipeline, for the AI tools (role ai-readonly)
-      responses: *pipelineResponses
+      summary: As getMarketPipeline (evidence snapshot:pipeline); 503 only without market data configured
+      responses:
+        '200': {description: The pipeline., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalMarketPipeline'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
 
 components:
   securitySchemes:
@@ -846,6 +1061,9 @@ components:
       schema: {type: string}
     RetryAfter:
       description: Seconds to wait before retrying.
+      schema: {type: string}
+    EvidenceRef:
+      description: The evidence ref of the record returned (task 06.02); the same as its evidence_ref.
       schema: {type: string}
 
   parameters:
@@ -1560,3 +1778,215 @@ components:
         inserted_per_second: {type: number}
         duplicates_per_second: {type: number}
         dlq_per_second: {type: number}
+    # Task 06.02: the internal read API's envelopes.
+    InternalFact:
+      type: object
+      additionalProperties: false
+      required: [data, evidence_ref, source, fetched_at]
+      properties:
+        data: {description: The record.}
+        evidence_ref: {type: string, description: 'Cites the record; GET /internal/v1/evidence/{ref} resolves it.'}
+        source: {$ref: '#/components/schemas/InternalSource'}
+        fetched_at: {type: string, format: date-time}
+    InternalFacts:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, source, fetched_at]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [evidence_ref, data]
+            properties:
+              evidence_ref: {type: string}
+              data: {description: The record.}
+        next_cursor: {$ref: '#/components/schemas/NextCursor'}
+        source: {$ref: '#/components/schemas/InternalSource'}
+        fetched_at: {type: string, format: date-time}
+    InternalSource:
+      type: string
+      enum: [postgres, timescaledb, kafka, stream, coordination]
+    InternalRunList:
+      allOf:
+        - $ref: '#/components/schemas/InternalFacts'
+        - properties:
+            items:
+              type: array
+              items:
+                properties:
+                  data: {$ref: '#/components/schemas/Run'}
+    InternalTaskList:
+      allOf:
+        - $ref: '#/components/schemas/InternalFacts'
+        - properties:
+            items:
+              type: array
+              items:
+                properties:
+                  data: {$ref: '#/components/schemas/Task'}
+    InternalEventList:
+      allOf:
+        - $ref: '#/components/schemas/InternalFacts'
+        - properties:
+            items:
+              type: array
+              items:
+                properties:
+                  data: {$ref: '#/components/schemas/Event'}
+    InternalAttemptList:
+      allOf:
+        - $ref: '#/components/schemas/InternalFacts'
+        - properties:
+            items:
+              type: array
+              items:
+                properties:
+                  data: {$ref: '#/components/schemas/Attempt'}
+    InternalWorkerList:
+      allOf:
+        - $ref: '#/components/schemas/InternalFacts'
+        - properties:
+            items:
+              type: array
+              items:
+                properties:
+                  data: {$ref: '#/components/schemas/WorkerLease'}
+    InternalRunSummary:
+      description: A run and its current tasks.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/RunSummary'}
+    InternalWorker:
+      description: A worker and its lease.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/WorkerLease'}
+    InternalLogPage:
+      description: Bounded, redacted log lines.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/LogPage'}
+    InternalClusterStatus:
+      description: The cluster status.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/ClusterStatus'}
+    InternalDBHealth:
+      description: The database health.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/DBHealth'}
+    InternalWorkflow:
+      description: A workflow definition.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/Workflow'}
+    InternalMarketWindows:
+      description: A page of OHLCV windows.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/MarketWindowList'}
+    InternalMarketSymbols:
+      description: The symbols.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/MarketSymbolList'}
+    InternalMarketFreshness:
+      description: Freshness.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/MarketFreshness'}
+    InternalMarketLag:
+      description: Consumer lag.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/MarketLag'}
+    InternalMarketPipeline:
+      description: The pipeline view.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/MarketPipeline'}
+    RunSummary:
+      type: object
+      additionalProperties: false
+      required: [run, task_counts, tasks]
+      properties:
+        run: {$ref: '#/components/schemas/Run'}
+        task_counts:
+          type: object
+          description: Current tasks by status.
+          additionalProperties: {type: integer}
+        tasks:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [evidence_ref, id, task_key, task_type, status, attempt_count]
+            properties:
+              evidence_ref: {type: string}
+              id: {type: string}
+              task_key: {type: string}
+              task_type: {type: string}
+              status: {$ref: '#/components/schemas/TaskStatus'}
+              attempt_count: {type: integer}
+    WorkerLease:
+      type: object
+      additionalProperties: false
+      required: [worker, lease_alive]
+      properties:
+        worker: {$ref: '#/components/schemas/Worker'}
+        lease_alive: {type: [boolean, 'null'], description: 'Whether the worker holds a live lease; null when the lease source cannot be read.'}
+    LogPage:
+      type: object
+      additionalProperties: false
+      required: [attempt_id, lines, truncated, next_cursor]
+      properties:
+        attempt_id: {type: string}
+        lines:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required: [offset, id, ts, level, message]
+            properties:
+              offset: {type: integer, format: int64, minimum: 1, description: "The line's 1-based position in the attempt's log."}
+              id: {type: integer, format: int64}
+              ts: {type: string, format: date-time}
+              level: {type: string, enum: [DEBUG, INFO, WARN, ERROR]}
+              message: {type: string}
+              fields: {type: object}
+        truncated: {type: boolean, description: Lines matching the query were left out (500 lines or 64 KiB).}
+        next_cursor: {$ref: '#/components/schemas/NextCursor'}
+    DBHealth:
+      type: object
+      additionalProperties: false
+      required: [latency_ms, pool]
+      properties:
+        latency_ms: {type: number, description: Round trip of a read-only SELECT 1.}
+        pool:
+          type: [object, 'null']
+          additionalProperties: false
+          required: [max_conns, total_conns, idle_conns, acquired_conns, acquire_count, empty_acquire_count, canceled_acquire_count, acquire_duration_ms]
+          properties:
+            max_conns: {type: integer}
+            total_conns: {type: integer}
+            idle_conns: {type: integer}
+            acquired_conns: {type: integer}
+            acquire_count: {type: integer, format: int64}
+            empty_acquire_count: {type: integer, format: int64}
+            canceled_acquire_count: {type: integer, format: int64}
+            acquire_duration_ms: {type: number}

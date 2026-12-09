@@ -402,6 +402,7 @@ func TestContract_API(t *testing.T) {
 	want(t, code, 400, "negative after_id")
 	code, _, _ = do("GET", "/api/v1/attempts/att_missing/logs", nil)
 	want(t, code, 404, "logs of a missing attempt")
+	exerciseInternal(t, c, e, run.ID, taskID, attID) // 06.02
 
 	// API keys.
 	code, body, h = do("POST", "/api/v1/api-keys", []byte(`{"name":"ci","role":"operator"}`))
@@ -431,17 +432,21 @@ func TestContract_API(t *testing.T) {
 	streamContract(t, e, c, r)
 	triggerContract(t, do)
 
-	// Every /api/v1 operation: 401 without a key, 403 for a worker key (no human route allows
-	// it), 429 once the key's bucket is empty.
+	// Every /api/v1 and /internal/v1 operation: 401 without a key, 403 for a worker key (no
+	// human or internal route allows it), 429 once the key's bucket is empty.
 	limited := e.routerWith(t, func(d *Deps) { d.RateLimitRPS = 0.001 })
 	for _, s := range c.operations() {
-		if !strings.HasPrefix(s.path, "/api/v1/") {
+		caller := auth.RoleAdmin
+		switch {
+		case strings.HasPrefix(s.path, "/internal/v1/"):
+			caller = auth.RoleAIReadonly
+		case !strings.HasPrefix(s.path, "/api/v1/"):
 			continue
 		}
 		what := s.method + " " + s.path
 		want(t, c.do(t, e.raw, s.method, s.samplePath(), nil).Code, 401, what+" without a key")
 		want(t, c.do(t, e.raw, s.method, s.samplePath(), nil, e.bearer(auth.RoleWorker)...).Code, 403, what+" as worker")
-		want(t, c.do(t, limited, s.method, s.samplePath(), nil, e.bearer(auth.RoleAdmin)...).Code, 429, what+" rate limited")
+		want(t, c.do(t, limited, s.method, s.samplePath(), nil, e.bearer(caller)...).Code, 429, what+" rate limited")
 	}
 
 	exerciseMarketData(t, c, e) // 05.09, while the keys still authenticate
@@ -461,6 +466,8 @@ func TestContract_API(t *testing.T) {
 	}
 
 	exerciseMarketData(t, c, e) // 05.09
+	code, _, _ = do("GET", "/internal/v1/db/health", nil, e.bearer(auth.RoleAIReadonly)...)
+	want(t, code, 503, "internal db health with the database gone")
 	if m := c.missing(); len(m) > 0 {
 		t.Errorf("documented responses never produced: %v", m)
 	}

@@ -22,7 +22,7 @@ func TestRBAC_Matrix(t *testing.T) {
 	acl := routeACL()
 	checked, ops := 0, 0
 	for _, s := range c.operations() {
-		if !strings.HasPrefix(s.path, "/api/v1/") {
+		if !strings.HasPrefix(s.path, "/api/v1/") && !strings.HasPrefix(s.path, "/internal/v1/") {
 			continue
 		}
 		ops++

@@ -11,9 +11,11 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/daishakpatel/flowforge/internal/api/auth"
+	"github.com/daishakpatel/flowforge/internal/api/internalread"
 	"github.com/daishakpatel/flowforge/internal/api/service"
 	"github.com/daishakpatel/flowforge/internal/api/sse"
 	"github.com/daishakpatel/flowforge/internal/apperrors"
@@ -58,6 +60,14 @@ type Deps struct {
 
 	// Task 05.09: the /marketdata routes; nil answers 503.
 	MarketData MarketData
+
+	// Task 06.02: the internal read API. AIReadRateLimitRPS is each ai-readonly key's rate
+	// (FF_AI_READ_RATE_LIMIT_RPS; burst twice that), 0 for the service-role default. Redactor
+	// masks secrets in its responses (nil: the built-in patterns only). DBStat reports the
+	// pool for /internal/v1/db/health (nil: pool null).
+	AIReadRateLimitRPS float64
+	Redactor           *internalread.Redactor
+	DBStat             func() *pgxpool.Stat
 }
 
 type handlers struct {
@@ -75,6 +85,8 @@ type handlers struct {
 	triggers  *service.TriggerService
 	cluster   ClusterInfo
 	md        MarketData
+	red       *internalread.Redactor
+	dbStat    func() *pgxpool.Stat
 }
 
 // NewRouter builds the API router. Every request passes RequestID → Recover → Logging →
@@ -92,9 +104,14 @@ func NewRouter(d Deps) (chi.Router, error) {
 		return nil, err
 	}
 	h := &handlers{workflows: d.Workflows, runs: d.Runs, db: d.DB, tx: d.Tx, keys: d.APIKeys, auth: d.Auth, clock: d.Clock,
-		workers: d.Workers, logs: d.Logs, leaseTTL: d.WorkerLeaseTTL, events: d.Events, triggers: d.Triggers, cluster: d.Cluster, md: d.MarketData}
+		workers: d.Workers, logs: d.Logs, leaseTTL: d.WorkerLeaseTTL, events: d.Events, triggers: d.Triggers, cluster: d.Cluster, md: d.MarketData,
+		red: d.Redactor, dbStat: d.DBStat}
+	if h.red == nil {
+		h.red, _ = internalread.NewRedactor(nil) // no patterns, no error
+	}
 	acl := routeACL()
 	lim := newLimiter(d.Clock, d.RateLimitRPS, 2*d.RateLimitRPS)
+	lim.aiRPS = d.AIReadRateLimitRPS
 
 	r := chi.NewRouter()
 	r.Use(requestIDMiddleware(d.IDs, d.Logger), recoverMiddleware, loggingMiddleware(m, d.Clock),
@@ -149,16 +166,16 @@ func NewRouter(d Deps) (chi.Router, error) {
 			r.Get("/marketdata/pipeline", h.mdPipeline)
 		})
 	})
-	// The internal read API for the AI tools (role ai-readonly; 06.02 adds the rest): the same
-	// payloads with tighter limits, behind the same middleware.
+	// The internal read API for the AI tools (task 06.02): GET only, role ai-readonly, redacted
+	// and bounded. Any other method on its routes is 403 (401 without a key), never 405.
+	audit := auditMiddleware(d.Audit, d.DB, m.auditFailures)
 	r.Route("/internal/v1", func(r chi.Router) {
+		r.Use(noStoreMiddleware)
+		r.MethodNotAllowed(internalMethodNotAllowed(audit, authMiddleware(d.Auth), rateLimitMiddleware(lim)).ServeHTTP)
 		r.Group(func(r chi.Router) { // a Group, so the middleware sees the full route pattern (RBAC)
-			r.Use(auditMiddleware(d.Audit, d.DB, m.auditFailures), authMiddleware(d.Auth), rateLimitMiddleware(lim), rbacMiddleware(acl))
-			r.Get("/marketdata/ohlcv", h.mdOHLCV(internalMD))
-			r.Get("/marketdata/symbols", h.mdSymbols(internalMD))
-			r.Get("/marketdata/freshness", h.mdFreshness(internalMD))
-			r.Get("/marketdata/lag", h.mdLag)
-			r.Get("/marketdata/pipeline", h.mdPipeline)
+			r.Use(audit, authMiddleware(d.Auth), rateLimitMiddleware(lim), rbacMiddleware(acl),
+				aiReadMiddleware(d.Audit, d.DB, internalread.NewAuditSampler(auditSampleKeys), m.auditFailures))
+			h.mountInternal(r)
 		})
 	})
 	return r, nil

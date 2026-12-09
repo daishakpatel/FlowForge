@@ -22,6 +22,7 @@ type limiter struct {
 	clock   clock.Clock
 	rps     float64
 	burst   float64
+	aiRPS   float64 // ai-readonly keys' rate (burst twice it); 0: the service-role rate
 	buckets map[string]*bucket
 }
 
@@ -37,7 +38,10 @@ func newLimiter(c clock.Clock, rps, burst float64) *limiter {
 // allow takes a token from keyID's bucket. When none is left it reports how long until one is.
 func (l *limiter) allow(keyID, role string) (bool, time.Duration) {
 	rate, burst := l.rps, l.burst
-	if auth.IsServiceRole(role) {
+	switch {
+	case role == auth.RoleAIReadonly && l.aiRPS > 0:
+		rate, burst = l.aiRPS, 2*l.aiRPS
+	case auth.IsServiceRole(role):
 		rate, burst = rate*serviceRoleFactor, burst*serviceRoleFactor
 	}
 	l.mu.Lock()

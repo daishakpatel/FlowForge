@@ -65,7 +65,7 @@ func (s *RunService) Rerun(ctx context.Context, p RerunParams) ([]string, error)
 		if err != nil {
 			return err
 		}
-		plan, err := planRerun(heads(rows), p.TaskKeys)
+		plan, err := planRerun(Heads(rows), p.TaskKeys)
 		if err != nil {
 			return err
 		}
@@ -100,7 +100,7 @@ func (s *RunService) HeadTasks(ctx context.Context, runID string) ([]persistence
 	if err != nil {
 		return nil, err
 	}
-	return heads(rows), nil
+	return Heads(rows), nil
 }
 
 func validateRerun(p RerunParams) error {
@@ -152,8 +152,8 @@ func (s *RunService) restartedDeadline(ctx context.Context, tx pgx.Tx, run persi
 	return &at, nil
 }
 
-// heads keeps the rows no other row supersedes, in their order.
-func heads(rows []persistence.TaskView) []persistence.TaskView {
+// Heads keeps the rows no other row supersedes, in their order.
+func Heads(rows []persistence.TaskView) []persistence.TaskView {
 	superseded := make(map[string]bool, len(rows))
 	for _, r := range rows {
 		if r.SupersedesTaskID != "" {

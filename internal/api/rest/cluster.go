@@ -68,7 +68,11 @@ type workersStatusResponse struct {
 // clusterStatus serves GET /api/v1/cluster/status (task 04.07): the scheduler leader and epoch,
 // Raft health and the live worker count, each read concurrently and bounded.
 func (h *handlers) clusterStatus(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	writeJSON(w, http.StatusOK, h.readCluster(r.Context()))
+}
+
+// readCluster reads the cluster status; it never fails (a part whose source is down is null).
+func (h *handlers) readCluster(ctx context.Context) clusterStatusResponse {
 	c := h.cluster
 	res := clusterStatusResponse{Coordination: c.Coordination, Workers: workersStatusResponse{}}
 	var wg sync.WaitGroup
@@ -122,7 +126,7 @@ func (h *handlers) clusterStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	wg.Wait()
 	res.FetchedAt = h.clock.Now().UTC()
-	writeJSON(w, http.StatusOK, res)
+	return res
 }
 
 func fillRaft(out *raftStatusResponse, st *pb.StatusResponse) {

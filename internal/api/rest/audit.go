@@ -106,7 +106,7 @@ func auditEntry(r *http.Request, location string, status int, outcome string, bo
 		e.ResourceType, e.ResourceID = typ, id
 		return e
 	}
-	if typ, _, _ := strings.Cut(strings.TrimPrefix(pattern, "/api/v1/"), "/"); typ != "" {
+	if typ, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(pattern, "/api/v1/"), "/internal/v1/"), "/"); typ != "" {
 		e.ResourceType = typ
 	}
 	for i, k := range rctx.URLParams.Keys { // skip the "*" a mounted subrouter adds

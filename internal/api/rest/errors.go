@@ -77,6 +77,9 @@ func classify(err error) *apperrors.Error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return apperrors.Unavailable("request timed out", dbRetryAfter, err)
 	}
+	if pe, ok := errors.AsType[*pgconn.PgError](err); ok && pe.Code == "57014" { // query_canceled: statement_timeout
+		return apperrors.Unavailable("query timed out", dbRetryAfter, err)
+	}
 	return apperrors.FromError(err)
 }
 

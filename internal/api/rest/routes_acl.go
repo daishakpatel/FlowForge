@@ -46,6 +46,20 @@ func routeACL() map[string]string {
 		"GET /internal/v1/marketdata/freshness":  auth.RoleAIReadonly,
 		"GET /internal/v1/marketdata/lag":        auth.RoleAIReadonly,
 		"GET /internal/v1/marketdata/pipeline":   auth.RoleAIReadonly,
+		// Task 06.02: the rest of the internal read API, for ai-readonly only.
+		"GET /internal/v1/runs":                       auth.RoleAIReadonly,
+		"GET /internal/v1/runs/{run_id}":              auth.RoleAIReadonly,
+		"GET /internal/v1/runs/{run_id}/tasks":        auth.RoleAIReadonly,
+		"GET /internal/v1/runs/{run_id}/events":       auth.RoleAIReadonly,
+		"GET /internal/v1/tasks/{task_id}/attempts":   auth.RoleAIReadonly,
+		"GET /internal/v1/attempts/{attempt_id}/logs": auth.RoleAIReadonly,
+		"GET /internal/v1/workers":                    auth.RoleAIReadonly,
+		"GET /internal/v1/workers/{worker_id}":        auth.RoleAIReadonly,
+		"GET /internal/v1/cluster/status":             auth.RoleAIReadonly,
+		"GET /internal/v1/kafka/lag":                  auth.RoleAIReadonly,
+		"GET /internal/v1/db/health":                  auth.RoleAIReadonly,
+		"GET /internal/v1/definitions/{name}":         auth.RoleAIReadonly,
+		"GET /internal/v1/evidence/{ref}":             auth.RoleAIReadonly,
 	}
 }
 
