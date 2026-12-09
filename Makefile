@@ -148,6 +148,7 @@ migrate-status: ## Show migration status of the dev database (DB=flowforge|marke
 	go run ./cmd/flowforge-migrate --db $(DB) status
 
 openapi-check: ## Validate the OpenAPI spec, check route parity, run contract tests (Docker or FF_TEST_PG_DSN)
+	go test -count=1 ./api/openapi/
 	go test -count=1 -run 'TestOpenAPI_|TestContract_' ./internal/api/rest/
 	go test -count=1 -tags=integration -run 'TestContract_' ./internal/api/rest/
 

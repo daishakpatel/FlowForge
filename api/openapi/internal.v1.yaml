@@ -1,0 +1,956 @@
+# Generated from flowforge.v1.yaml by openapi.Internal (task 06.02): do not edit.
+# Regenerate with: go test ./api/openapi -update
+openapi: 3.1.0
+info:
+  title: FlowForge internal read API
+  version: 1.0.0
+  description: |
+    Read-only API for the AI tools (task 06.02), for API keys of role ai-readonly.
+    Every response carries an evidence_ref that GET /internal/v1/evidence/{ref} resolves.
+    Generated from flowforge.v1.yaml, the source of truth; see docs/api/internal-read-api.md.
+servers:
+  - url: /
+security:
+  - ApiKeyAuth: []
+paths:
+  # The internal read API (task 06.02): GET only, role ai-readonly. Every response is redacted
+  # and bounded, is sent with Cache-Control: no-store, and carries evidence refs that
+  # GET /internal/v1/evidence/{ref} resolves. Any other method on these routes is 403.
+  /internal/v1/runs:
+    get:
+      operationId: internalListRuns
+      summary: Runs, newest first (as listRuns), each cited run:<id>
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - {name: status, in: query, schema: {$ref: '#/components/schemas/RunStatus'}}
+        - {name: workflow, in: query, description: Definition name., schema: {type: string}}
+        - {name: since, in: query, description: Runs created at or after this time., schema: {type: string, format: date-time}}
+        - {name: until, in: query, description: Runs created before this time., schema: {type: string, format: date-time}}
+      responses:
+        '200': {description: One page., content: {application/json: {schema: {$ref: '#/components/schemas/InternalRunList'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/runs/{run_id}:
+    get:
+      operationId: internalGetRun
+      summary: A run with the state of each current task (evidence run:<id>)
+      parameters:
+        - $ref: '#/components/parameters/RunID'
+      responses:
+        '200': {description: The run., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalRunSummary'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/runs/{run_id}/tasks:
+    get:
+      operationId: internalListRunTasks
+      summary: The run's current tasks (no rerun superseded them), in insertion order, each cited task:<id>
+      parameters:
+        - $ref: '#/components/parameters/RunID'
+      responses:
+        '200': {description: All of them; next_cursor is always null., content: {application/json: {schema: {$ref: '#/components/schemas/InternalTaskList'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/runs/{run_id}/events:
+    get:
+      operationId: internalListRunEvents
+      summary: The run's events, oldest first, each cited event:<run>:<id>
+      parameters:
+        - $ref: '#/components/parameters/RunID'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200': {description: One page., content: {application/json: {schema: {$ref: '#/components/schemas/InternalEventList'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/tasks/{task_id}/attempts:
+    get:
+      operationId: internalListTaskAttempts
+      summary: The task's attempts by attempt number, each cited attempt:<id>
+      parameters:
+        - $ref: '#/components/parameters/TaskID'
+      responses:
+        '200': {description: All of them; next_cursor is always null., content: {application/json: {schema: {$ref: '#/components/schemas/InternalAttemptList'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/attempts/{attempt_id}/logs:
+    get:
+      operationId: internalGetAttemptLogs
+      summary: Redacted log lines of an attempt, at most 500 lines and 64 KiB (evidence log:<attempt>:<first>-<last>)
+      description: >-
+        The first limit lines after cursor, or with tail the last tail lines; either way only lines at or after since. truncated is true when matching lines were left out.
+      parameters:
+        - {name: attempt_id, in: path, required: true, schema: {type: string}}
+        - {name: tail, in: query, description: Return the last N lines (at most 500)., schema: {type: integer, minimum: 1}}
+        - {name: since, in: query, description: Only lines at or after this time., schema: {type: string, format: date-time}}
+        - {name: limit, in: query, description: 'Lines to return (default 100, at most 500).', schema: {type: integer, minimum: 1}}
+        - {name: cursor, in: query, description: The next_cursor of the previous page (not with tail)., schema: {type: string}}
+      responses:
+        '200': {description: The lines., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalLogPage'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/workers:
+    get:
+      operationId: internalListWorkers
+      summary: Every known worker with its lease status, each cited worker:<id>
+      responses:
+        '200': {description: All workers., content: {application/json: {schema: {$ref: '#/components/schemas/InternalWorkerList'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/workers/{worker_id}:
+    get:
+      operationId: internalGetWorker
+      summary: One worker with its lease status (evidence worker:<id>)
+      parameters:
+        - {name: worker_id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: The worker., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalWorker'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/cluster/status:
+    get:
+      operationId: internalGetClusterStatus
+      summary: As getClusterStatus (evidence snapshot:cluster)
+      responses:
+        '200': {description: The cluster., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalClusterStatus'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/kafka/lag:
+    get:
+      operationId: internalGetKafkaLag
+      summary: The live processor group's lag, as getMarketLag (evidence snapshot:lag)
+      responses:
+        '200': {description: The lag., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalMarketLag'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/db/health:
+    get:
+      operationId: internalGetDBHealth
+      summary: The FlowForge database's round-trip latency and pool statistics (evidence snapshot:db)
+      responses:
+        '200': {description: The database., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalDBHealth'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/definitions/{name}:
+    get:
+      operationId: internalGetDefinition
+      summary: The latest version of a workflow definition (evidence definition:<id>)
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: The definition., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalWorkflow'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/evidence/{ref}:
+    get:
+      operationId: internalResolveEvidence
+      summary: The record an evidence ref cites
+      description: >-
+        data has the shape the route that issued the ref returns. Snapshot refs resolve to the current view. A malformed, out-of-bounds or unknown ref is 404.
+      parameters:
+        - {name: ref, in: path, required: true, description: 'An evidence ref, such as attempt:att_01.', schema: {type: string}}
+      responses:
+        '200': {description: The record., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalFact'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/marketdata/ohlcv:
+    get:
+      operationId: internalListMarketWindows
+      summary: As listMarketWindows, at most 200 rows over 24 h (evidence ohlcv:<symbol>:<size>:<first>-<last>)
+      parameters:
+        - {$ref: '#/components/parameters/MdSymbol'}
+        - {$ref: '#/components/parameters/MdWindow'}
+        - {$ref: '#/components/parameters/MdFrom'}
+        - {$ref: '#/components/parameters/MdTo'}
+        - {$ref: '#/components/parameters/MdLimit'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200': {description: A page of windows., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalMarketWindows'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/marketdata/symbols:
+    get:
+      operationId: internalListMarketSymbols
+      summary: As listMarketSymbols, at most 200 (evidence snapshot:symbols)
+      responses:
+        '200': {description: The symbols., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalMarketSymbols'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/marketdata/freshness:
+    get:
+      operationId: internalGetMarketFreshness
+      summary: As getMarketFreshness, top at most 20 (evidence snapshot:freshness)
+      parameters:
+        - $ref: '#/components/parameters/MdTop'
+      responses:
+        '200': {description: Freshness., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalMarketFreshness'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/marketdata/lag:
+    get:
+      operationId: internalGetMarketLag
+      summary: As getMarketLag (evidence snapshot:lag); the same as /internal/v1/kafka/lag
+      responses:
+        '200': {description: The lag., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalMarketLag'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/v1/marketdata/pipeline:
+    get:
+      operationId: internalGetMarketPipeline
+      summary: As getMarketPipeline (evidence snapshot:pipeline); 503 only without market data configured
+      responses:
+        '200': {description: The pipeline., headers: {X-FlowForge-Evidence-Ref: {$ref: '#/components/headers/EvidenceRef'}}, content: {application/json: {schema: {$ref: '#/components/schemas/InternalMarketPipeline'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: ff_<id>_<secret>
+      description: |
+        API key `ff_<keyid>_<secret>` (task 02.05, docs/api/authentication.md). Roles are
+        viewer < operator < admin; the service roles worker and ai-readonly reach only their own
+        route groups.
+  headers:
+    RetryAfter:
+      description: Seconds to wait before retrying.
+      schema: {type: string}
+    EvidenceRef:
+      description: The evidence ref of the record returned (task 06.02); the same as its evidence_ref.
+      schema: {type: string}
+  parameters:
+    MdSymbol:
+      name: symbol
+      in: query
+      required: true
+      description: An upper-case ticker such as ACME or BRK.B.
+      schema: {type: string, pattern: '^[A-Z]{1,6}(\.[A-Z])?$'}
+    MdWindow:
+      name: window
+      in: query
+      description: Window size; default 1m.
+      schema: {type: string, enum: [1m, 5m]}
+    MdFrom:
+      name: from
+      in: query
+      description: Start, inclusive (RFC 3339); default one hour before to.
+      schema: {type: string, format: date-time}
+    MdTo:
+      name: to
+      in: query
+      description: End, exclusive (RFC 3339); default now. At most 7 days after from (24 h internally).
+      schema: {type: string, format: date-time}
+    MdLimit:
+      name: limit
+      in: query
+      description: Windows per page; default 500, clamped to 1000 (internally 100 and 200).
+      schema: {type: integer, minimum: 1}
+    MdTop:
+      name: top
+      in: query
+      description: How many of the stalest symbols to list; default 20, clamped to 100 (internally 10 and 20).
+      schema: {type: integer, minimum: 1}
+    Limit:
+      name: limit
+      in: query
+      description: Page size; default 50, values above 200 are clamped to 200.
+      schema: {type: integer, minimum: 1}
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque cursor from the previous page's `next_cursor`.
+      schema: {type: string}
+    RunID:
+      name: run_id
+      in: path
+      required: true
+      schema: {type: string}
+    TaskID:
+      name: task_id
+      in: path
+      required: true
+      schema: {type: string}
+  responses:
+    Error:
+      description: Any other failure.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    BadRequest:
+      description: Malformed or invalid request (INVALID_ARGUMENT).
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unauthorized:
+      description: Missing or invalid credential (UNAUTHENTICATED).
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    NotFound:
+      description: No such resource (NOT_FOUND).
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Forbidden:
+      description: The key's role may not call this route (PERMISSION_DENIED).
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    RateLimited:
+      description: The key's rate limit is exhausted (RATE_LIMITED).
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unavailable:
+      description: A dependency is down (UNAVAILABLE).
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, details, request_id]
+          properties:
+            code:
+              type: string
+              enum: [INVALID_ARGUMENT, INVALID_WORKFLOW, UNAUTHENTICATED, PERMISSION_DENIED, NOT_FOUND, CONFLICT, INVALID_STATE, STALE_ATTEMPT, PAYLOAD_TOO_LARGE, RATE_LIMITED, UNAVAILABLE, INTERNAL, NOT_LEADER, NO_QUORUM]
+            message: {type: string}
+            details:
+              type: array
+              items: {$ref: '#/components/schemas/ErrorDetail'}
+            request_id: {type: string, pattern: '^req_'}
+    ErrorDetail:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        field: {type: string}
+        code: {type: string, description: 'Stable issue code, e.g. CYCLE (INVALID_WORKFLOW).'}
+        task_id: {type: string}
+        message: {type: string}
+    RunStatus:
+      type: string
+      enum: [CREATED, RUNNING, PAUSED, SUCCEEDED, FAILED, CANCELLED, NEEDS_ATTENTION]
+    TaskStatus:
+      type: string
+      enum: [PENDING, READY, QUEUED, RUNNING, RETRY_WAIT, SUCCEEDED, FAILED, TIMED_OUT, CANCELLED, SKIPPED]
+    AttemptStatus:
+      type: string
+      enum: [RUNNING, SUCCEEDED, FAILED, TIMED_OUT, ABANDONED, CANCELLED]
+    RunIf:
+      type: string
+      enum: [on_success, on_failure, always, expr]
+    NextCursor:
+      type: [string, 'null']
+      description: Cursor of the next page, or null on the last page.
+    RetryPolicy:
+      type: object
+      properties:
+        max_attempts: {type: integer, minimum: 1, maximum: 20}
+        strategy: {type: string, enum: [fixed, exponential]}
+        initial_delay_ms: {type: integer}
+        max_delay_ms: {type: integer}
+        multiplier: {type: number}
+        jitter: {type: number, minimum: 0, maximum: 1}
+        non_retryable_errors:
+          type: array
+          items: {type: string}
+    TaskDefinition:
+      type: object
+      required: [id, type]
+      properties:
+        id: {type: string, pattern: '^[a-z][a-z0-9_-]{0,62}$'}
+        type: {type: string}
+        queue: {type: string}
+        depends_on:
+          type: array
+          items: {type: string}
+        timeout_seconds: {type: integer, minimum: 1, maximum: 86400}
+        config: {type: object}
+        retry: {$ref: '#/components/schemas/RetryPolicy'}
+        run_if: {$ref: '#/components/schemas/RunIf'}
+        run_if_expr: {type: string}
+    WorkflowDefinition:
+      type: object
+      description: Workflow definition JSON v1 (00E §3.5); at most 500 tasks.
+      required: [name, tasks]
+      properties:
+        name: {type: string}
+        version: {type: integer, minimum: 1}
+        timeout_seconds: {type: integer, minimum: 0}
+        on_failure: {type: string, enum: [fail, needs_attention]}
+        concurrency:
+          type: object
+          properties:
+            max_parallel_tasks: {type: integer, minimum: 0}
+        tasks:
+          type: array
+          maxItems: 500
+          items: {$ref: '#/components/schemas/TaskDefinition'}
+    Workflow:
+      type: object
+      additionalProperties: false
+      required: [id, name, version, definition, created_by, created_at]
+      properties:
+        id: {type: string, pattern: '^wf_'}
+        name: {type: string}
+        version: {type: integer, minimum: 1}
+        definition: {$ref: '#/components/schemas/WorkflowDefinition'}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+    Run:
+      type: object
+      additionalProperties: false
+      required: [id, definition_id, status, input, cancel_requested, created_by, created_at, version]
+      properties:
+        id: {type: string, pattern: '^run_'}
+        definition_id: {type: string}
+        status: {$ref: '#/components/schemas/RunStatus'}
+        input: {type: object}
+        idempotency_key: {type: string}
+        trigger_id: {type: string}
+        parent_run_id: {type: string}
+        deadline_at: {type: string, format: date-time}
+        cancel_requested: {type: boolean}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        started_at: {type: string, format: date-time}
+        completed_at: {type: string, format: date-time}
+        version: {type: integer, format: int64}
+    Task:
+      type: object
+      additionalProperties: false
+      required: [id, run_id, task_key, task_type, queue, status, depends_on, run_if, config, retry_policy, timeout_seconds, attempt_count, available_at, created_at, updated_at, version]
+      properties:
+        id: {type: string, pattern: '^task_'}
+        run_id: {type: string}
+        task_key: {type: string}
+        task_type: {type: string}
+        queue: {type: string}
+        status: {$ref: '#/components/schemas/TaskStatus'}
+        depends_on:
+          type: array
+          items: {type: string}
+        run_if: {$ref: '#/components/schemas/RunIf'}
+        run_if_expr: {type: string}
+        config: {type: object}
+        input: {description: 'Resolved input, set when the task becomes QUEUED.'}
+        result: {description: 'Handler result, set when the task finishes.'}
+        retry_policy: {$ref: '#/components/schemas/RetryPolicy'}
+        timeout_seconds: {type: integer}
+        attempt_count: {type: integer}
+        available_at: {type: string, format: date-time}
+        supersedes_task_id: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        version: {type: integer, format: int64}
+    Attempt:
+      type: object
+      additionalProperties: false
+      required: [id, task_id, attempt_number, status, started_at, deadline_at]
+      properties:
+        id: {type: string, pattern: '^att_'}
+        task_id: {type: string}
+        attempt_number: {type: integer, minimum: 1}
+        worker_id: {type: string}
+        status: {$ref: '#/components/schemas/AttemptStatus'}
+        started_at: {type: string, format: date-time}
+        deadline_at: {type: string, format: date-time}
+        last_heartbeat_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+        error_code: {type: string}
+        error_message: {type: string}
+        retryable: {type: boolean}
+        result: {description: Handler result.}
+    Event:
+      type: object
+      additionalProperties: false
+      required: [id, event_id, run_id, event_type, event_version, payload, correlation_id, created_at]
+      properties:
+        id: {type: integer, format: int64, description: Ordering key of the run's history.}
+        event_id: {type: string, pattern: '^evt_'}
+        run_id: {type: string}
+        task_id: {type: string}
+        event_type: {type: string, description: An 00E §7 event type such as task.queued.}
+        event_version: {type: integer}
+        payload: {type: object}
+        correlation_id: {type: string}
+        created_at: {type: string, format: date-time}
+    Worker:
+      type: object
+      additionalProperties: false
+      required: [worker_id, status, capacity, active_tasks, task_types, queues, first_seen_at, last_seen_at]
+      properties:
+        worker_id: {type: string}
+        status: {type: string, enum: [ACTIVE, LOST, DEREGISTERED], description: 'LOST: ACTIVE but not seen within FF_WORKER_LEASE_TTL.'}
+        capacity: {type: integer}
+        active_tasks: {type: integer}
+        task_types:
+          type: array
+          items: {type: string}
+        queues:
+          type: array
+          items: {type: string}
+        version: {type: string}
+        first_seen_at: {type: string, format: date-time}
+        last_seen_at: {type: string, format: date-time}
+    ClusterStatus:
+      type: object
+      additionalProperties: false
+      required: [coordination, scheduler, raft, workers, fetched_at]
+      properties:
+        coordination: {type: string, enum: [local, raft], description: FF_COORDINATION.}
+        scheduler:
+          type: object
+          additionalProperties: false
+          required: [leader_id, epoch, since, fenced_epoch]
+          properties:
+            leader_id: {type: [string, 'null'], description: 'The scheduler holding the Raft leader key; null with no leader, or in local mode.'}
+            epoch: {type: [integer, 'null'], format: int64, description: "The leader key's fencing epoch."}
+            since: {type: [string, 'null'], format: date-time, description: 'When the leader campaigned.'}
+            fenced_epoch: {type: [integer, 'null'], format: int64, description: 'cluster_state.epoch in Postgres: the epoch every scheduler transaction asserts (ADR-003).'}
+        raft:
+          type: [object, 'null']
+          additionalProperties: false
+          required: [available, leader_id, term, commit_index, nodes]
+          properties:
+            available: {type: boolean, description: 'A Raft leader answered: the KV has quorum.'}
+            leader_id: {type: [integer, 'null']}
+            term: {type: [integer, 'null']}
+            commit_index: {type: [integer, 'null']}
+            nodes:
+              type: array
+              description: "The Raft leader's view of every voter."
+              items:
+                type: object
+                additionalProperties: false
+                required: [id, addr, reachable, match_index, lag]
+                properties:
+                  id: {type: integer}
+                  addr: {type: string}
+                  reachable: {type: boolean}
+                  match_index: {type: integer}
+                  lag: {type: integer, description: 'Commit index minus match index.'}
+        workers:
+          type: object
+          additionalProperties: false
+          required: [alive]
+          properties:
+            alive: {type: [integer, 'null'], description: 'Workers holding a live lease (Raft leases in raft mode); null when liveness cannot be read.'}
+        fetched_at: {type: string, format: date-time}
+    MarketWindow:
+      type: object
+      additionalProperties: false
+      required: [symbol, window_size, window_start, open, high, low, close, volume, vwap, event_count, moving_avg, volatility, anomaly, status, version]
+      properties:
+        symbol: {type: string}
+        window_size: {type: string, enum: [1m, 5m]}
+        window_start: {type: string, format: date-time}
+        open: {type: string, description: Exact decimal.}
+        high: {type: string}
+        low: {type: string}
+        close: {type: string}
+        volume: {type: string}
+        vwap: {type: string}
+        event_count: {type: integer}
+        moving_avg: {type: [string, 'null'], description: 'Mean of the last 5 closes; null with too few.'}
+        volatility: {type: [number, 'null'], description: 'Sample std-dev of log returns; null below 3 closes.'}
+        anomaly: {type: boolean}
+        status: {type: string, enum: [open, final]}
+        version: {type: integer, format: int64}
+    MarketWindowList:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/MarketWindow'}
+        next_cursor: {$ref: '#/components/schemas/NextCursor'}
+    MarketSymbolList:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [symbol, latest_window_start]
+            properties:
+              symbol: {type: string}
+              latest_window_start: {type: string, format: date-time}
+        next_cursor: {$ref: '#/components/schemas/NextCursor'}
+    MarketFreshness:
+      type: object
+      additionalProperties: false
+      required: [latest_event_time, freshness_seconds, symbol_count, symbols, fetched_at]
+      properties:
+        latest_event_time: {type: [string, 'null'], format: date-time, description: 'The newest tick of any symbol in the last 24 h; null with none.'}
+        freshness_seconds: {type: [number, 'null'], description: Now minus latest_event_time.}
+        symbol_count: {type: integer, description: Symbols with a tick in the last 24 h.}
+        symbols:
+          type: array
+          description: The stalest symbols first, at most top.
+          items:
+            type: object
+            additionalProperties: false
+            required: [symbol, latest_event_time, freshness_seconds]
+            properties:
+              symbol: {type: string}
+              latest_event_time: {type: string, format: date-time}
+              freshness_seconds: {type: number}
+        fetched_at: {type: string, format: date-time}
+    MarketLag:
+      type: object
+      additionalProperties: false
+      required: [group, topic, total, partitions, fetched_at]
+      properties:
+        group: {type: string}
+        topic: {type: string}
+        total: {type: integer, format: int64}
+        partitions:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [partition, end_offset, committed_offset, lag]
+            properties:
+              partition: {type: integer}
+              end_offset: {type: integer, format: int64}
+              committed_offset: {type: [integer, 'null'], format: int64, description: 'null: nothing committed yet (lag counts from the log start).'}
+              lag: {type: integer, format: int64}
+        fetched_at: {type: string, format: date-time}
+    MarketPipeline:
+      type: object
+      additionalProperties: false
+      required: [lag, stats, rates, db_write_p95_seconds, fetched_at]
+      properties:
+        lag:
+          oneOf: [{$ref: '#/components/schemas/MarketLag'}, {type: 'null'}]
+        stats:
+          oneOf: [{$ref: '#/components/schemas/ProcessorStats'}, {type: 'null'}]
+        rates:
+          oneOf: [{$ref: '#/components/schemas/PipelineRates'}, {type: 'null'}]
+        db_write_p95_seconds: {type: [number, 'null']}
+        fetched_at: {type: string, format: date-time}
+    ProcessorStats:
+      type: object
+      description: The processor's counters, cumulative since it started (its /stats).
+      additionalProperties: false
+      required: [inserted, duplicates, dlq, late_recompute, late_dlq, batch_failures, queued_batches, backpressure, db_write]
+      properties:
+        inserted: {type: integer, format: int64}
+        duplicates: {type: integer, format: int64}
+        dlq: {type: integer, format: int64}
+        late_recompute: {type: integer, format: int64}
+        late_dlq: {type: integer, format: int64}
+        batch_failures: {type: integer, format: int64}
+        queued_batches: {type: integer, format: int64}
+        backpressure: {type: boolean}
+        db_write:
+          type: object
+          additionalProperties: false
+          required: [count, sum, buckets]
+          properties:
+            count: {type: integer, format: int64}
+            sum: {type: number}
+            buckets:
+              type: [array, 'null']
+              items:
+                type: object
+                additionalProperties: false
+                required: [le, count]
+                properties:
+                  le: {type: number}
+                  count: {type: integer, format: int64}
+    PipelineRates:
+      type: object
+      additionalProperties: false
+      required: [interval_seconds, inserted_per_second, duplicates_per_second, dlq_per_second]
+      properties:
+        interval_seconds: {type: number}
+        inserted_per_second: {type: number}
+        duplicates_per_second: {type: number}
+        dlq_per_second: {type: number}
+    # Task 06.02: the internal read API's envelopes.
+    InternalFact:
+      type: object
+      additionalProperties: false
+      required: [data, evidence_ref, source, fetched_at]
+      properties:
+        data: {description: The record.}
+        evidence_ref: {type: string, description: 'Cites the record; GET /internal/v1/evidence/{ref} resolves it.'}
+        source: {$ref: '#/components/schemas/InternalSource'}
+        fetched_at: {type: string, format: date-time}
+    InternalFacts:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, source, fetched_at]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [evidence_ref, data]
+            properties:
+              evidence_ref: {type: string}
+              data: {description: The record.}
+        next_cursor: {$ref: '#/components/schemas/NextCursor'}
+        source: {$ref: '#/components/schemas/InternalSource'}
+        fetched_at: {type: string, format: date-time}
+    InternalSource:
+      type: string
+      enum: [postgres, timescaledb, kafka, stream, coordination]
+    InternalRunList:
+      allOf:
+        - $ref: '#/components/schemas/InternalFacts'
+        - properties:
+            items:
+              type: array
+              items:
+                properties:
+                  data: {$ref: '#/components/schemas/Run'}
+    InternalTaskList:
+      allOf:
+        - $ref: '#/components/schemas/InternalFacts'
+        - properties:
+            items:
+              type: array
+              items:
+                properties:
+                  data: {$ref: '#/components/schemas/Task'}
+    InternalEventList:
+      allOf:
+        - $ref: '#/components/schemas/InternalFacts'
+        - properties:
+            items:
+              type: array
+              items:
+                properties:
+                  data: {$ref: '#/components/schemas/Event'}
+    InternalAttemptList:
+      allOf:
+        - $ref: '#/components/schemas/InternalFacts'
+        - properties:
+            items:
+              type: array
+              items:
+                properties:
+                  data: {$ref: '#/components/schemas/Attempt'}
+    InternalWorkerList:
+      allOf:
+        - $ref: '#/components/schemas/InternalFacts'
+        - properties:
+            items:
+              type: array
+              items:
+                properties:
+                  data: {$ref: '#/components/schemas/WorkerLease'}
+    InternalRunSummary:
+      description: A run and its current tasks.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/RunSummary'}
+    InternalWorker:
+      description: A worker and its lease.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/WorkerLease'}
+    InternalLogPage:
+      description: Bounded, redacted log lines.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/LogPage'}
+    InternalClusterStatus:
+      description: The cluster status.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/ClusterStatus'}
+    InternalDBHealth:
+      description: The database health.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/DBHealth'}
+    InternalWorkflow:
+      description: A workflow definition.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/Workflow'}
+    InternalMarketWindows:
+      description: A page of OHLCV windows.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/MarketWindowList'}
+    InternalMarketSymbols:
+      description: The symbols.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/MarketSymbolList'}
+    InternalMarketFreshness:
+      description: Freshness.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/MarketFreshness'}
+    InternalMarketLag:
+      description: Consumer lag.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/MarketLag'}
+    InternalMarketPipeline:
+      description: The pipeline view.
+      allOf:
+        - $ref: '#/components/schemas/InternalFact'
+        - properties:
+            data: {$ref: '#/components/schemas/MarketPipeline'}
+    RunSummary:
+      type: object
+      additionalProperties: false
+      required: [run, task_counts, tasks]
+      properties:
+        run: {$ref: '#/components/schemas/Run'}
+        task_counts:
+          type: object
+          description: Current tasks by status.
+          additionalProperties: {type: integer}
+        tasks:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [evidence_ref, id, task_key, task_type, status, attempt_count]
+            properties:
+              evidence_ref: {type: string}
+              id: {type: string}
+              task_key: {type: string}
+              task_type: {type: string}
+              status: {$ref: '#/components/schemas/TaskStatus'}
+              attempt_count: {type: integer}
+    WorkerLease:
+      type: object
+      additionalProperties: false
+      required: [worker, lease_alive]
+      properties:
+        worker: {$ref: '#/components/schemas/Worker'}
+        lease_alive: {type: [boolean, 'null'], description: 'Whether the worker holds a live lease; null when the lease source cannot be read.'}
+    LogPage:
+      type: object
+      additionalProperties: false
+      required: [attempt_id, lines, truncated, next_cursor]
+      properties:
+        attempt_id: {type: string}
+        lines:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required: [offset, id, ts, level, message]
+            properties:
+              offset: {type: integer, format: int64, minimum: 1, description: "The line's 1-based position in the attempt's log."}
+              id: {type: integer, format: int64}
+              ts: {type: string, format: date-time}
+              level: {type: string, enum: [DEBUG, INFO, WARN, ERROR]}
+              message: {type: string}
+              fields: {type: object}
+        truncated: {type: boolean, description: Lines matching the query were left out (500 lines or 64 KiB).}
+        next_cursor: {$ref: '#/components/schemas/NextCursor'}
+    DBHealth:
+      type: object
+      additionalProperties: false
+      required: [latency_ms, pool]
+      properties:
+        latency_ms: {type: number, description: Round trip of a read-only SELECT 1.}
+        pool:
+          type: [object, 'null']
+          additionalProperties: false
+          required: [max_conns, total_conns, idle_conns, acquired_conns, acquire_count, empty_acquire_count, canceled_acquire_count, acquire_duration_ms]
+          properties:
+            max_conns: {type: integer}
+            total_conns: {type: integer}
+            idle_conns: {type: integer}
+            acquired_conns: {type: integer}
+            acquire_count: {type: integer, format: int64}
+            empty_acquire_count: {type: integer, format: int64}
+            canceled_acquire_count: {type: integer, format: int64}
+            acquire_duration_ms: {type: number}
