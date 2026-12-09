@@ -57,7 +57,7 @@ The logger masks everything that looks like a key (`logging.Redact`), so the gen
 | `operator` | Everything `viewer` may, plus creating workflows and starting runs (and, as they land: cancel, retry, approve) |
 | `admin` | Everything, including API keys (and, later, triggers) |
 | `worker` | Only the worker gRPC API (03.01); no REST route |
-| `ai-readonly` | Only the internal read API `/internal/v1` (06.02); no `/api/v1` route |
+| `ai-readonly` | Only the internal read API `/internal/v1` (06.02); no `/api/v1` route; GET only ([guide](internal-read-api.md)) |
 
 Human roles are ordered `viewer < operator < admin`. The service roles match only their own route groups: they never reach a human route, and no human role reaches theirs (`auth.Allowed`). A refused role gets `403 PERMISSION_DENIED`.
 
@@ -72,7 +72,8 @@ Each API key has a token bucket:
 | Keys | Sustained | Burst |
 |---|---|---|
 | `viewer`, `operator`, `admin` | `FF_API_RATE_LIMIT_RPS` requests/s (default 50) | 2× (100) |
-| `worker`, `ai-readonly` | 4× (200/s) | 8× (400) |
+| `worker` | 4× (200/s) | 8× (400) |
+| `ai-readonly` | `FF_AI_READ_RATE_LIMIT_RPS` requests/s (default 30; 06.02) | 2× (60) |
 
 - **Exhausted bucket:** an empty bucket gives `429 RATE_LIMITED` with `Retry-After` (whole seconds until the next token).
 - **Scope:** buckets are per key and per API instance.

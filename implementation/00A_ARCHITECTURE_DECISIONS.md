@@ -497,3 +497,23 @@ Format: Context → Decision → Alternatives considered → Consequences.
   - **New settings and metrics:** the `AI_*` keys and `FF_AI_SERVICE_KEY` in `00E` §6; `flowforge_ai_http_requests_total`, `flowforge_ai_http_request_duration_seconds`, `flowforge_ai_provider_calls_total` in `00E` §11.1.
 - **Why:** task 06.01 §4 chooses Alembic for the Python service and names the routes, statuses and tables; goose lives in the Go toolchain, which the AI service's image and CI job do not carry. The reindex and list routes are what 06.03 and the dashboard need; a 501 code keeps unimplemented routes in the contract without pretending they work.
 - **Impact:** additive. No Go code, FlowForge route, role, table or metric changes. Tested by `test_migrations_apply_and_roll_back`, `test_dimension_check_fails_fast_on_a_mismatch`, `test_api_requires_the_service_key`, `test_without_a_configured_key_everything_is_refused`, `test_unimplemented_endpoints_answer_501`, `test_openapi_has_not_drifted` and `test_mock_mode_never_imports_a_live_adapter`.
+
+### ADR-015 / ADR-016 amendment — 06.02 — 2026-12-08
+- **What:**
+  - **The internal read API `/internal/v1` (18 GET routes, `00E` §9):** it is the AI plane's only way to read FlowForge. Every response is a fact or a list of facts with a stable evidence ref (`internalread.ParseRef`; the kinds are in `00E` §9), resolved by `GET /internal/v1/evidence/{ref}`. Every response is redacted, bounded, read in a READ ONLY transaction with a 2 s `statement_timeout`, and marked `Cache-Control: no-store`.
+  - **`ai-readonly` enforcement:** the role matches exactly (02.05), so only `ai-readonly` reaches `/internal/v1`. Any method but GET on an internal route is 403 after authentication, for every role.
+  - **Error code:** the denial uses the existing `PERMISSION_DENIED` code, not a new `FORBIDDEN_ROLE` code. `00E` §4 is the code catalog and outranks the task file.
+  - **The OpenAPI source of truth stays `flowforge.v1.yaml` (`00E` §9):** `api/openapi/internal.v1.yaml` is generated from it by `openapi.Internal`, with a drift test in `make openapi-check`. It is not a second hand-edited spec.
+  - **05.09's `/internal/v1/marketdata/*` payloads now come in the internal envelope** (`{data|items, evidence_ref, source, fetched_at}`) instead of the `/api/v1` shape. No consumer existed yet.
+  - **Rate limit and audit:** `ai-readonly` keys get their own rate, `FF_AI_READ_RATE_LIMIT_RPS` (default 30, burst 2×), replacing the 4× service-role factor; `worker` keeps 4×. One `AI_READ` audit row is written per (key, `X-FlowForge-Investigation-ID`) pair, sampled in memory; every read is logged at debug.
+  - **Dev key:** `FF_AI_BOOTSTRAP_KEY` (dev/test only, refused when `FF_ENV=prod`) stores an `ai-readonly` key named `aiops` at startup; Compose sets it and gives the same value to `ai-ops` as `AI_FLOWFORGE_TOKEN`. Real keys come from `flowforgectl api-keys create --role ai-readonly --name aiops`; the task's `keys create` is the 04.08 command's real name.
+  - **Methods on public routes:** a method that no route registers on an `/api/v1` path still answers 400/405 as before. Only `/internal/v1` turns every non-GET method into 403.
+- **Why:**
+  - **Error code and spec file:** `00E` outranks the task file. A second hand-written spec would drift from the one the contract tests check, and 06.04 still gets the `internal.v1.yaml` it expects.
+  - **The internal envelope:** evidence refs are what make "facts vs hypotheses" checkable (06.05, 06.07).
+  - **The separate rate:** the 4× factor gave the AI 200/s against a stated 30.
+  - **Seeding the key:** it lets the demo run without a manual step and without a key printed into logs.
+- **Impact:**
+  - **Additive for every existing route and role**, except the `/internal/v1/marketdata/*` payload shape (no consumer yet) and the `ai-readonly` rate.
+  - **No migration:** `AI_READ` uses the existing `audit_log`.
+  - **Tested by:** `TestRBAC_AIReadonlyOnlyReads` (every route × every method), `TestRBAC_Matrix`, `TestContract_API` (every documented status, evidence refs resolve to the same data, redaction, the 500-line truncation, `AI_READ` sampling, 429 with `Retry-After`), `TestReadOnly_AWriteFails`, `TestReadOnly_StatementTimeout`, `TestRef_RoundTripsEveryKind`, `TestWindowLogs_*`, `TestRedactor_*`, `TestInternal_IsUpToDate`, `TestLoad_AIRead` and `TestBootstrapAIKey`.

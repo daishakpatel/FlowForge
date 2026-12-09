@@ -23,7 +23,7 @@ flowchart LR
 | `GET /api/v1/marketdata/lag` | The live group's (`FF_STREAM_GROUP`) lag on `market.ticks`, per partition |
 | `GET /api/v1/marketdata/pipeline` | Lag, the processor's counters, rates and DB-write p95 |
 
-- **Roles:** viewer on `/api/v1`; `ai-readonly` (and only it) on `/internal/v1/marketdata/*`, which returns the same payloads.
+- **Roles:** viewer on `/api/v1`; `ai-readonly` (and only it) on `/internal/v1/marketdata/*`, which returns the same data in the internal envelope with evidence refs ([internal read API](internal-read-api.md), 06.02).
 - **Limits:**
 
   | | `/api/v1` | `/internal/v1` |
