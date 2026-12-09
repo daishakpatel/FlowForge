@@ -1,6 +1,11 @@
 package config
 
-import "time"
+import (
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
 
 // API configures flowforge-api (00E §6).
 type API struct {
@@ -32,7 +37,19 @@ type API struct {
 	// the processor's /stats for the pipeline view. Kafka comes from the FF_KAFKA_* settings.
 	StreamGroup       string `env:"FF_STREAM_GROUP" default:"flowforge-processor" validate:"required"`
 	ProcessorStatsURL string `env:"FF_PROCESSOR_STATS_URL" default:"http://localhost:8085/stats" validate:"url"`
+	// The internal read API for the AI tools (task 06.02): each ai-readonly key's sustained rate
+	// (burst twice it), and extra RE2 patterns whose matches its responses mask, separated by
+	// whitespace (write a space inside a pattern as \s).
+	AIReadRateLimitRPS   int    `env:"FF_AI_READ_RATE_LIMIT_RPS" default:"30" validate:"positive"`
+	AIReadRedactPatterns string `env:"FF_AI_READ_REDACT_PATTERNS"`
+	// AIBootstrapKey is stored at startup as the ai-readonly key "aiops" (auth.BootstrapAIKey), so
+	// the demo's AI service has a known key. Refused when FF_ENV=prod: create real ones with
+	// flowforgectl api-keys create --role ai-readonly.
+	AIBootstrapKey Secret `env:"FF_AI_BOOTSTRAP_KEY"`
 }
+
+// RedactPatterns is FF_AI_READ_REDACT_PATTERNS split into patterns.
+func (c API) RedactPatterns() []string { return strings.Fields(c.AIReadRedactPatterns) }
 
 // Redacted returns every variable with secrets masked, for the startup log.
 func (c API) Redacted() map[string]string { return redacted(c) }
@@ -42,6 +59,14 @@ func (c API) crossCheck() []FieldError {
 	errs = append(errs, leaseOutlastsFailover(c.Coordination, c.WorkerLeaseTTL)...)
 	if c.AuthDisabled == "true" && c.Env == EnvProd {
 		errs = append(errs, FieldError{Env: "FF_AUTH_DISABLED", Msg: "must not be true when FF_ENV=prod"})
+	}
+	if c.AIBootstrapKey != "" && c.Env == EnvProd {
+		errs = append(errs, FieldError{Env: "FF_AI_BOOTSTRAP_KEY", Msg: "is for dev and test only; create ai-readonly keys with flowforgectl"})
+	}
+	for _, p := range c.RedactPatterns() {
+		if _, err := regexp.Compile(p); err != nil {
+			errs = append(errs, FieldError{Env: "FF_AI_READ_REDACT_PATTERNS", Msg: "invalid pattern " + strconv.Quote(p)})
+		}
 	}
 	return errs
 }

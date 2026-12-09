@@ -63,7 +63,10 @@ Defaults are dev-only. "—" means there is no default.
 | `FF_ADMIN_BOOTSTRAP_KEY` | — | required_in_prod, secret | `API` |
 | `FF_AUTH_DISABLED` | `false` | oneof `true false`; `true` rejected when `FF_ENV=prod` | `API` |
 | `FF_CANCEL_GRACE` | `30s` | positive; how long workers get to stop a cancelled run's RUNNING attempts before they are force-cancelled ([run control](architecture/run-control.md)) | `API` |
-| `FF_API_RATE_LIMIT_RPS` | `50` | positive; per API key, burst 2×, service roles 4× | `API` |
+| `FF_API_RATE_LIMIT_RPS` | `50` | positive; per API key, burst 2×, `worker` keys 4× | `API` |
+| `FF_AI_READ_RATE_LIMIT_RPS` | `30` | positive; per `ai-readonly` key on `/internal/v1`, burst 2× ([internal read API](api/internal-read-api.md)) | `API` |
+| `FF_AI_READ_REDACT_PATTERNS` | — | whitespace-separated RE2 patterns the internal read API masks, on top of the built-in ones; an invalid pattern fails startup | `API` |
+| `FF_AI_BOOTSTRAP_KEY` | — | secret; dev/test only (refused when `FF_ENV=prod`): stored at startup as the `ai-readonly` key `aiops`, so the demo's AI service has a known key | `API` |
 | `FF_SSE_MAX_CONNECTIONS` | `200` | positive; open event streams beyond this get 503 ([events](architecture/events.md)) | `API` |
 | `FF_PROCESSOR_STATS_URL` | `http://localhost:8085/stats` | url; the processor's counters for `GET /api/v1/marketdata/pipeline` ([market data API](api/marketdata.md)) | `API` |
 | `FF_PROCESSOR_READY_URL` | `http://localhost:8085/readyz` | url; what the `ENSURE_PROCESSOR` task probes ([market-data workflow](architecture/marketdata-workflow.md)) | `Worker` |

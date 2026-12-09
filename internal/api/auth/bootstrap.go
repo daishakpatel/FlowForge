@@ -53,6 +53,26 @@ func Bootstrap(ctx context.Context, db persistence.Querier, keys persistence.API
 	return k.Token, nil
 }
 
+// aiKeyName names the ai-readonly key BootstrapAIKey stores.
+const aiKeyName = "aiops"
+
+// BootstrapAIKey stores the configured ai-readonly key (FF_AI_BOOTSTRAP_KEY, task 06.02) so the
+// AI service can call /internal/v1 with a key known in advance: Compose's demo key. Storing it
+// again is a no-op; an empty key does nothing; a malformed one is an error that does not echo
+// it. config.Load refuses the setting when FF_ENV=prod.
+func BootstrapAIKey(ctx context.Context, db persistence.Querier, keys persistence.APIKeyRepo, rnd io.Reader, configured config.Secret) error {
+	if configured == "" {
+		return nil
+	}
+	k, err := HashToken(rnd, configured.Reveal())
+	if err != nil {
+		return fmt.Errorf("FF_AI_BOOTSTRAP_KEY: %w", err)
+	}
+	_, err = keys.CreateIfAbsent(ctx, db, persistence.NewAPIKey{ID: k.ID, Name: aiKeyName, Role: RoleAIReadonly,
+		SecretHash: k.Hash, Salt: k.Salt, CreatedBy: bootstrapCreatedBy})
+	return err
+}
+
 func newAdmin(k NewKey, name string) persistence.NewAPIKey {
 	return persistence.NewAPIKey{ID: k.ID, Name: name, Role: RoleAdmin, SecretHash: k.Hash, Salt: k.Salt, CreatedBy: bootstrapCreatedBy}
 }

@@ -305,6 +305,31 @@ func TestAllowed_RoleMatrix(t *testing.T) {
 	}
 }
 
+func TestBootstrapAIKey(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	keys := newFakeKeys()
+	if err := BootstrapAIKey(ctx, nil, keys, rand.Reader, ""); err != nil || len(keys.keys) != 0 {
+		t.Fatalf("no key configured = %v, %d keys; want a no-op", err, len(keys.keys))
+	}
+	cfg, _ := GenerateKey(rand.Reader)
+	for range 2 { // idempotent
+		if err := BootstrapAIKey(ctx, nil, keys, rand.Reader, config.Secret(cfg.Token)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(keys.keys) != 1 || keys.keys[cfg.ID].Role != RoleAIReadonly || keys.keys[cfg.ID].Name != "aiops" {
+		t.Fatalf("keys = %+v, want one ai-readonly key named aiops", keys.keys)
+	}
+	a, _ := newTestAuth(keys)
+	if p, err := a.VerifyToken(ctx, cfg.Token); err != nil || p.Role != RoleAIReadonly {
+		t.Errorf("seeded key = %+v, %v", p, err)
+	}
+	if err := BootstrapAIKey(ctx, nil, newFakeKeys(), rand.Reader, "ff_not_a_key"); err == nil || strings.Contains(err.Error(), "ff_not_a_key") {
+		t.Errorf("malformed key = %v, want an error that does not echo the key", err)
+	}
+}
+
 func TestBootstrap(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

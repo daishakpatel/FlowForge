@@ -302,7 +302,10 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_ADMIN_BOOTSTRAP_KEY` | (required in prod) | api |
 | `FF_AUTH_DISABLED` | `false` (`true` only in `dev`/`test`; every request runs as the dev admin) | api |
 | `FF_CANCEL_GRACE` | `30s` (cancel: grace before RUNNING attempts are force-cancelled; 03.05) | api |
-| `FF_API_RATE_LIMIT_RPS` | `50` (per API key; burst 2×; `worker` and `ai-readonly` keys 4×) | api |
+| `FF_API_RATE_LIMIT_RPS` | `50` (per API key; burst 2×; `worker` keys 4×) | api |
+| `FF_AI_READ_RATE_LIMIT_RPS` | `30` (per `ai-readonly` key on `/internal/v1`; burst 2×; 06.02) | api |
+| `FF_AI_READ_REDACT_PATTERNS` | empty (whitespace-separated RE2 patterns the internal read API masks on top of its built-in secret patterns; invalid → startup error; 06.02) | api |
+| `FF_AI_BOOTSTRAP_KEY` | empty (secret; dev/test only, refused when `FF_ENV=prod`: stored at startup as the `ai-readonly` key `aiops`, the demo key Compose gives ai-ops; 06.02) | api |
 | `FF_SSE_MAX_CONNECTIONS` | `200` (open `GET /api/v1/events/stream` streams; 503 beyond; 03.07) | api |
 | `FF_PROCESSOR_STATS_URL` | `http://localhost:8085/stats` (the processor's `/stats`, for the market-data pipeline view; 05.09) | api |
 | `FF_PROCESSOR_READY_URL` | `http://localhost:8085/readyz` (what the worker's `ENSURE_PROCESSOR` task probes; 05.10) | worker |
@@ -420,13 +423,20 @@ Auth: `authorization: Bearer <worker token>` metadata (role `worker`). Stale tok
 | GET/POST | `/api/v1/approvals` ; `/api/v1/approvals/{id}` ; `POST …/{id}/approve|reject` | viewer / operator |
 | POST/GET | `/api/v1/investigations` ; `/{id}` (proxy to AI + record) | operator / viewer |
 | GET | `/api/v1/marketdata/ohlcv` ; `/freshness` ; `/lag` ; `/symbols` ; `/pipeline` (05.09) | viewer |
-| GET | `/internal/v1/marketdata/ohlcv` ; `/symbols` ; `/freshness` ; `/lag` ; `/pipeline` (05.09; the same payloads, at most 200 rows over 24 h) | ai-readonly |
+| GET | `/internal/v1/marketdata/ohlcv` ; `/symbols` ; `/freshness` ; `/lag` ; `/pipeline` (05.09; at most 200 rows over 24 h; since 06.02 in the internal envelope below) | ai-readonly |
 | CRUD | `/api/v1/api-keys` | admin |
 | GET | `/api/v1/events/stream` (SSE) | viewer |
 | GET | `/healthz` `/readyz` `/metrics` `/openapi.json` | none (metrics: network-restricted) |
 | GET | `/internal/v1/runs/{id}` `/runs/{id}/tasks` `/tasks/{id}/attempts` `/attempts/{id}/logs` `/workers/{id}` `/cluster/status` `/runs?since=&until=&status=&workflow=` | ai-readonly |
+| GET | added by 06.02: `/internal/v1/runs/{id}/events` `/workers` `/kafka/lag` `/db/health` `/definitions/{name}` `/evidence/{ref}` | ai-readonly |
 
 `GET /api/v1/cluster/status` (04.07) → `{coordination: local|raft, scheduler: {leader_id, epoch, since, fenced_epoch}, raft: null | {available, leader_id, term, commit_index, nodes: [{id, addr, reachable, match_index, lag}]}, workers: {alive}, fetched_at}`; a part whose source is down is `null` (`raft.available` false), never an error. The `/internal/v1/cluster/status` alias is mounted by 06.02.
+
+**Internal read API (06.02; guide `docs/api/internal-read-api.md`).** `/internal/v1/**` is GET only and for role `ai-readonly` alone (an exact match: admin is refused too); any other method on it is 403 `PERMISSION_DENIED` after authentication. `internal.v1.yaml` is a subset generated from `flowforge.v1.yaml` (`openapi.Internal`; drift test in `make openapi-check`), which stays the source of truth. Every response's `data` is redacted (secret-like keys and values, plus `FF_AI_READ_REDACT_PATTERNS`; the envelope never is), bounded, read in a READ ONLY transaction with `statement_timeout` 2 s (a timeout is 503 `UNAVAILABLE`), and sent with `Cache-Control: no-store`.
+- Single fact: `{data, evidence_ref, source, fetched_at}` plus header `X-FlowForge-Evidence-Ref`; list: `{items: [{evidence_ref, data}], next_cursor, source, fetched_at}`; `source ∈ {postgres, timescaledb, kafka, stream, coordination}`.
+- Evidence refs (stable, parsed by `internalread.ParseRef`): `run:<id>` `task:<id>` `attempt:<id>` `worker:<id>` `definition:<definition_id>` `event:<run_id>:<event_id>` `log:<attempt_id>:<first>-<last>` (1-based per-attempt line offsets, at most 500 lines) `ohlcv:<SYMBOL>:<1m|5m>:<unix_first>-<unix_last>` (window starts, at most 24 h) `snapshot:<cluster|db|lag|freshness|pipeline|symbols>`. `GET /internal/v1/evidence/{ref}` returns the record a ref names as a fact with that ref; a snapshot ref resolves to the current view, not the one first cited. An unknown, malformed or out-of-bounds ref is 404.
+- Logs: `?tail=` or `?cursor=` (not both), `?since=`, `?limit=` (default 100, at most 500 lines and 64 KiB of lines, but always at least one line) → `{attempt_id, lines: [{offset, id, ts, level, message, fields}], truncated, next_cursor}`.
+- Audit: one `audit_log` row with `action = 'AI_READ'`, `resource_type = 'investigation'` per (key, `X-FlowForge-Investigation-ID`) pair (header `^[A-Za-z0-9._-]{1,64}$`; sampled in memory, at most 10000 pairs); every call is logged at debug; as on `/api/v1`, a denied request also gets its per-request row.
 
 Pagination: `?limit=50&cursor=<opaque>` → `{items:[…], next_cursor}`.
 

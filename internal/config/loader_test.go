@@ -455,3 +455,29 @@ func TestLoad_Coordination(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_AIRead(t *testing.T) {
+	t.Parallel()
+	cfg, err := Load[API](envOpts(nil))
+	if err != nil || cfg.AIReadRateLimitRPS != 30 || cfg.AIReadRedactPatterns != "" {
+		t.Fatalf("defaults: %d %q %v", cfg.AIReadRateLimitRPS, cfg.AIReadRedactPatterns, err)
+	}
+	cfg, err = Load[API](envOpts(map[string]string{"FF_AI_READ_REDACT_PATTERNS": `acct-[0-9]+  sk_[a-z]{3,}`}))
+	if err != nil || !slices.Equal(cfg.RedactPatterns(), []string{"acct-[0-9]+", "sk_[a-z]{3,}"}) {
+		t.Errorf("patterns = %q, %v", cfg.RedactPatterns(), err)
+	}
+	// The demo ai-readonly key is for dev and test only.
+	_, err = Load[API](envOpts(map[string]string{"FF_ENV": "prod", "FF_ADMIN_BOOTSTRAP_KEY": "k", "FF_AI_BOOTSTRAP_KEY": "ff_x"}))
+	if got := validationFields(t, err); !slices.Equal(got, []string{"FF_AI_BOOTSTRAP_KEY"}) {
+		t.Errorf("FF_AI_BOOTSTRAP_KEY in prod: invalid fields %v", got)
+	}
+	if cfg, err := Load[API](envOpts(map[string]string{"FF_AI_BOOTSTRAP_KEY": "ff_x"})); err != nil || cfg.AIBootstrapKey.Reveal() != "ff_x" {
+		t.Errorf("FF_AI_BOOTSTRAP_KEY in dev = %v", err)
+	}
+	for env, value := range map[string]string{"FF_AI_READ_REDACT_PATTERNS": "ok (", "FF_AI_READ_RATE_LIMIT_RPS": "0"} {
+		_, err := Load[API](envOpts(map[string]string{env: value}))
+		if got := validationFields(t, err); !slices.Equal(got, []string{env}) {
+			t.Errorf("%s=%q: invalid fields %v", env, value, got)
+		}
+	}
+}
