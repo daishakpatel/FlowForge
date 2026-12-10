@@ -19,7 +19,7 @@ flowchart LR
 `kb/` is checked in and versioned:
 
 - **`kb/runbooks/`:** 12 short incident notes written for retrieval: worker unavailable, scheduler failover, Raft quorum loss, Kafka lag, stale market data, DLQ spike, DB latency, outbox backlog, replay procedure, task retry policy, timeout tuning and lease expiry spike. Each is tagged `incident` and has Symptoms, Likely causes, Diagnosis, Mitigation and Related sections.
-- **`kb/sources.yaml`:** links rather than copies, so the knowledge base cannot drift from the documents it quotes. It covers `docs/runbooks/*.md` (`runbook-<name>`), `docs/architecture/*.md` (`arch-<name>`), and six sections of `00E`: the error catalog, state machines, the FlowForge DDL, the Kafka contract, metric names and the market-data DDL (`ref-*`). An entry is a `path`, optionally narrowed to one `section` by heading text, or a `glob`. A path may not leave the repository.
+- **`kb/sources.yaml`:** links rather than copies, so the knowledge base cannot drift from the documents it quotes. It covers `docs/runbooks/*.md` (`runbook-<name>`), `docs/architecture/*.md` (`arch-<name>`), and six sections of `00E`: the error catalog, state machines, the FlowForge DDL, the Kafka contract, metric names and the market-data DDL (`ref-*`). An entry is a `path`, optionally narrowed to one `section` by heading text, or a `glob`, which can `exclude` listed files. `ai-investigation-graph.md` is excluded: it describes the copilot's own graph, not how to operate FlowForge, and its chunks only added noise to retrieval. A path may not leave the repository.
 
 Every corpus file except `README.md` starts with front matter:
 

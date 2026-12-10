@@ -6,13 +6,14 @@
 
 | Path | Holds |
 |---|---|
-| `src/aiops/api` | `app.create_app` (routes, auth, error envelope, request ids, metrics middleware), `schemas` (Pydantic v2 request and response models), `main.build` (the uvicorn factory), `openapi` (export and drift check) |
+| `src/aiops/api` | `app.create_app` (routes, auth, error envelope, request ids, metrics middleware), `schemas` (Pydantic v2 request and response models), `main.build` (the uvicorn factory), `openapi` (export and drift check), `investigations` (the background runner, 06.05) |
 | `src/aiops/core` | `config.Settings`, `errors` (the `AiopsError` hierarchy), `logging` (JSON lines), `metrics.Metrics`, `ids.new_id` |
 | `src/aiops/providers` | `base` (the `LLMProvider` and `EmbeddingProvider` protocols and their message types), `mock` (`MockLLM`, `ScriptedLLM`, `HashEmbedding`), `anthropic`, `openai_compat`, `factory.build_providers` |
 | `src/aiops/db` | `store` (the `InvestigationStore` seam, its Postgres and in-memory implementations, `check_embedding_dimension`) |
 | `src/aiops/kb` | The knowledge base: corpus loading, chunking, ingestion, the retriever ([AI knowledge base](ai-kb.md), 06.03) |
 | `src/aiops/tools` | The investigation tools and their guardrails ([AI tools and guardrails](ai-guardrails.md), 06.04) |
-| `src/aiops/{graph,eval}` | Empty packages for 06.05–06.07 |
+| `src/aiops/graph`, `src/aiops/prompts` | The investigation graph, its result schema and its versioned prompts ([AI investigation graph](ai-investigation-graph.md), 06.05) |
+| `src/aiops/eval` | Empty package for 06.07 |
 | `migrations/` | Alembic environment and revisions of the `aiops` database |
 | `tests/` | Unit tests (no network) and `integration`-marked tests (Docker) |
 
@@ -58,7 +59,7 @@ Routes are under `/ai/v1` (`00E` §10). The OpenAPI document is served at `/open
 
 | Route | Behaviour in 06.01 |
 |---|---|
-| `POST /ai/v1/investigations` | 202 `{investigation_id, status}`; persisted, idempotent by `investigation_id` (generated as `inv_…` when absent). Stays `pending` until 06.05 runs investigations. |
+| `POST /ai/v1/investigations` | 202 `{investigation_id, status}`; persisted, idempotent by `investigation_id` (generated as `inv_…` when absent), and run in the background ([AI investigation graph](ai-investigation-graph.md), 06.05); the same id never runs twice. |
 | `GET /ai/v1/investigations/{investigation_id}` | The stored investigation, or 404. |
 | `GET /ai/v1/investigations?limit=` | The newest investigations, `limit` 1–200 (default 50). |
 | `POST /ai/v1/knowledge/ingest`, `GET /ai/v1/knowledge/search`, `POST /ai/v1/knowledge/reindex` | Ingest, search and re-embed the knowledge base ([AI knowledge base](ai-kb.md), 06.03). |
@@ -95,13 +96,13 @@ Migration 0001 refuses to run without the `vector` extension; 0002 (06.03) adds 
 
 Logs are JSON lines on stderr from the `aiops` logger (`ts`, `level`, `msg`, `service`, `logger`, `request_id`, plus any `extra` fields). The startup line prints `Settings.redacted()`, with secrets as `***`.
 
-Metrics, on a per-app registry (`00E` §11.1): `flowforge_ai_http_requests_total{method,route,status}`, `flowforge_ai_http_request_duration_seconds{route}` (`route` is the route template, never the raw path) and `flowforge_ai_provider_calls_total{provider,outcome}` (defined now; the graph counts calls from 06.05).
+Metrics, on a per-app registry (`00E` §11.1): `flowforge_ai_http_requests_total{method,route,status}`, `flowforge_ai_http_request_duration_seconds{route}` (`route` is the route template, never the raw path) and `flowforge_ai_provider_calls_total{provider,outcome}` (defined, not yet counted); the tools' and investigations' metrics are in their documents.
 
 ## Testing
 
 | Command | Runs |
 |---|---|
-| `make ai-lint` | `ruff check`, `ruff format --check`, `mypy` (strict on `aiops.core` and `aiops.api`) |
+| `make ai-lint` | `ruff check`, `ruff format --check`, `mypy` (strict on `aiops.core`, `aiops.api`, `aiops.kb`, `aiops.tools`, `aiops.graph` and `aiops.prompts`) |
 | `make ai-test` | The unit tests. pytest-socket (`--disable-socket`) makes any real network call fail the suite (`test_a_real_network_call_is_blocked`). |
 | `make ai-test-integration` | The `integration` tests on a `pgvector/pgvector` testcontainer: migration up and down, the dimension check, the Postgres store. |
 | `make ai-openapi-check` | The OpenAPI drift check. |
@@ -110,7 +111,6 @@ CI runs all four in the `aiops` job of `.github/workflows/go.yml`. The image is 
 
 ## Limitations
 
-- Investigations are accepted and stored but not run until 06.05.
 - `GET /ai/v1/investigations` takes `limit` only; `next_cursor` is always null until a later task adds cursor paging.
-- `MockLLM` ships no fixtures yet; 06.05 adds the ones the demo uses.
+- `MockLLM` ships no fixtures yet, so in `AI_MODE=mock` an investigation ends `failed`; 06.07 records the fixtures the evaluation and demo use.
 - `AI_FLOWFORGE_URL` points at `flowforge-api`, which Compose runs only in the `raft` and `full` profiles: with `--profile ai` alone the tools (06.04) have no FlowForge to call.
