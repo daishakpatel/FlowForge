@@ -60,3 +60,7 @@ The one place agents record the versions they choose (`00C` §2.6, §10.3). Add 
 | `pytest` / `pytest-asyncio` / `pytest-socket` | 9.2.0 / 1.5.0 / 0.8.1 | 2026-12-06 | 06.01 | MIT / Apache-2.0 / MIT. Dev group; `--disable-socket` makes any real network call fail the suite. |
 | `ruff` / `mypy` | 0.17.6 / 2.4.1 | 2026-12-06 | 06.01 | MIT. Dev group; `make ai-lint` (mypy strict on `aiops.core` and `aiops.api`). |
 | `testcontainers[postgres]` (Python) | 4.15.0 | 2026-12-06 | 06.01 | Apache-2.0. Dev group; `make ai-test-integration` starts the `pgvector/pgvector` image pinned above. |
+| `langchain-core` | 1.9.3 | 2026-12-09 | 06.03 | MIT. `BaseRetriever` and `Document` for `PgVectorRetriever`; approved stack (LangChain). Pulls `langsmith` 0.16.10 (MIT), which sends nothing unless `LANGSMITH_TRACING` is set (the service never sets it), plus `jsonpatch`, `orjson`, `tenacity`. |
+| `langchain-text-splitters` | 1.2.0 | 2026-12-09 | 06.03 | MIT. `RecursiveCharacterTextSplitter` (800/100) for the knowledge base's size split. |
+| `pyyaml` | 6.0.4 | 2026-12-09 | 06.03 | MIT. Front matter and `kb/sources.yaml` (`yaml.safe_load` only). |
+| `types-pyyaml` | 6.0.12.20261206 | 2026-12-09 | 06.03 | Apache-2.0. Dev group; PyYAML's type stubs for mypy (strict on `aiops.kb` too). |

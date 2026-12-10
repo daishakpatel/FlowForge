@@ -10,7 +10,8 @@
 | `src/aiops/core` | `config.Settings`, `errors` (the `AiopsError` hierarchy), `logging` (JSON lines), `metrics.Metrics`, `ids.new_id` |
 | `src/aiops/providers` | `base` (the `LLMProvider` and `EmbeddingProvider` protocols and their message types), `mock` (`MockLLM`, `ScriptedLLM`, `HashEmbedding`), `anthropic`, `openai_compat`, `factory.build_providers` |
 | `src/aiops/db` | `store` (the `InvestigationStore` seam, its Postgres and in-memory implementations, `check_embedding_dimension`) |
-| `src/aiops/{graph,tools,kb,eval}` | Empty packages for 06.03–06.07 |
+| `src/aiops/kb` | The knowledge base: corpus loading, chunking, ingestion, the retriever ([AI knowledge base](ai-kb.md), 06.03) |
+| `src/aiops/{graph,tools,eval}` | Empty packages for 06.04–06.07 |
 | `migrations/` | Alembic environment and revisions of the `aiops` database |
 | `tests/` | Unit tests (no network) and `integration`-marked tests (Docker) |
 
@@ -59,7 +60,7 @@ Routes are under `/ai/v1` (`00E` §10). The OpenAPI document is served at `/open
 | `POST /ai/v1/investigations` | 202 `{investigation_id, status}`; persisted, idempotent by `investigation_id` (generated as `inv_…` when absent). Stays `pending` until 06.05 runs investigations. |
 | `GET /ai/v1/investigations/{investigation_id}` | The stored investigation, or 404. |
 | `GET /ai/v1/investigations?limit=` | The newest investigations, `limit` 1–200 (default 50). |
-| `POST /ai/v1/knowledge/ingest`, `GET /ai/v1/knowledge/search`, `POST /ai/v1/knowledge/reindex` | Validate their input, then answer 501 `NOT_IMPLEMENTED` (task 06.03). |
+| `POST /ai/v1/knowledge/ingest`, `GET /ai/v1/knowledge/search`, `POST /ai/v1/knowledge/reindex` | Ingest, search and re-embed the knowledge base ([AI knowledge base](ai-kb.md), 06.03). |
 | `GET /healthz` | 200 while the process runs. |
 | `GET /readyz` | 200 when the database answers `SELECT 1` within 2 s (or no database is configured), else 503. |
 | `GET /metrics` | Prometheus text. |
@@ -78,13 +79,14 @@ Revision `0001` creates the `00E` §13 tables plus two that later tasks use:
 
 | Table | Columns | Notes |
 |---|---|---|
-| `kb_documents` | `doc_id` pk, `title`, `source_path`, `version`, `content_hash`, `scope`, `tags text[]`, `updated_at` | 06.03 fills it. |
-| `kb_chunks` | `chunk_id` pk, `doc_id` fk (cascade), `section`, `chunk_idx`, `content`, `embedding vector(384)`, `metadata jsonb` | `UNIQUE (doc_id, chunk_idx)`; HNSW index on `embedding vector_cosine_ops`. |
+| `kb_documents` | `doc_id` pk, `title`, `source_path`, `version`, `content_hash`, `scope`, `tags text[]`, `updated_at`; `doc_type` (0002) | Filled by ingestion ([AI knowledge base](ai-kb.md)). |
+| `kb_chunks` | `chunk_id` pk, `doc_id` fk (cascade), `section`, `chunk_idx`, `content`, `embedding vector(384)`, `metadata jsonb`; `content_hash`, generated `tsv` (0002) | `UNIQUE (doc_id, chunk_idx)`; HNSW index on `embedding vector_cosine_ops`; GIN index on `tsv`. |
+| `kb_ingest_runs` | `id` pk, `source`, `status`, the run's counts, `error`, `started_at`, `finished_at` | One row per ingest (0002). |
 | `investigations` | `id` pk, `request jsonb`, `status` (checked), `result jsonb`, `evidence jsonb`, `created_at`, `completed_at` | Index on `(created_at DESC, id DESC)` for the list. |
 | `investigation_steps` | `(investigation_id, step_idx)` pk, `node`, `detail jsonb`, `started_at`, `finished_at` | The graph's step trace (06.05). |
 | `eval_runs` | `id` pk, `mode`, `metrics jsonb`, `passed`, `started_at`, `finished_at` | The evaluation harness (06.07). |
 
-The migration refuses to run without the `vector` extension. Its downgrade drops the five tables; the extension stays, because postgres-init owns it.
+Migration 0001 refuses to run without the `vector` extension; 0002 (06.03) adds the knowledge base's columns and `kb_ingest_runs`. Downgrading to base drops the six tables; the extension stays, because postgres-init owns it.
 
 **Embedding dimension.** It is fixed at 384 in the schema. When `AI_DB_URL` is set, startup runs `check_embedding_dimension`, which compares the provider's `dimension` with `kb_chunks.embedding` and stops the service with `DimensionMismatchError` on a mismatch. A provider of another dimension therefore needs a new migration that alters the column, then a reindex (`POST /ai/v1/knowledge/reindex`, 06.03). Without `AI_DB_URL` the service keeps investigations in memory (development only).
 
@@ -107,7 +109,7 @@ CI runs all four in the `aiops` job of `.github/workflows/go.yml`. The image is 
 
 ## Limitations
 
-- Investigations are accepted and stored but not run until 06.05; the knowledge routes answer 501 until 06.03.
+- Investigations are accepted and stored but not run until 06.05.
 - `GET /ai/v1/investigations` takes `limit` only; `next_cursor` is always null until a later task adds cursor paging.
 - `MockLLM` ships no fixtures yet; 06.05 adds the ones the demo uses.
 - `AI_FLOWFORGE_URL` points at `flowforge-api`, which Compose runs only in the `raft` and `full` profiles: with `--profile ai` alone the tools (06.04) have no FlowForge to call.
