@@ -528,3 +528,20 @@ Format: Context → Decision → Alternatives considered → Consequences.
   - **New setting and dependencies:** `AI_KB_PATH`; `langchain-core`, `langchain-text-splitters`, `pyyaml` (`docs/decisions/versions.md`).
 - **Why:** `00E` outranks the task file. Retrieval quality had to meet FR-AI-04 with the deterministic mock embedding, which has no notion of word importance; a lexical rank with IDF (BM25) or field weights (Postgres) supplies it, and still helps with live embeddings on exact identifiers (metric names, error codes).
 - **Impact:** additive. No Go code, FlowForge route or table changes; `aiops` gains a migration. Tested by `test_kb_chunking.py`, `test_kb_ingest.py`, `test_kb_retriever.py` (recall@3 on the seed set), `test_kb_api.py` and `test_kb_integration.py` (the same on pgvector, recall included).
+
+### ADR-016 amendment — 06.04 — 2026-12-09
+- **What:**
+  - **Tools (`aiops.tools`, `docs/architecture/ai-guardrails.md`):** twelve GET-only tools over `/internal/v1` (`FlowForgeClient`, whose only request method is GET and only for `/internal/v1` paths) and the knowledge base. `Toolbox.call` returns a `ToolResult` for every outcome and never raises, and LangChain `StructuredTool`s wrap the same calls (`content_and_artifact`).
+  - **Guardrails:**
+    - a per-node allow-list, `NODE_TOOLS`, that denies by default
+    - id-format argument types, bounded windows, and no unknown fields
+    - per-investigation budgets (calls, evidence bytes, wall time)
+    - output bounds with markers
+    - secret scrubbing on the AI side
+    - `wrap_untrusted` with look-alike escaping (NFKC, format characters dropped), and `UNTRUSTED_DATA_RULE` for the system prompt
+  - **Names from `00E`, not the task file:** the metric is `flowforge_ai_tool_calls_total{tool,outcome}` (`00E` §11), not `aiops_tool_calls_total{tool,result}`. The duration metric `flowforge_ai_tool_call_duration_seconds{tool}` is new (§11.1).
+  - **`AI_MAX_TOOL_CALLS` default 25 → 12:** the task's `max_tool_calls=12`, which outranks FR-AI-05's "default 25" (`00C` §2.12). Nothing read the setting before.
+  - **Evidence ref kind `kb:<doc_id>#<chunk_index>`** for knowledge-base chunks, which FlowForge does not resolve; 06.05 checks them against the retrieved chunks.
+  - **Typed by hand from `internal.v1.yaml`:** the client has hand-written envelope models instead of a generated client, plus a test that every route a tool uses is a GET in the spec with its query parameters declared.
+- **Why:** `00E` outranks the task file for names. A code generator would add a dependency and a generated tree for eleven GET routes whose `data` the tools pass through untyped anyway, and the spec test catches route drift. Errors as data and deny-by-default are what FR-AI-05 and FR-AI-11 need from the layer that 06.05 builds on.
+- **Impact:** additive. No Go code, route or table changes. The only behaviour change is the unused `AI_MAX_TOOL_CALLS` default; `test_config.py` follows it. Tested by `test_tools_client.py`, `test_tools_guardrails.py` and `test_tools_tools.py`.

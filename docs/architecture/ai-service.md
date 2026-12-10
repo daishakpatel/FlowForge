@@ -11,7 +11,8 @@
 | `src/aiops/providers` | `base` (the `LLMProvider` and `EmbeddingProvider` protocols and their message types), `mock` (`MockLLM`, `ScriptedLLM`, `HashEmbedding`), `anthropic`, `openai_compat`, `factory.build_providers` |
 | `src/aiops/db` | `store` (the `InvestigationStore` seam, its Postgres and in-memory implementations, `check_embedding_dimension`) |
 | `src/aiops/kb` | The knowledge base: corpus loading, chunking, ingestion, the retriever ([AI knowledge base](ai-kb.md), 06.03) |
-| `src/aiops/{graph,tools,eval}` | Empty packages for 06.04–06.07 |
+| `src/aiops/tools` | The investigation tools and their guardrails ([AI tools and guardrails](ai-guardrails.md), 06.04) |
+| `src/aiops/{graph,eval}` | Empty packages for 06.05–06.07 |
 | `migrations/` | Alembic environment and revisions of the `aiops` database |
 | `tests/` | Unit tests (no network) and `integration`-marked tests (Docker) |
 
