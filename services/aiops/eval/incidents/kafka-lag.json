@@ -1,0 +1,197 @@
+{
+  "name": "kafka-lag",
+  "description": "Consumer lag grows because database writes are slow (no run involved).",
+  "now": "2026-12-09T12:00:00Z",
+  "request": {
+    "question": "Consumer lag on market.ticks keeps growing. Why?",
+    "requested_by": "ui"
+  },
+  "flowforge": {
+    "/internal/v1/kafka/lag": {
+      "data": {
+        "group": "md-processor",
+        "topic": "market.ticks",
+        "total_lag": 250000,
+        "partitions": [
+          {
+            "partition": 0,
+            "lag": 125000
+          },
+          {
+            "partition": 1,
+            "lag": 125000
+          }
+        ]
+      },
+      "evidence_ref": "snapshot:lag",
+      "source": "kafka",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/marketdata/pipeline": {
+      "data": {
+        "consumed_per_second": 1800,
+        "inserted_per_second": 450,
+        "db_write_p99_ms": 2400
+      },
+      "evidence_ref": "snapshot:pipeline",
+      "source": "stream",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/marketdata/freshness": {
+      "data": {
+        "stalest": [
+          {
+            "symbol": "AAPL",
+            "age_seconds": 620
+          },
+          {
+            "symbol": "MSFT",
+            "age_seconds": 600
+          }
+        ]
+      },
+      "evidence_ref": "snapshot:freshness",
+      "source": "timescaledb",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/db/health": {
+      "data": {
+        "latency_ms": 1350,
+        "pool": {
+          "in_use": 20,
+          "max": 20
+        }
+      },
+      "evidence_ref": "snapshot:db",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    }
+  },
+  "flowforge_status": {},
+  "kb": [
+    {
+      "doc_id": "kafka-lag",
+      "title": "Kafka consumer lag",
+      "type": "runbook",
+      "tags": [
+        "incident",
+        "kafka",
+        "lag"
+      ],
+      "version": 1,
+      "content": "# Kafka consumer lag\n## Diagnosis\nCompare the consume and insert rates; slow database writes backpressure the processor.\n## Mitigation\nFix the database first, then replay the window.\n"
+    }
+  ],
+  "llm": [
+    {
+      "text": "",
+      "parsed": {
+        "summary": "The processor consumes four times faster than it can insert; database writes are the bottleneck.",
+        "observed_facts": [
+          {
+            "id": "F1",
+            "statement": "Consumer lag on market.ticks is 250000 records.",
+            "source": "kafka",
+            "evidence_ref": "snapshot:lag"
+          },
+          {
+            "id": "F2",
+            "statement": "Inserts run at 450/s against 1800/s consumed, with a 2.4 s write p99.",
+            "source": "stream",
+            "evidence_ref": "snapshot:pipeline"
+          },
+          {
+            "id": "F3",
+            "statement": "Database latency is 1350 ms and the pool is fully in use.",
+            "source": "postgres",
+            "evidence_ref": "snapshot:db"
+          },
+          {
+            "id": "F4",
+            "statement": "AAPL and MSFT are about 10 minutes stale.",
+            "source": "timescaledb",
+            "evidence_ref": "snapshot:freshness"
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "Slow database writes backpressure the processor, so lag grows and prices go stale.",
+            "confidence": 0.75,
+            "supporting_fact_ids": [
+              "F1",
+              "F2",
+              "F3",
+              "F4"
+            ]
+          }
+        ],
+        "sufficient": true,
+        "missing": []
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    },
+    {
+      "text": "",
+      "parsed": {
+        "proposals": [
+          {
+            "action_type": "manual_check",
+            "params": {
+              "component": "timescaledb"
+            },
+            "risk": "medium",
+            "requires_approval": true,
+            "rationale": "Find what saturates the database before anything else.",
+            "evidence_refs": [
+              "snapshot:db",
+              "snapshot:pipeline"
+            ]
+          },
+          {
+            "action_type": "replay_range",
+            "params": {
+              "from": "2026-12-09T11:40:00Z",
+              "to": "2026-12-09T12:00:00Z"
+            },
+            "risk": "medium",
+            "requires_approval": true,
+            "rationale": "Once writes keep up, rebuild the aggregates of the lagging window.",
+            "evidence_refs": [
+              "snapshot:lag",
+              "snapshot:freshness"
+            ]
+          }
+        ]
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    }
+  ],
+  "expect": {
+    "status": "completed",
+    "fact_refs": [
+      "snapshot:lag",
+      "snapshot:db"
+    ],
+    "hypothesis_contains": "database",
+    "action_types": [
+      "manual_check",
+      "replay_range"
+    ],
+    "llm_calls": 2,
+    "tools": [
+      "get_kafka_lag",
+      "get_pipeline_metrics",
+      "get_market_freshness",
+      "get_db_health",
+      "search_runbooks"
+    ]
+  }
+}

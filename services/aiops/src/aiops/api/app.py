@@ -21,6 +21,7 @@ from psycopg_pool import AsyncConnectionPool
 from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from aiops.api.investigations import InvestigationRunner
 from aiops.api.schemas import (
     ErrorEnvelope,
     InvestigationAccepted,
@@ -97,9 +98,11 @@ def create_app(
     pool: AsyncConnectionPool | None = None,
     kb: KBStore | None = None,
     embedder: EmbeddingProvider | None = None,
+    runner: InvestigationRunner | None = None,
 ) -> FastAPI:
     """The app over store and the knowledge base kb (in memory when None), embedding with
-    embedder (HashEmbedding when None). pool, when given, is what /readyz pings."""
+    embedder (HashEmbedding when None). pool, when given, is what /readyz pings. runner runs
+    accepted investigations; without one they stay pending."""
     m = metrics or Metrics()
     kb_store: KBStore = kb or MemoryKBStore(settings.embed_dim)
     embed: EmbeddingProvider = embedder or HashEmbedding(settings.embed_dim)
@@ -176,10 +179,13 @@ def create_app(
 
     @v1.post("/investigations", status_code=202, response_model=InvestigationAccepted, tags=["investigations"])
     async def start_investigation(req: InvestigationRequest) -> InvestigationAccepted:
-        """Stores the investigation (idempotent by investigation_id) and accepts it. It runs once the
-        investigation graph exists (task 06.05); until then it stays pending."""
+        """Stores the investigation (idempotent by investigation_id) and starts it in the background;
+        poll GET /ai/v1/investigations/{id} for its result. The same investigation_id returns the
+        stored investigation and never runs it again once it has a result."""
         inv_id = req.investigation_id or new_id("inv")
         rec, _ = await store.create(inv_id, req.model_dump(mode="json", by_alias=True, exclude={"investigation_id"}))
+        if runner is not None and rec.status == "pending":  # a running one is resumed at startup, not twice
+            runner.submit(rec)
         return InvestigationAccepted(investigation_id=rec.id, status=rec.status)
 
     @v1.get("/investigations", response_model=InvestigationList, tags=["investigations"])

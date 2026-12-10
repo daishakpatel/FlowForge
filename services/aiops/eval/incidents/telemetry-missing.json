@@ -1,0 +1,37 @@
+{
+  "name": "telemetry-missing",
+  "description": "FlowForge has nothing for the run and the knowledge base is empty.",
+  "now": "2026-12-09T12:00:00Z",
+  "request": {
+    "question": "Why did run run_01JFQR07000000000000000000 fail?",
+    "run_id": "run_01JFQR07000000000000000000",
+    "requested_by": "flowforge"
+  },
+  "flowforge": {},
+  "flowforge_status": {
+    "/internal/v1/cluster/status": 503,
+    "/internal/v1/db/health": 503
+  },
+  "kb": [],
+  "llm": [],
+  "expect": {
+    "status": "insufficient_evidence",
+    "fact_refs": [],
+    "action_types": [],
+    "llm_calls": 0,
+    "missing": true,
+    "retries": 2,
+    "tools": [
+      "get_workflow_run",
+      "search_runbooks",
+      "get_worker_status",
+      "get_cluster_status",
+      "get_db_health",
+      "get_kafka_lag",
+      "get_pipeline_metrics",
+      "get_market_freshness",
+      "get_cluster_status",
+      "get_db_health"
+    ]
+  }
+}

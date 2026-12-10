@@ -1,8 +1,10 @@
 """The aiops database (task 06.01 §8) on a pgvector container: migrations up and down, the
-dimension check and the investigation store. Needs Docker: make ai-test-integration."""
+dimension check and the investigation store (with its run lifecycle, 06.05). Needs Docker: make
+ai-test-integration."""
 
 import os
 from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime
 
 import psycopg
 import pytest
@@ -86,3 +88,35 @@ async def test_investigation_store_is_idempotent_by_id(pool: AsyncConnectionPool
     await store.create("inv_test_2", {"question": "and?"})
     page = await store.list(limit=1)
     assert [r.id for r in page] == ["inv_test_2"]
+
+
+async def test_an_investigation_runs_once_and_its_steps_and_result_are_stored(pool: AsyncConnectionPool) -> None:
+    store = PGInvestigationStore(pool)
+    await store.create("inv_run_1", {"question": "why?"})
+    assert "inv_run_1" in [r.id for r in await store.unfinished(10)]
+    assert await store.begin("inv_run_1")
+    at = datetime.now(UTC)
+    await store.add_step("inv_run_1", 0, "parse_request", {"inputs_hash": "a"}, at, at)
+    await store.add_step("inv_run_1", 1, "fetch_run_context", {"inputs_hash": "b"}, at, at)
+    await store.add_step("inv_run_1", 1, "fetch_run_context", {"inputs_hash": "c"}, at, at)  # replaced
+
+    assert await store.begin("inv_run_1")  # a restart after a crash forgets the steps
+    await store.add_step("inv_run_1", 0, "parse_request", {"inputs_hash": "d"}, at, at)
+    await store.finish("inv_run_1", "completed", {"status": "completed"}, [{"ref_id": "run:x"}])
+
+    got = await store.get("inv_run_1")
+    assert got is not None
+    assert got.status == "completed"
+    assert got.result == {"status": "completed"}
+    assert got.completed_at is not None
+    assert not await store.begin("inv_run_1")  # finished: never runs again
+    assert "inv_run_1" not in [r.id for r in await store.unfinished(10)]
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT step_idx, detail FROM investigation_steps WHERE investigation_id = 'inv_run_1' ORDER BY step_idx"
+        )
+        assert await cur.fetchall() == [(0, {"inputs_hash": "d"})]
+        cur = await conn.execute("SELECT evidence FROM investigations WHERE id = 'inv_run_1'")
+        assert await cur.fetchone() == ([{"ref_id": "run:x"}],)
+    with pytest.raises(ValueError, match="finished"):
+        await store.finish("inv_run_1", "running", {}, [])

@@ -1,0 +1,173 @@
+{
+  "name": "stale-market-data",
+  "description": "One symbol goes stale while the pipeline is healthy: an upstream feed problem.",
+  "now": "2026-12-09T12:00:00Z",
+  "request": {
+    "question": "MSFT prices stopped updating 40 minutes ago. Is the market data stale?",
+    "requested_by": "ui"
+  },
+  "flowforge": {
+    "/internal/v1/kafka/lag": {
+      "data": {
+        "group": "md-processor",
+        "topic": "market.ticks",
+        "total_lag": 12,
+        "partitions": [
+          {
+            "partition": 0,
+            "lag": 6
+          },
+          {
+            "partition": 1,
+            "lag": 6
+          }
+        ]
+      },
+      "evidence_ref": "snapshot:lag",
+      "source": "kafka",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/marketdata/pipeline": {
+      "data": {
+        "consumed_per_second": 1800,
+        "inserted_per_second": 1790,
+        "db_write_p99_ms": 40
+      },
+      "evidence_ref": "snapshot:pipeline",
+      "source": "stream",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/marketdata/freshness": {
+      "data": {
+        "stalest": [
+          {
+            "symbol": "MSFT",
+            "age_seconds": 2400
+          },
+          {
+            "symbol": "AAPL",
+            "age_seconds": 3
+          }
+        ]
+      },
+      "evidence_ref": "snapshot:freshness",
+      "source": "timescaledb",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/db/health": {
+      "data": {
+        "latency_ms": 8,
+        "pool": {
+          "in_use": 3,
+          "max": 20
+        }
+      },
+      "evidence_ref": "snapshot:db",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    }
+  },
+  "flowforge_status": {},
+  "kb": [
+    {
+      "doc_id": "stale-market-data",
+      "title": "Stale market data",
+      "type": "runbook",
+      "tags": [
+        "incident",
+        "market"
+      ],
+      "version": 1,
+      "content": "# Stale market data\n## Diagnosis\nOne stale symbol with a healthy pipeline points at the upstream feed.\n"
+    }
+  ],
+  "llm": [
+    {
+      "text": "",
+      "parsed": {
+        "summary": "Only MSFT is stale while the pipeline keeps up, which points at the upstream feed.",
+        "observed_facts": [
+          {
+            "id": "F1",
+            "statement": "MSFT is 40 minutes stale; the next stalest symbol is 3 s old.",
+            "source": "timescaledb",
+            "evidence_ref": "snapshot:freshness"
+          },
+          {
+            "id": "F2",
+            "statement": "Consumer lag is 12 records.",
+            "source": "kafka",
+            "evidence_ref": "snapshot:lag"
+          },
+          {
+            "id": "F3",
+            "statement": "Inserts keep up with consumption (1790/s of 1800/s).",
+            "source": "stream",
+            "evidence_ref": "snapshot:pipeline"
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "The upstream feed stopped sending MSFT ticks; the pipeline is healthy.",
+            "confidence": 0.65,
+            "supporting_fact_ids": [
+              "F1",
+              "F2",
+              "F3"
+            ]
+          }
+        ],
+        "sufficient": true,
+        "missing": []
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    },
+    {
+      "text": "",
+      "parsed": {
+        "proposals": [
+          {
+            "action_type": "manual_check",
+            "params": {
+              "symbol": "MSFT",
+              "component": "upstream feed"
+            },
+            "risk": "low",
+            "requires_approval": true,
+            "rationale": "Check the provider's MSFT subscription.",
+            "evidence_refs": [
+              "snapshot:freshness"
+            ]
+          }
+        ]
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    }
+  ],
+  "expect": {
+    "status": "completed",
+    "fact_refs": [
+      "snapshot:freshness"
+    ],
+    "hypothesis_contains": "upstream",
+    "action_types": [
+      "manual_check"
+    ],
+    "llm_calls": 2,
+    "tools": [
+      "get_kafka_lag",
+      "get_pipeline_metrics",
+      "get_market_freshness",
+      "get_db_health",
+      "search_runbooks"
+    ]
+  }
+}

@@ -1,0 +1,223 @@
+{
+  "name": "task-timeout",
+  "description": "A task times out while still making progress on an unusually large input.",
+  "now": "2026-12-09T12:00:00Z",
+  "request": {
+    "question": "Why did task task_01JFQT02000000000000000000 of run run_01JFQR02000000000000000000 time out?",
+    "run_id": "run_01JFQR02000000000000000000",
+    "task_id": "task_01JFQT02000000000000000000",
+    "workflow_name": "market-data-daily",
+    "requested_by": "flowforge"
+  },
+  "flowforge": {
+    "/internal/v1/runs/run_01JFQR02000000000000000000": {
+      "data": {
+        "run": {
+          "id": "run_01JFQR02000000000000000000",
+          "definition_id": "wf_01JFQW02000000000000000000",
+          "status": "FAILED"
+        },
+        "task_counts": {
+          "FAILED": 1,
+          "SUCCEEDED": 1
+        },
+        "tasks": [
+          {
+            "evidence_ref": "task:task_01JFQT02000000000000000000",
+            "id": "task_01JFQT02000000000000000000",
+            "task_key": "aggregate_ohlcv",
+            "task_type": "HTTP",
+            "status": "FAILED",
+            "attempt_count": 3
+          },
+          {
+            "evidence_ref": "task:task_01JFQS02000000000000000000",
+            "id": "task_01JFQS02000000000000000000",
+            "task_key": "prepare",
+            "task_type": "NOOP",
+            "status": "SUCCEEDED",
+            "attempt_count": 1
+          }
+        ]
+      },
+      "evidence_ref": "run:run_01JFQR02000000000000000000",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/tasks/task_01JFQT02000000000000000000/attempts": {
+      "items": [
+        {
+          "evidence_ref": "attempt:att_01JFQA02000000000000000000",
+          "data": {
+            "id": "att_01JFQA02000000000000000000",
+            "attempt_number": 3,
+            "worker_id": "worker-1",
+            "status": "TIMED_OUT",
+            "started_at": "2026-12-09T11:50:00Z",
+            "deadline_at": "2026-12-09T11:55:00Z",
+            "finished_at": "2026-12-09T11:55:00Z",
+            "error_code": "DEADLINE_EXCEEDED",
+            "error_message": "no result before the 300s deadline",
+            "task_id": "task_01JFQT02000000000000000000"
+          }
+        }
+      ],
+      "next_cursor": null,
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/definitions/market-data-daily": {
+      "data": {
+        "name": "market-data-daily",
+        "version": 3,
+        "tasks": [
+          {
+            "key": "aggregate_ohlcv",
+            "timeout_s": 300
+          }
+        ]
+      },
+      "evidence_ref": "definition:wf_01JFQW02000000000000000000",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/attempts/att_01JFQA02000000000000000000/logs": {
+      "data": {
+        "attempt_id": "att_01JFQA02000000000000000000",
+        "lines": [
+          {
+            "offset": 1,
+            "id": 1,
+            "ts": "2026-12-09T12:00:00Z",
+            "level": "INFO",
+            "message": "processing 1200000 rows for 2026-12-08"
+          },
+          {
+            "offset": 2,
+            "id": 2,
+            "ts": "2026-12-09T12:00:00Z",
+            "level": "INFO",
+            "message": "still processing: 61% after 280s"
+          },
+          {
+            "offset": 3,
+            "id": 3,
+            "ts": "2026-12-09T12:00:00Z",
+            "level": "INFO",
+            "message": "deadline exceeded after 300s"
+          }
+        ],
+        "truncated": false,
+        "next_cursor": null
+      },
+      "evidence_ref": "log:att_01JFQA02000000000000000000:1-3",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    }
+  },
+  "flowforge_status": {},
+  "kb": [
+    {
+      "doc_id": "timeout-tuning",
+      "title": "Timeout tuning",
+      "type": "runbook",
+      "tags": [
+        "incident",
+        "timeout"
+      ],
+      "version": 1,
+      "content": "# Timeout tuning\n## Diagnosis\nTIMED_OUT attempts that were still making progress need a longer timeout_s, not a retry.\n"
+    }
+  ],
+  "llm": [
+    {
+      "text": "",
+      "parsed": {
+        "summary": "aggregate_ohlcv ran out of time at 61% of a much larger than usual input.",
+        "observed_facts": [
+          {
+            "id": "F1",
+            "statement": "The attempt TIMED_OUT with DEADLINE_EXCEEDED.",
+            "source": "postgres",
+            "evidence_ref": "attempt:att_01JFQA02000000000000000000"
+          },
+          {
+            "id": "F2",
+            "statement": "The task was 61% through 1.2 million rows when the 300 s deadline hit.",
+            "source": "logs",
+            "evidence_ref": "log:att_01JFQA02000000000000000000:1-3"
+          },
+          {
+            "id": "F3",
+            "statement": "The definition gives aggregate_ohlcv a 300 s timeout.",
+            "source": "postgres",
+            "evidence_ref": "definition:wf_01JFQW02000000000000000000"
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "The input was too large to finish within the 300 s timeout; the task was making progress.",
+            "confidence": 0.7,
+            "supporting_fact_ids": [
+              "F1",
+              "F2",
+              "F3"
+            ]
+          }
+        ],
+        "sufficient": true,
+        "missing": []
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    },
+    {
+      "text": "",
+      "parsed": {
+        "proposals": [
+          {
+            "action_type": "manual_check",
+            "params": {
+              "workflow": "market-data-daily",
+              "task_key": "aggregate_ohlcv"
+            },
+            "risk": "medium",
+            "requires_approval": true,
+            "rationale": "Raise timeout_s or split the input; a retry alone will time out again.",
+            "evidence_refs": [
+              "definition:wf_01JFQW02000000000000000000",
+              "log:att_01JFQA02000000000000000000:1-3"
+            ]
+          }
+        ]
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    }
+  ],
+  "expect": {
+    "status": "completed",
+    "fact_refs": [
+      "log:att_01JFQA02000000000000000000:1-3",
+      "definition:wf_01JFQW02000000000000000000"
+    ],
+    "hypothesis_contains": "timeout",
+    "action_types": [
+      "manual_check"
+    ],
+    "llm_calls": 2,
+    "tools": [
+      "get_workflow_run",
+      "get_definition",
+      "get_task_attempts",
+      "get_attempt_logs",
+      "search_runbooks"
+    ]
+  }
+}

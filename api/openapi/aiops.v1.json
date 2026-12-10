@@ -3,6 +3,7 @@
     "schemas": {
       "Citation": {
         "additionalProperties": false,
+        "description": "A knowledge-base document the report drew on.",
         "properties": {
           "doc_id": {
             "title": "Doc Id",
@@ -89,6 +90,7 @@
       },
       "Evidence": {
         "additionalProperties": false,
+        "description": "A piece of evidence a tool returned: its ref, the call that produced it, and a hash of\nwhat it returned (so a report can be checked against the data later).",
         "properties": {
           "excerpt_hash": {
             "title": "Excerpt Hash",
@@ -210,6 +212,7 @@
       },
       "Hypothesis": {
         "additionalProperties": false,
+        "description": "A possible explanation, never a fact: confidence in [0, 1] and the facts behind it.",
         "properties": {
           "confidence": {
             "maximum": 1.0,
@@ -217,9 +220,23 @@
             "title": "Confidence",
             "type": "number"
           },
+          "contradicting": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Contradicting",
+            "type": "array"
+          },
           "statement": {
             "title": "Statement",
             "type": "string"
+          },
+          "supporting_fact_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Supporting Fact Ids",
+            "type": "array"
           }
         },
         "required": [
@@ -319,6 +336,21 @@
           "started_at"
         ],
         "title": "IngestRun",
+        "type": "object"
+      },
+      "InsufficientEvidence": {
+        "additionalProperties": false,
+        "description": "What the investigation could not establish (FR-AI-08).",
+        "properties": {
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          }
+        },
+        "title": "InsufficientEvidence",
         "type": "object"
       },
       "InvestigationAccepted": {
@@ -464,7 +496,7 @@
       },
       "InvestigationResult": {
         "additionalProperties": false,
-        "description": "An investigation's outcome (00E \u00a710).",
+        "description": "An investigation's outcome (00E \u00a710, FR-AI-07).",
         "properties": {
           "citations": {
             "items": {
@@ -487,6 +519,16 @@
             "title": "Hypotheses",
             "type": "array"
           },
+          "insufficient_evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InsufficientEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "limitations": {
             "items": {
               "type": "string"
@@ -500,6 +542,17 @@
             },
             "title": "Observed Facts",
             "type": "array"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
           },
           "proposals": {
             "items": {
@@ -521,6 +574,16 @@
             "default": "",
             "title": "Summary",
             "type": "string"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -690,10 +753,23 @@
       },
       "ObservedFact": {
         "additionalProperties": false,
+        "description": "Something the evidence shows. id (F1, F2, \u2026) is what hypotheses cite.",
         "properties": {
           "evidence_ref": {
             "title": "Evidence Ref",
             "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
           },
           "source": {
             "title": "Source",
@@ -714,11 +790,25 @@
       },
       "Proposal": {
         "additionalProperties": false,
-        "description": "A proposed action. FlowForge requires approval for every write-capable action whatever\nthis says (00E \u00a710).",
+        "description": "A proposed action. FlowForge requires approval for every write-capable action whatever\nthis says (00E \u00a710); here requires_approval can only be true.",
         "properties": {
           "action_type": {
+            "enum": [
+              "retry_task",
+              "replay_range",
+              "manual_check",
+              "scale_workers",
+              "none"
+            ],
             "title": "Action Type",
             "type": "string"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
           },
           "params": {
             "additionalProperties": true,
@@ -730,6 +820,7 @@
             "type": "string"
           },
           "requires_approval": {
+            "const": true,
             "default": true,
             "title": "Requires Approval",
             "type": "boolean"
@@ -786,6 +877,28 @@
           "to"
         ],
         "title": "TimeRange",
+        "type": "object"
+      },
+      "Usage": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_ms": {
+            "default": 0,
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "tokens": {
+            "default": 0,
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "tool_calls": {
+            "default": 0,
+            "title": "Tool Calls",
+            "type": "integer"
+          }
+        },
+        "title": "Usage",
         "type": "object"
       },
       "ValidationError": {
@@ -937,7 +1050,7 @@
         ]
       },
       "post": {
-        "description": "Stores the investigation (idempotent by investigation_id) and accepts it. It runs once the\ninvestigation graph exists (task 06.05); until then it stays pending.",
+        "description": "Stores the investigation (idempotent by investigation_id) and starts it in the background;\npoll GET /ai/v1/investigations/{id} for its result. The same investigation_id returns the\nstored investigation and never runs it again once it has a result.",
         "operationId": "start_investigation_ai_v1_investigations_post",
         "parameters": [
           {

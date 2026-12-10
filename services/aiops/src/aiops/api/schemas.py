@@ -1,17 +1,24 @@
 """The API's request and response schemas (00E §10, task 06.01).
 
-InvestigationResult is the shape task 06.05 finalizes (with services/aiops/schemas/
-investigation_result.schema.json); its invariant is already enforced here: every observed fact
-cites a piece of evidence by ref_id.
+The investigation result models live in aiops.graph.schema (task 06.05, with
+services/aiops/schemas/investigation_result.schema.json) and are re-exported here.
 """
 
 import json
 from datetime import datetime
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from aiops.db.store import InvestigationStatus
+from aiops.graph.schema import (
+    Citation,
+    Evidence,
+    Hypothesis,
+    InvestigationResult,
+    ObservedFact,
+    Proposal,
+)
 from aiops.kb.models import DocMeta, Hit
 
 ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
@@ -55,60 +62,7 @@ class InvestigationAccepted(_Strict):
     status: InvestigationStatus
 
 
-class Evidence(_Strict):
-    ref_id: str
-    tool: str
-    params: dict[str, Any] = Field(default_factory=dict)
-    retrieved_at: datetime
-    excerpt_hash: str
-
-
-class ObservedFact(_Strict):
-    statement: str
-    source: str
-    evidence_ref: str
-
-
-class Hypothesis(_Strict):
-    statement: str
-    confidence: float = Field(ge=0, le=1)
-
-
-class Proposal(_Strict):
-    """A proposed action. FlowForge requires approval for every write-capable action whatever
-    this says (00E §10)."""
-
-    action_type: str
-    params: dict[str, Any] = Field(default_factory=dict)
-    risk: Literal["low", "medium", "high"]
-    rationale: str
-    requires_approval: bool = True
-
-
-class Citation(_Strict):
-    doc_id: str
-    section: str = ""
-
-
-class InvestigationResult(_Strict):
-    """An investigation's outcome (00E §10)."""
-
-    status: Literal["completed", "insufficient_evidence", "failed"]
-    summary: str = ""
-    observed_facts: list[ObservedFact] = Field(default_factory=list)
-    hypotheses: list[Hypothesis] = Field(default_factory=list)
-    proposals: list[Proposal] = Field(default_factory=list)
-    limitations: list[str] = Field(default_factory=list)
-    citations: list[Citation] = Field(default_factory=list)
-    evidence: list[Evidence] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def _facts_cite_evidence(self) -> Self:
-        refs = {e.ref_id for e in self.evidence}
-        missing = [f.evidence_ref for f in self.observed_facts if f.evidence_ref not in refs]
-        if missing:
-            raise ValueError(f"observed facts cite unknown evidence: {missing}")
-        return self
+__all__ = ["Citation", "Evidence", "Hypothesis", "InvestigationResult", "ObservedFact", "Proposal"]
 
 
 class InvestigationView(_Strict):

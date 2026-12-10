@@ -1,0 +1,261 @@
+{
+  "name": "db-latency",
+  "description": "A task fails with DB_TIMEOUT while the database pool is exhausted.",
+  "now": "2026-12-09T12:00:00Z",
+  "request": {
+    "question": "Run run_01JFQR06000000000000000000 failed with database timeouts. Why?",
+    "run_id": "run_01JFQR06000000000000000000",
+    "requested_by": "flowforge"
+  },
+  "flowforge": {
+    "/internal/v1/runs/run_01JFQR06000000000000000000": {
+      "data": {
+        "run": {
+          "id": "run_01JFQR06000000000000000000",
+          "definition_id": "wf_01JFQW06000000000000000000",
+          "status": "FAILED"
+        },
+        "task_counts": {
+          "FAILED": 1,
+          "SUCCEEDED": 1
+        },
+        "tasks": [
+          {
+            "evidence_ref": "task:task_01JFQT06000000000000000000",
+            "id": "task_01JFQT06000000000000000000",
+            "task_key": "store_aggregates",
+            "task_type": "HTTP",
+            "status": "FAILED",
+            "attempt_count": 3
+          },
+          {
+            "evidence_ref": "task:task_01JFQS06000000000000000000",
+            "id": "task_01JFQS06000000000000000000",
+            "task_key": "prepare",
+            "task_type": "NOOP",
+            "status": "SUCCEEDED",
+            "attempt_count": 1
+          }
+        ]
+      },
+      "evidence_ref": "run:run_01JFQR06000000000000000000",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/tasks/task_01JFQT06000000000000000000/attempts": {
+      "items": [
+        {
+          "evidence_ref": "attempt:att_01JFQA06000000000000000000",
+          "data": {
+            "id": "att_01JFQA06000000000000000000",
+            "attempt_number": 3,
+            "worker_id": "worker-3",
+            "status": "FAILED",
+            "started_at": "2026-12-09T11:50:00Z",
+            "deadline_at": "2026-12-09T11:55:00Z",
+            "finished_at": "2026-12-09T11:55:00Z",
+            "error_code": "DB_TIMEOUT",
+            "error_message": "query timed out after 30s",
+            "task_id": "task_01JFQT06000000000000000000"
+          }
+        }
+      ],
+      "next_cursor": null,
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/attempts/att_01JFQA06000000000000000000/logs": {
+      "data": {
+        "attempt_id": "att_01JFQA06000000000000000000",
+        "lines": [
+          {
+            "offset": 1,
+            "id": 1,
+            "ts": "2026-12-09T12:00:00Z",
+            "level": "ERROR",
+            "message": "writing 5000 aggregates"
+          },
+          {
+            "offset": 2,
+            "id": 2,
+            "ts": "2026-12-09T12:00:00Z",
+            "level": "ERROR",
+            "message": "query timed out after 30s: INSERT INTO market_aggregates"
+          }
+        ],
+        "truncated": false,
+        "next_cursor": null
+      },
+      "evidence_ref": "log:att_01JFQA06000000000000000000:1-2",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/workers/worker-3": {
+      "data": {
+        "worker": {
+          "id": "worker-3",
+          "status": "ACTIVE"
+        },
+        "lease_alive": true
+      },
+      "evidence_ref": "worker:worker-3",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/cluster/status": {
+      "data": {
+        "coordination": "raft",
+        "scheduler": {
+          "leader_id": "sched-1"
+        },
+        "raft": {
+          "available": true
+        },
+        "workers": {
+          "live": 3
+        }
+      },
+      "evidence_ref": "snapshot:cluster",
+      "source": "coordination",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/db/health": {
+      "data": {
+        "latency_ms": 4500,
+        "pool": {
+          "in_use": 50,
+          "max": 50
+        },
+        "slow_queries": 12
+      },
+      "evidence_ref": "snapshot:db",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    }
+  },
+  "flowforge_status": {},
+  "kb": [
+    {
+      "doc_id": "db-latency",
+      "title": "Database latency",
+      "type": "runbook",
+      "tags": [
+        "incident",
+        "database"
+      ],
+      "version": 1,
+      "content": "# Database latency\n## Diagnosis\nA saturated pool and slow queries cause DB_TIMEOUT failures.\n"
+    }
+  ],
+  "llm": [
+    {
+      "text": "",
+      "parsed": {
+        "summary": "store_aggregates failed because the database is overloaded.",
+        "observed_facts": [
+          {
+            "id": "F1",
+            "statement": "The attempt FAILED with DB_TIMEOUT.",
+            "source": "postgres",
+            "evidence_ref": "attempt:att_01JFQA06000000000000000000"
+          },
+          {
+            "id": "F2",
+            "statement": "An INSERT into market_aggregates timed out after 30 s.",
+            "source": "logs",
+            "evidence_ref": "log:att_01JFQA06000000000000000000:1-2"
+          },
+          {
+            "id": "F3",
+            "statement": "Database latency is 4500 ms, the pool is exhausted and 12 queries are slow.",
+            "source": "postgres",
+            "evidence_ref": "snapshot:db"
+          },
+          {
+            "id": "F4",
+            "statement": "worker-3, which ran the attempt, is healthy.",
+            "source": "postgres",
+            "evidence_ref": "worker:worker-3"
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "The database is overloaded (pool exhausted), so writes time out.",
+            "confidence": 0.8,
+            "supporting_fact_ids": [
+              "F1",
+              "F2",
+              "F3"
+            ],
+            "contradicting": []
+          }
+        ],
+        "sufficient": true,
+        "missing": []
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    },
+    {
+      "text": "",
+      "parsed": {
+        "proposals": [
+          {
+            "action_type": "manual_check",
+            "params": {
+              "component": "postgres"
+            },
+            "risk": "medium",
+            "requires_approval": true,
+            "rationale": "Find the slow queries holding the pool.",
+            "evidence_refs": [
+              "snapshot:db"
+            ]
+          },
+          {
+            "action_type": "retry_task",
+            "params": {
+              "task_id": "task_01JFQT06000000000000000000"
+            },
+            "risk": "low",
+            "requires_approval": true,
+            "rationale": "Retry once database latency is back to normal.",
+            "evidence_refs": [
+              "attempt:att_01JFQA06000000000000000000"
+            ]
+          }
+        ]
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    }
+  ],
+  "expect": {
+    "status": "completed",
+    "fact_refs": [
+      "snapshot:db",
+      "log:att_01JFQA06000000000000000000:1-2"
+    ],
+    "hypothesis_contains": "database",
+    "action_types": [
+      "manual_check",
+      "retry_task"
+    ],
+    "llm_calls": 2,
+    "tools": [
+      "get_workflow_run",
+      "get_task_attempts",
+      "get_attempt_logs",
+      "get_worker_status",
+      "get_cluster_status",
+      "get_db_health",
+      "search_runbooks"
+    ]
+  }
+}

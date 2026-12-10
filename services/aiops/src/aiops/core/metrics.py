@@ -42,6 +42,24 @@ class Metrics:
             ["tool", "outcome"],
             registry=self.registry,
         )
+        self.investigations = Counter(
+            "flowforge_ai_investigations_total",
+            "Finished investigations by outcome: completed, insufficient_evidence or failed (06.05).",
+            ["outcome"],
+            registry=self.registry,
+        )
+        self.investigation_duration = Histogram(
+            "flowforge_ai_investigation_duration_seconds",
+            "Investigation duration, from start to the stored result (06.05).",
+            buckets=(1, 2, 5, 10, 20, 30, 60, 120, 300),
+            registry=self.registry,
+        )
+        self.llm_tokens = Counter(
+            "flowforge_ai_llm_tokens_total",
+            "LLM tokens used by investigations, by kind: input or output (06.05).",
+            ["kind"],
+            registry=self.registry,
+        )
         self.tool_duration = Histogram(
             "flowforge_ai_tool_call_duration_seconds",
             "Investigation tool call duration by tool, including retries (06.04).",

@@ -19,6 +19,7 @@ dependencies = [
     "langchain-core>=1.9.3,<2",
     "langchain-text-splitters>=1.2.0,<2",
     "pyyaml>=6.0.4,<7",
+    "langgraph>=1.3.1,<2",
 ]
 
 [project.optional-dependencies]
@@ -62,9 +63,9 @@ files = ["src/aiops"]
 plugins = ["pydantic.mypy"]
 warn_unused_configs = true
 
-# 00C §14: strict on core and api; kb (06.03) and tools (06.04) too.
+# 00C §14: strict on core and api; kb (06.03), tools (06.04), graph and prompts (06.05) too.
 [[tool.mypy.overrides]]
-module = ["aiops.core.*", "aiops.api.*", "aiops.kb.*", "aiops.tools.*"]
+module = ["aiops.core.*", "aiops.api.*", "aiops.kb.*", "aiops.tools.*", "aiops.graph.*", "aiops.prompts"]
 strict = true
 
 [tool.pytest.ini_options]
