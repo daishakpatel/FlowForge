@@ -20,7 +20,7 @@ PROFILE               := core streaming# override on the command line (make dev-
 COMPOSE               := docker compose $(addprefix --profile ,$(PROFILE))
 KAFKA_TOPICS_FILE     ?= deploy/kafka/topics.yaml
 
-.PHONY: help build test test-race test-integration test-crash test-e2e lint lint-selftest test-fault-raft test-fault-streaming fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-migrate clean dev-up dev-down dev-reset psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down
+.PHONY: help build test test-race test-integration test-crash test-e2e lint lint-selftest test-fault-raft test-fault-streaming fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-migrate ai-kb-ingest clean dev-up dev-down dev-reset psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -97,6 +97,9 @@ ai-openapi-check: ## AI service: fail if api/openapi/aiops.v1.json is out of dat
 
 ai-migrate: ## AI service: apply the aiops migrations to AI_DB_URL (alembic upgrade head)
 	$(AIOPS) alembic upgrade head
+
+ai-kb-ingest: ## AI service: sync the knowledge base (kb/) into AI_DB_URL; idempotent
+	$(AIOPS) python -m aiops.kb.ingest --path ../../kb
 
 lint: ## golangci-lint (formatters + linters, incl. boundary rules)
 	@golangci-lint --version | grep -q " $(GOLANGCI_LINT_VERSION) " || echo "lint: warning: expected golangci-lint $(GOLANGCI_LINT_VERSION) (see docs/decisions/versions.md)"

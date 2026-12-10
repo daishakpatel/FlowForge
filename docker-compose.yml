@@ -257,7 +257,14 @@ services:
       AI_FLOWFORGE_URL: http://flowforge-api:8080
       AI_FLOWFORGE_TOKEN: ${FF_AI_READ_KEY:-ff_aidevcompose_ZGV2LW9ubHktY29tcG9zZS1haS1yZWFkb25seS0wNjI} # dev-only; flowforge-api seeds it (FF_AI_BOOTSTRAP_KEY)
       FF_AI_SERVICE_KEY: ${FF_AI_TOKEN:-dev-only-ai-key} # dev only; the worker sends FF_AI_TOKEN
-    command: ["sh", "-c", "alembic upgrade head && exec uvicorn --factory aiops.api.main:build --host 0.0.0.0 --port 8000"]
+      AI_KB_PATH: /srv/flowforge/kb # the corpus and the documents its sources.yaml links (06.03)
+    # Migrate, sync the knowledge base (idempotent: unchanged chunks are skipped), then serve. A failed
+    # sync is logged and the service serves the knowledge base it already has.
+    command: ["sh", "-c", "alembic upgrade head && { python -m aiops.kb.ingest --path /srv/flowforge/kb || echo 'knowledge base sync failed; serving the stored one' >&2; } && exec uvicorn --factory aiops.api.main:build --host 0.0.0.0 --port 8000"]
+    volumes:
+      - ./kb:/srv/flowforge/kb:ro
+      - ./docs:/srv/flowforge/docs:ro
+      - ./implementation:/srv/flowforge/implementation:ro
     ports:
       - "127.0.0.1:${FF_DEV_AI_PORT:-8000}:8000"
     depends_on:

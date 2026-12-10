@@ -154,6 +154,7 @@ Not read through `internal/config`:
 | `AI_FLOWFORGE_URL` | `http://flowforge-api:8080` | url | FlowForge's internal read API (06.02). |
 | `AI_FLOWFORGE_TOKEN` | — | secret | The `ai-readonly` key the tools use (06.04). |
 | `AI_PROM_URL` | — | url | Prometheus, for the metric tools (06.04). |
+| `AI_KB_PATH` | — | path | The knowledge-base corpus directory (`kb/`) that `POST /ai/v1/knowledge/ingest` reads ([AI knowledge base](architecture/ai-kb.md)). Unset: only inline documents can be ingested. Compose mounts the repository's `kb/`, `docs/` and `implementation/` read-only and sets it. |
 | `FF_AI_SERVICE_KEY` | — | secret | The bearer key callers present (the worker's `FF_AI_TOKEN`). Unset: every authenticated route answers 401. |
 | `AI_MAX_TOKENS` | `4096` | positive | Per model call. |
 | `AI_MAX_TOOL_CALLS` | `25` | positive | Per investigation (FR-AI-05, used from 06.05). |
