@@ -125,11 +125,13 @@ def test_corpus_loads_front_matter_files_and_manifest_links(tmp_path: Path) -> N
     _write(tmp_path / "kb" / "README.md", "# About the corpus: README.md needs no front matter\n")
     _write(tmp_path / "docs" / "arch" / "one.md", "# One Title\ntext\n")
     _write(tmp_path / "docs" / "arch" / "two.md", "```bash\n# a comment, not a title\n```\n#\nnot a title either\n")
+    _write(tmp_path / "docs" / "arch" / "three.md", "# Left out by exclude\n")
     _write(tmp_path / "spec.md", "# Spec\n## 1. Intro\ni\n## 4. Errors\n| a | b |\n### 4.1 More\nm\n## 5. Next\nn\n")
     _write(
         tmp_path / "kb" / "sources.yaml",
         """
 - glob: ../docs/arch/*.md
+  exclude: [../docs/arch/three.md]
   doc_id_prefix: arch-
   type: architecture
   tags: [architecture]
@@ -163,6 +165,10 @@ def test_corpus_loads_front_matter_files_and_manifest_links(tmp_path: Path) -> N
         ("- {path: ../spec.md, doc_id: x, type: reference, colour: red}\n", "colour"),
         ("- glob: ../nothing/*.md\n  doc_id_prefix: n-\n  type: reference\n", "matches no file"),
         ("- path: ../spec.md\n   doc_id: x\n  type: [reference\n", "not valid YAML"),
+        (
+            "- {path: ../spec.md, doc_id: x, type: reference, exclude: [../spec.md]}\n",
+            "only a glob entry takes exclude",
+        ),
     ],
 )
 def test_manifest_problems_are_reported(tmp_path: Path, manifest: str, problem: str) -> None:

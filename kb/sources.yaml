@@ -9,6 +9,8 @@
   tags: [runbook]
 
 - glob: ../docs/architecture/*.md
+  # The copilot's own graph design says nothing about operating FlowForge (06.05 report §7).
+  exclude: [../docs/architecture/ai-investigation-graph.md]
   doc_id_prefix: arch-
   type: architecture
   tags: [architecture]

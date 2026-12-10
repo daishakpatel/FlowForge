@@ -49,6 +49,8 @@ class _Source(BaseModel):
 
     path: str | None = None
     glob: str | None = None
+    exclude: list[str] = []
+    """Files a glob entry leaves out, relative to sources.yaml like the glob."""
     section: str | None = None
     doc_id: str | None = None
     doc_id_prefix: str | None = None
@@ -65,6 +67,8 @@ class _Source(BaseModel):
             raise ValueError("a path entry needs doc_id")
         if self.glob is not None and (self.doc_id_prefix is None or self.section is not None):
             raise ValueError("a glob entry needs doc_id_prefix and takes no section")
+        if self.exclude and self.glob is None:
+            raise ValueError("only a glob entry takes exclude")
         return self
 
 
@@ -149,7 +153,8 @@ def _manifest(root: Path, repo: Path) -> list[SourceDoc]:
             meta |= {"doc_id": src.doc_id, "title": src.title or _first_heading(text) or target.stem}
             docs.append(SourceDoc(meta=parse_meta(meta, where, "entry"), path=rel, text=text))
             continue
-        matches = sorted(root.glob(src.glob or ""))
+        skip = {(root / e).resolve() for e in src.exclude}
+        matches = sorted(f for f in root.glob(src.glob or "") if f.resolve() not in skip)
         if not matches:  # e.g. docs/ not mounted: a full sync would otherwise prune what it links
             raise InvalidDocumentError(f"{where}: glob {src.glob!r} matches no file")
         for target in matches:
