@@ -62,9 +62,9 @@ files = ["src/aiops"]
 plugins = ["pydantic.mypy"]
 warn_unused_configs = true
 
-# 00C §14: strict on core and api; kb (06.03) too.
+# 00C §14: strict on core and api; kb (06.03) and tools (06.04) too.
 [[tool.mypy.overrides]]
-module = ["aiops.core.*", "aiops.api.*", "aiops.kb.*"]
+module = ["aiops.core.*", "aiops.api.*", "aiops.kb.*", "aiops.tools.*"]
 strict = true
 
 [tool.pytest.ini_options]
