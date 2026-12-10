@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     # authenticated route answers 401 (fail closed).
     service_key: SecretStr | None = Field(None, validation_alias=AliasChoices("FF_AI_SERVICE_KEY"))
     max_tokens: PositiveInt = Field(4096, validation_alias=AliasChoices("AI_MAX_TOKENS"))
-    max_tool_calls: PositiveInt = Field(25, validation_alias=AliasChoices("AI_MAX_TOOL_CALLS"))
+    max_tool_calls: PositiveInt = Field(12, validation_alias=AliasChoices("AI_MAX_TOOL_CALLS"))
     timeout_s: PositiveFloat = Field(60.0, validation_alias=AliasChoices("AI_TIMEOUT_S"))
     log_level: Literal["debug", "info", "warning", "error"] = Field(
         "info", validation_alias=AliasChoices("AI_LOG_LEVEL")

@@ -12,7 +12,7 @@ def test_defaults_are_mock_mode() -> None:
     assert s.llm_provider == "mock"
     assert s.embed_provider == "hash"
     assert s.embed_dim == 384
-    assert s.max_tool_calls == 25  # FR-AI-05's default call budget
+    assert s.max_tool_calls == 12  # task 06.04's per-investigation tool-call budget
 
 
 def test_reads_the_documented_variables() -> None:

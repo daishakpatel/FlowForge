@@ -36,3 +36,15 @@ class Metrics:
             buckets=(0, 1, 2, 3, 5, 8, 13, 20, 50),
             registry=self.registry,
         )
+        self.tool_calls = Counter(
+            "flowforge_ai_tool_calls_total",
+            "Investigation tool calls by tool and outcome: ok, or the ToolResult error code (06.04).",
+            ["tool", "outcome"],
+            registry=self.registry,
+        )
+        self.tool_duration = Histogram(
+            "flowforge_ai_tool_call_duration_seconds",
+            "Investigation tool call duration by tool, including retries (06.04).",
+            ["tool"],
+            registry=self.registry,
+        )
