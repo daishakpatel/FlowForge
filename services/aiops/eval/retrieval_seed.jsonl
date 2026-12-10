@@ -1,0 +1,24 @@
+{"query": "consumer lag keeps growing on the market.ticks partitions, what should I check", "doc_id": "incident-kafka-lag"}
+{"query": "a worker shows LOST and its attempts were abandoned with WORKER_LOST", "doc_id": "incident-worker-unavailable", "section": "Symptoms"}
+{"query": "no scheduler leader is elected and new runs stay CREATED", "doc_id": "incident-scheduler-failover"}
+{"query": "raft has no quorum and KV writes fail with NO_QUORUM", "doc_id": "incident-raft-quorum-loss"}
+{"query": "market data is stale: freshness keeps rising while the market is open", "doc_id": "incident-stale-market-data"}
+{"query": "spike of ticks rejected to market.invalid with reason schema_invalid", "doc_id": "incident-dlq-spike"}
+{"query": "postgres latency is high and the connection pool is exhausted", "doc_id": "incident-db-latency"}
+{"query": "the outbox backlog and its oldest age keep rising while kafka is down", "doc_id": "incident-outbox-backlog"}
+{"query": "how do I replay a range of market ticks to rebuild aggregates", "doc_id": "incident-replay-procedure"}
+{"query": "how is the retry delay computed for exponential backoff with jitter", "doc_id": "incident-task-retry-policy", "section": "How retries work"}
+{"query": "tasks keep timing out, how should timeout_seconds be tuned", "doc_id": "incident-timeout-tuning"}
+{"query": "many workers lost their leases at the same time", "doc_id": "incident-lease-expiry-spike"}
+{"query": "retry storm: many tasks sit in RETRY_WAIT failing with the same error code", "doc_id": "incident-task-retry-policy"}
+{"query": "what does the error code STALE_ATTEMPT mean", "doc_id": "ref-error-catalog"}
+{"query": "which topics exist, with their keys, partitions and retention", "doc_id": "ref-kafka-contract"}
+{"query": "legal task state transitions from RUNNING to RETRY_WAIT", "doc_id": "ref-state-machines"}
+{"query": "which metric reports the processor's consumer lag per partition", "doc_id": "ref-metrics"}
+{"query": "how does a replay stay isolated from the live consumer group offsets", "doc_id": "runbook-market-data-replay"}
+{"query": "switching back to local coordination needs the epoch reset to 0", "doc_id": "runbook-scheduler-failover", "section": "Mitigation"}
+{"query": "how does the two-layer fence stop a deposed scheduler from committing", "doc_id": "arch-leadership-and-fencing"}
+{"query": "how does the processor apply backpressure when dirty windows pile up", "doc_id": "arch-stream-backpressure"}
+{"query": "how does a cron trigger handle missed fires with catch_up_one", "doc_id": "arch-cron"}
+{"query": "how does rerun pick which failed tasks to run again", "doc_id": "arch-templating-and-rerun", "section": "Rerun"}
+{"query": "what happens when an attempt is abandoned and no attempts are left", "doc_id": "arch-recovery", "section": "Retry decision table"}

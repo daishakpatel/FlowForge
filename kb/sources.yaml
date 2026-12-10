@@ -1,0 +1,56 @@
+# Repository documents the knowledge base links rather than copies, so they cannot drift
+# (task 06.03; docs/architecture/ai-kb.md). Paths are relative to this directory and may not leave
+# the repository. Entries: path (one file, optionally one section of it by heading text) or glob
+# (each file a document, doc_id = doc_id_prefix + file stem); type, tags and version as in front matter.
+
+- glob: ../docs/runbooks/*.md
+  doc_id_prefix: runbook-
+  type: runbook
+  tags: [runbook]
+
+- glob: ../docs/architecture/*.md
+  doc_id_prefix: arch-
+  type: architecture
+  tags: [architecture]
+
+- path: ../implementation/00E_CONTRACTS_REFERENCE.md
+  section: "4. Error code catalog (REST/gRPC)"
+  doc_id: ref-error-catalog
+  title: Error code catalog
+  type: reference
+  tags: [errors, api]
+
+- path: ../implementation/00E_CONTRACTS_REFERENCE.md
+  section: "3. State machines"
+  doc_id: ref-state-machines
+  title: Task, attempt and run state machines
+  type: reference
+  tags: [workflow, states]
+
+- path: ../implementation/00E_CONTRACTS_REFERENCE.md
+  section: "2. PostgreSQL `flowforge` — core DDL (migration `0001`–`0004`)"
+  doc_id: ref-db-schema
+  title: FlowForge database schema
+  type: reference
+  tags: [database, schema]
+
+- path: ../implementation/00E_CONTRACTS_REFERENCE.md
+  section: "7. Kafka contract"
+  doc_id: ref-kafka-contract
+  title: Kafka topics and event envelope
+  type: reference
+  tags: [kafka, events, schema]
+
+- path: ../implementation/00E_CONTRACTS_REFERENCE.md
+  section: "11. Observability contract"
+  doc_id: ref-metrics
+  title: Metric and log names
+  type: reference
+  tags: [metrics, observability]
+
+- path: ../implementation/00E_CONTRACTS_REFERENCE.md
+  section: "12. Market data DDL (database `marketdata`, migrations `migrations/marketdata/`)"
+  doc_id: ref-marketdata-schema
+  title: Market-data database schema
+  type: reference
+  tags: [database, schema, marketdata]
