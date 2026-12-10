@@ -5,10 +5,12 @@ every such request is refused (fail closed). /healthz, /readyz, /metrics and /op
 open. Errors use 00E §4's envelope and always carry the request id (X-Request-ID, echoed).
 """
 
+import asyncio
 import hmac
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, Response
@@ -16,6 +18,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from psycopg_pool import AsyncConnectionPool
+from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from aiops.api.schemas import (
@@ -25,12 +28,21 @@ from aiops.api.schemas import (
     InvestigationRequest,
     InvestigationView,
     KnowledgeIngestRequest,
+    KnowledgeSearchResult,
+    ReindexResult,
 )
 from aiops.core.config import Settings
+from aiops.core.errors import DimensionMismatchError, InvalidDocumentError, ProviderError
 from aiops.core.ids import new_id
 from aiops.core.logging import request_id_var
 from aiops.core.metrics import Metrics
 from aiops.db.store import MAX_LIST, InvestigationRecord, InvestigationStore
+from aiops.kb.ingest import ingest, load_corpus, load_paths, reindex
+from aiops.kb.models import DocId, DocMeta, DocType, IngestRun, KBFilter, SourceDoc
+from aiops.kb.retriever import MAX_K, PgVectorRetriever
+from aiops.kb.store import KBStore, MemoryKBStore
+from aiops.providers.base import EmbeddingProvider
+from aiops.providers.mock import HashEmbedding
 
 _CODES = {
     400: "INVALID_ARGUMENT",
@@ -45,7 +57,7 @@ _CODES = {
 _ERRORS: dict[int | str, dict[str, Any]] = {
     status: {"model": ErrorEnvelope, "description": code}
     for status, code in _CODES.items()
-    if status in (400, 401, 404, 501)
+    if status in (400, 401, 404, 503)
 }
 # The method label's closed set: the client chooses the method, so anything else is "other".
 _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
@@ -83,9 +95,15 @@ def create_app(
     store: InvestigationStore,
     metrics: Metrics | None = None,
     pool: AsyncConnectionPool | None = None,
+    kb: KBStore | None = None,
+    embedder: EmbeddingProvider | None = None,
 ) -> FastAPI:
-    """The app over store. pool, when given, is what /readyz pings."""
+    """The app over store and the knowledge base kb (in memory when None), embedding with
+    embedder (HashEmbedding when None). pool, when given, is what /readyz pings."""
     m = metrics or Metrics()
+    kb_store: KBStore = kb or MemoryKBStore(settings.embed_dim)
+    embed: EmbeddingProvider = embedder or HashEmbedding(settings.embed_dim)
+    kb_writes = asyncio.Lock()  # one ingest or reindex at a time per process
     app = FastAPI(title="FlowForge AI operations service", version="v1", docs_url=None, redoc_url=None)
 
     @app.middleware("http")
@@ -111,6 +129,19 @@ def create_app(
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
         return _envelope(exc.status_code, str(exc.detail))
+
+    @app.exception_handler(InvalidDocumentError)
+    async def _invalid_document(_: Request, exc: InvalidDocumentError) -> JSONResponse:
+        return _envelope(400, str(exc))
+
+    @app.exception_handler(ProviderError)
+    async def _provider_down(_: Request, exc: ProviderError) -> JSONResponse:
+        _log.warning("embedding provider failed", extra={"error": str(exc)})  # the detail stays in the log
+        return _envelope(503, "the embedding provider is unavailable")
+
+    @app.exception_handler(DimensionMismatchError)
+    async def _dimension(_: Request, exc: DimensionMismatchError) -> JSONResponse:
+        return _envelope(503, str(exc))
 
     @app.exception_handler(RequestValidationError)
     async def _invalid(_: Request, exc: RequestValidationError) -> JSONResponse:
@@ -162,22 +193,57 @@ def create_app(
             raise StarletteHTTPException(404, f"investigation {investigation_id} not found")
         return _view(rec)
 
-    @v1.post("/knowledge/ingest", tags=["knowledge"])
-    async def ingest(_: KnowledgeIngestRequest) -> None:
-        """Knowledge ingestion (task 06.03)."""
-        raise StarletteHTTPException(501, "knowledge ingestion arrives with task 06.03")
+    def corpus() -> Path:
+        if settings.kb_path is None:
+            raise StarletteHTTPException(503, "no knowledge-base corpus is configured (AI_KB_PATH)")
+        return settings.kb_path
 
-    @v1.get("/knowledge/search", tags=["knowledge"])
-    async def search(
-        q: Annotated[str, Query(min_length=1, max_length=1000)], limit: Annotated[int, Query(ge=1, le=50)] = 5
-    ) -> None:
-        """Knowledge search (task 06.03)."""
-        raise StarletteHTTPException(501, "knowledge search arrives with task 06.03")
+    @v1.post("/knowledge/ingest", response_model=IngestRun, tags=["knowledge"])
+    async def ingest_knowledge(req: KnowledgeIngestRequest) -> IngestRun:
+        """Ingests knowledge-base documents idempotently: unchanged chunks are not re-embedded.
+        paths (files or directories relative to AI_KB_PATH) and inline documents are upserted;
+        with neither, the whole corpus at AI_KB_PATH is synced and documents gone from it are
+        deleted. The run's counts are returned and logged in kb_ingest_runs."""
+        full = not req.paths and not req.documents
+        docs: list[SourceDoc] = []
+        if full:
+            docs = await asyncio.to_thread(load_corpus, corpus())
+        elif req.paths:
+            docs = await asyncio.to_thread(load_paths, corpus(), req.paths)
+        docs += [
+            SourceDoc(
+                meta=DocMeta.model_validate(d.model_dump(exclude={"content"})),
+                path=f"inline:{d.doc_id}",
+                text=d.content,
+            )
+            for d in req.documents
+        ]
+        async with kb_writes:
+            return await ingest(docs, kb_store, embed, prune=full, source="api")
 
-    @v1.post("/knowledge/reindex", tags=["knowledge"])
-    async def reindex() -> None:
-        """Re-embeds every chunk, e.g. after an embedding-dimension migration (task 06.03)."""
-        raise StarletteHTTPException(501, "reindexing arrives with task 06.03")
+    @v1.get("/knowledge/search", response_model=KnowledgeSearchResult, tags=["knowledge"])
+    async def search_knowledge(
+        q: Annotated[str, Query(min_length=1, max_length=1000)],
+        tags: Annotated[str, Query(max_length=1000, description="comma-separated; a hit's document has them all")] = "",
+        type_: Annotated[DocType | None, Query(alias="type")] = None,
+        doc_id: Annotated[DocId | None, Query()] = None,
+        limit: Annotated[int, Query(ge=1, le=MAX_K)] = 5,
+    ) -> KnowledgeSearchResult:
+        """The best chunks for q, each with its citation fields (doc_id, section, path,
+        chunk_index, score). Hybrid retrieval: embedding similarity fused with full-text rank."""
+        try:
+            flt = KBFilter(type=type_, tags=[t for t in tags.split(",") if t], doc_id=doc_id)
+        except ValidationError as e:
+            raise StarletteHTTPException(400, f"invalid filter: {e.errors()[0]['msg']}") from None
+        retriever = PgVectorRetriever(store=kb_store, embedder=embed, k=limit, filter=flt, metrics=m)
+        return KnowledgeSearchResult(items=await retriever.hits(q))
+
+    @v1.post("/knowledge/reindex", response_model=ReindexResult, tags=["knowledge"])
+    async def reindex_knowledge() -> ReindexResult:
+        """Re-embeds every stored chunk with the configured provider, e.g. after a model change
+        (a new dimension also needs a migration; docs/architecture/ai-kb.md)."""
+        async with kb_writes:
+            return ReindexResult(chunks=await reindex(kb_store, embed))
 
     app.include_router(v1)
     return app

@@ -1,5 +1,5 @@
-"""The HTTP API (task 06.01 §8): health, auth, investigations, the 501 stubs, metrics, schemas and
-the OpenAPI drift check."""
+"""The HTTP API (task 06.01 §8): health, auth, investigations, metrics, schemas and the OpenAPI drift
+check. The knowledge routes are in test_kb_api.py."""
 
 import json
 from pathlib import Path
@@ -93,20 +93,6 @@ def test_unknown_investigation_is_404(client: TestClient) -> None:
     resp = client.get("/ai/v1/investigations/inv_none", headers=AUTH)
     assert resp.status_code == 404
     _error(resp.json(), "NOT_FOUND")
-
-
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("POST", "/ai/v1/knowledge/ingest"),
-        ("GET", "/ai/v1/knowledge/search?q=lag"),
-        ("POST", "/ai/v1/knowledge/reindex"),
-    ],
-)
-def test_unimplemented_endpoints_answer_501(client: TestClient, method: str, path: str) -> None:
-    resp = client.request(method, path, json={"paths": ["docs/runbooks"]} if method == "POST" else None, headers=AUTH)
-    assert resp.status_code == 501
-    _error(resp.json(), "NOT_IMPLEMENTED")
 
 
 def test_request_id_is_echoed_and_metrics_use_route_templates(client: TestClient) -> None:

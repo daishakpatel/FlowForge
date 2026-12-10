@@ -3,7 +3,7 @@
 It reads the AI_* environment, logs it redacted, builds the providers (live adapters only in live
 mode) and the investigation store. With AI_DB_URL, startup opens the pool and checks the embedding
 dimension against kb_chunks (a mismatch stops the service); without it, investigations live in
-memory (development only).
+memory, and so is the knowledge base (development only).
 """
 
 import os
@@ -17,6 +17,7 @@ from aiops.api.app import create_app
 from aiops.core.config import Settings
 from aiops.core.logging import configure_logging
 from aiops.db.store import InvestigationStore, MemoryInvestigationStore, PGInvestigationStore, check_embedding_dimension
+from aiops.kb.store import KBStore, MemoryKBStore, PGKBStore
 from aiops.providers.factory import build_providers
 
 
@@ -27,12 +28,13 @@ def build() -> FastAPI:
     llm, embedder = build_providers(settings)
     pool: AsyncConnectionPool | None = None
     store: InvestigationStore = MemoryInvestigationStore()
+    kb: KBStore = MemoryKBStore(embedder.dimension)
     if settings.db_url is not None:
         pool = AsyncConnectionPool(settings.db_url.get_secret_value(), min_size=1, max_size=5, open=False)
-        store = PGInvestigationStore(pool)
+        store, kb = PGInvestigationStore(pool), PGKBStore(pool)
     else:
-        log.warning("AI_DB_URL is unset: investigations are kept in memory (development only)")
-    app = create_app(settings, store=store, pool=pool)
+        log.warning("AI_DB_URL is unset: investigations and the knowledge base are kept in memory (development only)")
+    app = create_app(settings, store=store, pool=pool, kb=kb, embedder=embedder)
     app.state.llm, app.state.embedder = llm, embedder
 
     @asynccontextmanager

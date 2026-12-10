@@ -135,6 +135,79 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "Hit": {
+        "additionalProperties": false,
+        "description": "A retrieved chunk with its document's metadata; score is its rank score (cosine similarity from a\nstore, the fused score in (0, 1] from PgVectorRetriever).",
+        "properties": {
+          "chunk_index": {
+            "title": "Chunk Index",
+            "type": "integer"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "doc_id": {
+            "title": "Doc Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "runbook",
+              "architecture",
+              "reference"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "doc_id",
+          "title",
+          "path",
+          "type",
+          "tags",
+          "version",
+          "section",
+          "chunk_index",
+          "content",
+          "content_hash",
+          "score"
+        ],
+        "title": "Hit",
+        "type": "object"
+      },
       "Hypothesis": {
         "additionalProperties": false,
         "properties": {
@@ -154,6 +227,98 @@
           "confidence"
         ],
         "title": "Hypothesis",
+        "type": "object"
+      },
+      "IngestRun": {
+        "description": "A kb_ingest_runs row: what one ingest did.",
+        "properties": {
+          "chunks_deleted": {
+            "default": 0,
+            "title": "Chunks Deleted",
+            "type": "integer"
+          },
+          "chunks_inserted": {
+            "default": 0,
+            "title": "Chunks Inserted",
+            "type": "integer"
+          },
+          "chunks_unchanged": {
+            "default": 0,
+            "title": "Chunks Unchanged",
+            "type": "integer"
+          },
+          "chunks_updated": {
+            "default": 0,
+            "title": "Chunks Updated",
+            "type": "integer"
+          },
+          "docs_deleted": {
+            "default": 0,
+            "title": "Docs Deleted",
+            "type": "integer"
+          },
+          "docs_seen": {
+            "default": 0,
+            "title": "Docs Seen",
+            "type": "integer"
+          },
+          "docs_written": {
+            "default": 0,
+            "title": "Docs Written",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "default": "completed",
+            "enum": [
+              "completed",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "started_at"
+        ],
+        "title": "IngestRun",
         "type": "object"
       },
       "InvestigationAccepted": {
@@ -425,27 +590,102 @@
         "title": "InvestigationView",
         "type": "object"
       },
+      "KnowledgeDocument": {
+        "additionalProperties": false,
+        "description": "A document sent inline: front-matter fields plus its markdown content.",
+        "properties": {
+          "content": {
+            "maxLength": 1000000,
+            "title": "Content",
+            "type": "string"
+          },
+          "doc_id": {
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$",
+            "title": "Doc Id",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "runbook",
+              "architecture",
+              "reference"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "version": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "doc_id",
+          "title",
+          "type",
+          "content"
+        ],
+        "title": "KnowledgeDocument",
+        "type": "object"
+      },
       "KnowledgeIngestRequest": {
         "additionalProperties": false,
-        "description": "POST /ai/v1/knowledge/ingest (task 06.03).",
+        "description": "POST /ai/v1/knowledge/ingest (task 06.03). paths are files or directories relative to\nAI_KB_PATH; documents are sent inline. With neither, the whole corpus at AI_KB_PATH is synced.",
         "properties": {
           "documents": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/KnowledgeDocument"
             },
+            "maxItems": 100,
             "title": "Documents",
             "type": "array"
           },
           "paths": {
             "items": {
+              "maxLength": 512,
+              "minLength": 1,
               "type": "string"
             },
+            "maxItems": 100,
             "title": "Paths",
             "type": "array"
           }
         },
         "title": "KnowledgeIngestRequest",
+        "type": "object"
+      },
+      "KnowledgeSearchResult": {
+        "additionalProperties": false,
+        "description": "GET /ai/v1/knowledge/search: the best chunks first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Hit"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "KnowledgeSearchResult",
         "type": "object"
       },
       "ObservedFact": {
@@ -510,6 +750,21 @@
           "rationale"
         ],
         "title": "Proposal",
+        "type": "object"
+      },
+      "ReindexResult": {
+        "additionalProperties": false,
+        "description": "POST /ai/v1/knowledge/reindex: how many chunks were re-embedded.",
+        "properties": {
+          "chunks": {
+            "title": "Chunks",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chunks"
+        ],
+        "title": "ReindexResult",
         "type": "object"
       },
       "TimeRange": {
@@ -665,7 +920,7 @@
             },
             "description": "Validation Error"
           },
-          "501": {
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
@@ -673,7 +928,7 @@
                 }
               }
             },
-            "description": "NOT_IMPLEMENTED"
+            "description": "UNAVAILABLE"
           }
         },
         "summary": "List Investigations",
@@ -763,7 +1018,7 @@
             },
             "description": "Validation Error"
           },
-          "501": {
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
@@ -771,7 +1026,7 @@
                 }
               }
             },
-            "description": "NOT_IMPLEMENTED"
+            "description": "UNAVAILABLE"
           }
         },
         "summary": "Start Investigation",
@@ -861,7 +1116,7 @@
             },
             "description": "Validation Error"
           },
-          "501": {
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
@@ -869,7 +1124,7 @@
                 }
               }
             },
-            "description": "NOT_IMPLEMENTED"
+            "description": "UNAVAILABLE"
           }
         },
         "summary": "Get Investigation",
@@ -880,8 +1135,8 @@
     },
     "/ai/v1/knowledge/ingest": {
       "post": {
-        "description": "Knowledge ingestion (task 06.03).",
-        "operationId": "ingest_ai_v1_knowledge_ingest_post",
+        "description": "Ingests knowledge-base documents idempotently: unchanged chunks are not re-embedded.\npaths (files or directories relative to AI_KB_PATH) and inline documents are upserted;\nwith neither, the whole corpus at AI_KB_PATH is synced and documents gone from it are\ndeleted. The run's counts are returned and logged in kb_ingest_runs.",
+        "operationId": "ingest_knowledge_ai_v1_knowledge_ingest_post",
         "parameters": [
           {
             "in": "header",
@@ -914,7 +1169,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/IngestRun"
+                }
               }
             },
             "description": "Successful Response"
@@ -959,7 +1216,7 @@
             },
             "description": "Validation Error"
           },
-          "501": {
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
@@ -967,10 +1224,10 @@
                 }
               }
             },
-            "description": "NOT_IMPLEMENTED"
+            "description": "UNAVAILABLE"
           }
         },
-        "summary": "Ingest",
+        "summary": "Ingest Knowledge",
         "tags": [
           "knowledge"
         ]
@@ -978,8 +1235,8 @@
     },
     "/ai/v1/knowledge/reindex": {
       "post": {
-        "description": "Re-embeds every chunk, e.g. after an embedding-dimension migration (task 06.03).",
-        "operationId": "reindex_ai_v1_knowledge_reindex_post",
+        "description": "Re-embeds every stored chunk with the configured provider, e.g. after a model change\n(a new dimension also needs a migration; docs/architecture/ai-kb.md).",
+        "operationId": "reindex_knowledge_ai_v1_knowledge_reindex_post",
         "parameters": [
           {
             "in": "header",
@@ -1002,7 +1259,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ReindexResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -1047,7 +1306,7 @@
             },
             "description": "Validation Error"
           },
-          "501": {
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1055,10 +1314,10 @@
                 }
               }
             },
-            "description": "NOT_IMPLEMENTED"
+            "description": "UNAVAILABLE"
           }
         },
-        "summary": "Reindex",
+        "summary": "Reindex Knowledge",
         "tags": [
           "knowledge"
         ]
@@ -1066,8 +1325,8 @@
     },
     "/ai/v1/knowledge/search": {
       "get": {
-        "description": "Knowledge search (task 06.03).",
-        "operationId": "search_ai_v1_knowledge_search_get",
+        "description": "The best chunks for q, each with its citation fields (doc_id, section, path,\nchunk_index, score). Hybrid retrieval: embedding similarity fused with full-text rank.",
+        "operationId": "search_knowledge_ai_v1_knowledge_search_get",
         "parameters": [
           {
             "in": "query",
@@ -1078,6 +1337,57 @@
               "minLength": 1,
               "title": "Q",
               "type": "string"
+            }
+          },
+          {
+            "description": "comma-separated; a hit's document has them all",
+            "in": "query",
+            "name": "tags",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "comma-separated; a hit's document has them all",
+              "maxLength": 1000,
+              "title": "Tags",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "runbook",
+                    "architecture",
+                    "reference"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "doc_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Doc Id"
             }
           },
           {
@@ -1113,7 +1423,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeSearchResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -1158,7 +1470,7 @@
             },
             "description": "Validation Error"
           },
-          "501": {
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1166,10 +1478,10 @@
                 }
               }
             },
-            "description": "NOT_IMPLEMENTED"
+            "description": "UNAVAILABLE"
           }
         },
-        "summary": "Search",
+        "summary": "Search Knowledge",
         "tags": [
           "knowledge"
         ]
