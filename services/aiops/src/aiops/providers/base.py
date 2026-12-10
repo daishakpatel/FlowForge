@@ -6,7 +6,7 @@ mock mode run without a network (FR-AI-02). Failures are ProviderError with a re
 
 import json
 from collections.abc import Sequence
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
 
@@ -72,6 +72,7 @@ class LLMProvider(Protocol):
     ) -> LLMResponse: ...
 
 
+@runtime_checkable
 class EmbeddingProvider(Protocol):
     """Embeds texts as vectors of dimension floats (the kb_chunks.embedding column's)."""
 

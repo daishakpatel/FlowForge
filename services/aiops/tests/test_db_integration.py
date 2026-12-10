@@ -18,7 +18,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.enable_socket]
 
 PG_IMAGE = "pgvector/pgvector:0.8.7-pg16"  # as internal/testutil.PGImage and Compose
 SERVICE_DIR = os.path.dirname(os.path.dirname(__file__))
-TABLES = {"kb_documents", "kb_chunks", "investigations", "investigation_steps", "eval_runs"}
+TABLES = {"kb_documents", "kb_chunks", "kb_ingest_runs", "investigations", "investigation_steps", "eval_runs"}
 
 
 @pytest.fixture(scope="module")

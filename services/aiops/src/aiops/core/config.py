@@ -5,6 +5,7 @@ developer's environment.
 """
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, Literal, Self
 
 from pydantic import AliasChoices, Field, PositiveFloat, PositiveInt, SecretStr, ValidationError, model_validator
@@ -39,6 +40,9 @@ class Settings(BaseSettings):
     flowforge_url: str = Field("http://flowforge-api:8080", validation_alias=AliasChoices("AI_FLOWFORGE_URL"))
     flowforge_token: SecretStr | None = Field(None, validation_alias=AliasChoices("AI_FLOWFORGE_TOKEN"))
     prom_url: str | None = Field(None, validation_alias=AliasChoices("AI_PROM_URL"))
+    # The knowledge-base corpus directory (kb/) that POST /ai/v1/knowledge/ingest reads. Unset: only
+    # inline documents can be ingested (task 06.03).
+    kb_path: Path | None = Field(None, validation_alias=AliasChoices("AI_KB_PATH"))
     # The key FlowForge's AI_INVESTIGATION handler presents (its FF_AI_TOKEN). Unset: every
     # authenticated route answers 401 (fail closed).
     service_key: SecretStr | None = Field(None, validation_alias=AliasChoices("FF_AI_SERVICE_KEY"))

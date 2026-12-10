@@ -30,3 +30,9 @@ class Metrics:
             ["provider", "outcome"],
             registry=self.registry,
         )
+        self.retrieval_results = Histogram(
+            "flowforge_ai_retrieval_results",
+            "Knowledge-base chunks returned per retrieval.",
+            buckets=(0, 1, 2, 3, 5, 8, 13, 20, 50),
+            registry=self.registry,
+        )

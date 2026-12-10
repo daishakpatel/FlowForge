@@ -31,3 +31,7 @@ class DimensionMismatchError(AiopsError):
 
 class NotFoundError(AiopsError):
     """A requested record does not exist."""
+
+
+class InvalidDocumentError(AiopsError):
+    """A knowledge-base document, path or sources manifest is invalid; the message names the file."""
