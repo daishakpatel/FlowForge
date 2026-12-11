@@ -101,6 +101,11 @@ func (s *Service) finish(ctx context.Context, attemptID string, token int64, r r
 		if err := failpoint.Inject(failpoint.OutcomeAfterAttemptEnded); err != nil {
 			return err
 		}
+		if r.kind == AttemptSucceeded && s.Results != nil {
+			if r.result, err = s.Results.TaskResult(ctx, tx, t, r.result); err != nil {
+				return err
+			}
+		}
 		if err := s.Outcomes.OnAttemptFinished(ctx, tx, AttemptOutcome{
 			Attempt: a, Task: t, Kind: r.kind, ErrorCode: r.code, Message: r.message, Retryable: r.retryable, Result: r.result,
 		}); err != nil {

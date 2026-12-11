@@ -2,6 +2,7 @@ package workerapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"time"
@@ -24,6 +25,12 @@ const (
 	maxNameLength = 128 // task types and queue names
 )
 
+// ResultHook rewrites a succeeded task's result inside the completing transaction; the attempt
+// keeps the result the worker sent. An error rolls the completion back.
+type ResultHook interface {
+	TaskResult(ctx context.Context, tx pgx.Tx, t persistence.TaskView, result json.RawMessage) (json.RawMessage, error)
+}
+
 var workerIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{2,62}$`)
 
 // Service implements workerv1.WorkerServiceServer. Every field is required. It is safe for
@@ -44,8 +51,12 @@ type Service struct {
 	Waker    *Waker // nil: no LISTEN, PollTask re-checks every second only
 	// Wake sends NOTIFY ff_scheduler_wake when an attempt finishes, so the scheduler reacts
 	// without waiting for its tick (03.02). Nil: the scheduler sees the result on its next tick.
-	Wake  persistence.Notifier
-	Clock clock.Clock
+	Wake persistence.Notifier
+	// Results rewrites a succeeded task's result in the transaction that completes it: the API
+	// stores an AI_INVESTIGATION report there (06.06, approvals.Service). Nil: results are kept
+	// as the worker sent them.
+	Results ResultHook
+	Clock   clock.Clock
 
 	LeaseTTL          time.Duration // FF_WORKER_LEASE_TTL
 	HeartbeatInterval time.Duration // FF_WORKER_HEARTBEAT
