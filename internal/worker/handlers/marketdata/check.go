@@ -199,18 +199,3 @@ func (s *Summary) Execute(ctx context.Context, tc handlers.TaskContext) (json.Ra
 	level("market-data run summary", "kind", s.TaskType, "batch_id", res.BatchID, "windows", res.Windows, "converged", res.Converged)
 	return json.Marshal(res)
 }
-
-// AIInvestigation is the AI_INVESTIGATION placeholder until task 06.06 brings the real handler:
-// it logs what it was asked and fails, not retried. A failure branch that ends in it therefore
-// leaves the run FAILED (00E §3.4: the original failure has no handling task that succeeded),
-// which is what the run is until an investigation exists.
-type AIInvestigation struct{}
-
-// Type implements handlers.Handler.
-func (AIInvestigation) Type() string { return TypeAIInvestigation }
-
-// Execute implements handlers.Handler.
-func (AIInvestigation) Execute(_ context.Context, tc handlers.TaskContext) (json.RawMessage, error) {
-	log(tc).Warn("AI_INVESTIGATION placeholder: logging only", "run_id", tc.RunID, "input", string(tc.Input))
-	return nil, handlers.NonRetryable(CodeAIUnavailable, errNotRun)
-}

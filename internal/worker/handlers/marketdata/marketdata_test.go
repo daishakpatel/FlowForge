@@ -470,14 +470,6 @@ func TestPublishSummary_ReportsConvergence(t *testing.T) {
 	}
 }
 
-func TestAIInvestigationPlaceholder_FailsWithoutRetry(t *testing.T) {
-	t.Parallel()
-	_, err := AIInvestigation{}.Execute(t.Context(), task(`{"question":"why"}`, 1))
-	if c, retry := code(t, err); retry || c != CodeAIUnavailable {
-		t.Errorf("placeholder: %s (retryable %v); want a non-retryable %s", c, retry, CodeAIUnavailable)
-	}
-}
-
 func TestHandlers_RegisterEveryType(t *testing.T) {
 	t.Parallel()
 	r := handlers.NewRegistry()
@@ -486,7 +478,7 @@ func TestHandlers_RegisterEveryType(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := []string{TypeAIInvestigation, TypeEnsureProcessor, TypeGenerateTicks, TypeNotify, TypePublishSummary,
+	want := []string{TypeEnsureProcessor, TypeGenerateTicks, TypeNotify, TypePublishSummary,
 		TypeQualityCheck, TypeReplayRange, TypeWaitForCatchup}
 	if got := r.Types(); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("types %v; want %v", got, want)

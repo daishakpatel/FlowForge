@@ -29,6 +29,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/obs"
 	"github.com/daishakpatel/flowforge/internal/version"
 	"github.com/daishakpatel/flowforge/internal/worker/handlers"
+	"github.com/daishakpatel/flowforge/internal/worker/handlers/aiinvestigation"
 	"github.com/daishakpatel/flowforge/internal/worker/handlers/marketdata"
 	"github.com/daishakpatel/flowforge/internal/worker/runtime"
 )
@@ -104,9 +105,10 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer,
 	return err
 }
 
-// newRegistry registers the built-in handlers (crash only when enabled: dev and test only) and,
-// with FF_MD_PG_DSN, the market-data handlers (05.10). A worker advertises what it registers and
-// is offered only those task types, so an unconfigured worker never claims a market-data task.
+// newRegistry registers the built-in handlers (crash only when enabled: dev and test only), with
+// FF_MD_PG_DSN the market-data handlers (05.10) and with FF_AI_TOKEN AI_INVESTIGATION (06.06). A
+// worker advertises what it registers and is offered only those task types, so an unconfigured
+// worker never claims a task it cannot run.
 func newRegistry(cfg config.Worker, exit func(int), logger *slog.Logger, md marketdata.Deps) (*handlers.Registry, error) {
 	if cfg.EnableCrashHandler != "true" {
 		exit = nil
@@ -114,6 +116,9 @@ func newRegistry(cfg config.Worker, exit func(int), logger *slog.Logger, md mark
 	hs := handlers.Builtins(clock.Real{}, exit)
 	if cfg.MDDSN.Reveal() != "" {
 		hs = append(hs, marketdata.All(md)...)
+	}
+	if tok := cfg.AIToken.Reveal(); tok != "" { // 06.06: only a worker that can call the AI service
+		hs = append(hs, &aiinvestigation.Handler{URL: cfg.AIURL, Token: tok})
 	}
 	r := handlers.NewRegistry()
 	for _, h := range hs {

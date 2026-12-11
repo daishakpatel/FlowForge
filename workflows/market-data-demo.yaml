@@ -50,12 +50,13 @@ tasks:
     type: AI_INVESTIGATION
     depends_on: [wait_for_catchup, quality_check]
     run_if: on_failure
-    timeout_seconds: 30
+    timeout_seconds: 120
     config:
       question: "Why did the market-data pipeline fail?"
       wait_for_catchup: "${tasks.wait_for_catchup.status}"
       quality_check: "${tasks.quality_check.status}"
-    retry: {max_attempts: 1}
+    retry: {max_attempts: 3, strategy: exponential, initial_delay_ms: 2000, max_delay_ms: 20000, multiplier: 2.0, jitter: 0.2,
+            non_retryable_errors: [INVALID_INPUT, AI_REQUEST_REJECTED, AI_REPORT_TOO_LARGE]}
 
   - id: notify
     type: NOTIFY

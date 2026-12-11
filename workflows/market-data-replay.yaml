@@ -1,0 +1,23 @@
+# market-data-replay (task 06.06): rebuilds the market-data aggregates over an event-time range.
+# An approved AI replay_range proposal starts it (internal/approvals; docs/architecture/ai-approvals.md),
+# with the approval id as the run's idempotency key; an operator can start it by hand too.
+#
+#   flowforgectl workflows create -f workflows/market-data-replay.yaml
+#
+# The run input is the replay range: {"mode": "time_range", "from_time": "…", "to_time": "…",
+# "symbols": []} (05.07 replay.Spec; empty symbols means all). The REPLAY_RANGE task checks Kafka's
+# retention when it starts: a range past it fails with REPLAY_EXPIRED, not retried.
+name: market-data-replay
+timeout_seconds: 1800
+on_failure: fail
+tasks:
+  - id: replay
+    type: REPLAY_RANGE
+    timeout_seconds: 1200
+    config:
+      mode: "${run.input.mode}"
+      from_time: "${run.input.from_time}"
+      to_time: "${run.input.to_time}"
+      symbols: "${run.input.symbols}"
+    retry: {max_attempts: 2, strategy: fixed, initial_delay_ms: 5000, max_delay_ms: 5000, multiplier: 1.0,
+            non_retryable_errors: [INVALID_INPUT, REPLAY_EXPIRED, HANDLER_NOT_CONFIGURED]}

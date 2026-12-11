@@ -54,9 +54,10 @@ tasks:
       batch: "${tasks.generate_ticks.result}"
       quality: "${tasks.quality_check.result}"
 
-  # The failure branch: a stall (wait_for_catchup) or bad data (quality_check). AI_INVESTIGATION is
-  # a logging placeholder that fails until task 06.06 brings the real handler, so such a run ends
-  # FAILED; notify runs whenever the investigation was attempted.
+  # The failure branch: a stall (wait_for_catchup) or bad data (quality_check). AI_INVESTIGATION
+  # (06.06) asks the AI service why and stores its report, each proposal becoming an approval
+  # request; it diagnoses without remediating, so a run it investigated ends NEEDS_ATTENTION for an
+  # operator, and FAILED when the investigation fails too. notify runs whenever it was attempted.
   - id: ai_investigation
     type: AI_INVESTIGATION
     depends_on: [wait_for_catchup, quality_check]
@@ -66,7 +67,8 @@ tasks:
       question: "Why did the market-data pipeline fail?"
       wait_for_catchup: "${tasks.wait_for_catchup.status}"
       quality_check: "${tasks.quality_check.status}"
-    retry: {max_attempts: 1}
+    retry: {max_attempts: 3, strategy: exponential, initial_delay_ms: 2000, max_delay_ms: 20000, multiplier: 2.0, jitter: 0.2,
+            non_retryable_errors: [INVALID_INPUT, AI_REQUEST_REJECTED, AI_REPORT_TOO_LARGE]}
 
   - id: notify
     type: NOTIFY

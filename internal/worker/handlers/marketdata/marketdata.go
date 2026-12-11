@@ -16,7 +16,6 @@ package marketdata
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -42,23 +41,21 @@ const (
 	TypeReplayRange     = "REPLAY_RANGE"
 	TypePublishSummary  = "PUBLISH_SUMMARY"
 	TypeNotify          = "NOTIFY"
-	TypeAIInvestigation = "AI_INVESTIGATION"
 )
 
 // The error codes these handlers report (the task's error_code).
 const (
-	CodeProcessorUnhealthy = "PROCESSOR_UNHEALTHY"          // retryable
-	CodeNotCaughtUp        = "NOT_CAUGHT_UP"                // retryable
-	CodeQualityFailed      = "QUALITY_FAILED"               // not retryable: the data will not change by retrying
-	CodeBatchConflict      = "BATCH_CONFLICT"               // not retryable: batch_id reused with another spec
-	CodePublishFailed      = "PUBLISH_FAILED"               // retryable
-	CodeSourceUnavailable  = "SOURCE_UNAVAILABLE"           // retryable: TimescaleDB or Kafka unreachable
-	CodeReplayInterrupted  = "REPLAY_INTERRUPTED"           // retryable: the attempt ended mid-replay
-	CodeReplayFailed       = "REPLAY_FAILED"                // retryable
-	CodeReplayExpired      = "REPLAY_EXPIRED"               // not retryable: the range left Kafka's retention
-	CodeReplayRunning      = "REPLAY_RUNNING"               // retryable
-	CodeAIUnavailable      = "AI_INVESTIGATION_UNAVAILABLE" // not retryable: no handler until 06.06
-	CodeNotConfigured      = "HANDLER_NOT_CONFIGURED"       // not retryable: this worker lacks a dependency
+	CodeProcessorUnhealthy = "PROCESSOR_UNHEALTHY"    // retryable
+	CodeNotCaughtUp        = "NOT_CAUGHT_UP"          // retryable
+	CodeQualityFailed      = "QUALITY_FAILED"         // not retryable: the data will not change by retrying
+	CodeBatchConflict      = "BATCH_CONFLICT"         // not retryable: batch_id reused with another spec
+	CodePublishFailed      = "PUBLISH_FAILED"         // retryable
+	CodeSourceUnavailable  = "SOURCE_UNAVAILABLE"     // retryable: TimescaleDB or Kafka unreachable
+	CodeReplayInterrupted  = "REPLAY_INTERRUPTED"     // retryable: the attempt ended mid-replay
+	CodeReplayFailed       = "REPLAY_FAILED"          // retryable
+	CodeReplayExpired      = "REPLAY_EXPIRED"         // not retryable: the range left Kafka's retention
+	CodeReplayRunning      = "REPLAY_RUNNING"         // retryable
+	CodeNotConfigured      = "HANDLER_NOT_CONFIGURED" // not retryable: this worker lacks a dependency
 )
 
 // Deps are what the handlers use; All registers every handler whatever is nil, and a handler
@@ -91,7 +88,6 @@ func All(d Deps) []handlers.Handler {
 		&ReplayRange{Replays: d.Replays},
 		&Summary{TaskType: TypePublishSummary, Windows: d.Windows},
 		&Summary{TaskType: TypeNotify},
-		AIInvestigation{},
 	}
 }
 
@@ -176,6 +172,3 @@ func (p PGBatches) MarkPublished(ctx context.Context, id string, summary []byte)
 	}
 	return nil
 }
-
-// errNotRun is the cause an AI_INVESTIGATION placeholder reports.
-var errNotRun = errors.New("AI_INVESTIGATION is a placeholder until task 06.06: its input was logged, no investigation ran")
