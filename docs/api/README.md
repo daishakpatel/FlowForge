@@ -30,6 +30,7 @@ Key management, roles, rate limits and the audit log are covered in [`authentica
 
 The command-line client, `flowforgectl`, is covered in [`cli.md`](cli.md).
 Market-data analytics, pipeline monitoring and the quality check are covered in [`marketdata.md`](marketdata.md).
+AI investigation reports and approval requests (`/api/v1/investigations`, `/api/v1/approvals`; deciding needs `operator`) are covered in [`../architecture/ai-approvals.md`](../architecture/ai-approvals.md#routes), with examples in the [runbook](../runbooks/ai-approvals.md).
 
 The read-only API for the AI tools (`/internal/v1`, role `ai-readonly`, evidence refs) is covered in [`internal-read-api.md`](internal-read-api.md).
 

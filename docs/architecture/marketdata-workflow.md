@@ -24,7 +24,7 @@ flowchart LR
 | `wait_for_catchup` (`WAIT_FOR_CATCHUP`) | Waits until the live group's lag is ≤ `max_lag` **and** the aggregator's dirty set is empty | `timeout_seconds` (60); fails `NOT_CAUGHT_UP`, retryable | It only reads |
 | `quality_check` (`QUALITY_CHECK`) | `quality.Load` + `quality.Check` (05.09) over the batch's windows; freshness judged at the batch's end | the task timeout | It only reads; a failed check is `QUALITY_FAILED`, not retried |
 | `publish_summary` (`PUBLISH_SUMMARY`) | Reads the batch's stored windows and compares their digest with the expected one; the summary is its result | the task timeout | It only reads |
-| `ai_investigation` (`AI_INVESTIGATION`) | **Placeholder until task 06.06:** logs its input and fails `AI_INVESTIGATION_UNAVAILABLE`, not retried | — | It does nothing |
+| `ai_investigation` (`AI_INVESTIGATION`) | Asks the AI service why the run failed and returns its report; the API stores it and turns each proposal into an approval request ([ai-approvals.md](ai-approvals.md), 06.06). Registered only on a worker with `FF_AI_TOKEN` | the task timeout (polls until then); `AI_UNAVAILABLE` and `AI_TIMEOUT` retried | The investigation id is derived from run, task and question, and the AI service returns the existing investigation for it |
 | `notify` (`NOTIFY`) | Writes the failure summary as its result (and a warning log) | the task timeout | It only writes its own result |
 
 `REPLAY_RANGE` is registered too, for workflows and approved actions (06.06): it runs a `replay.Service` job per attempt, `rpl-<task id>-<attempt>`, because a job cut short by the attempt's deadline stays cancelled; replaying a range again is safe (ticks are deduplicated, windows recomputed).
@@ -53,7 +53,7 @@ A summary "event" is the task's result: the outbox publishes `task.succeeded` fo
 
 - **Success:** every task on the main path succeeds; `ai_investigation` and `notify` are `SKIPPED`; the run is `SUCCEEDED`.
 - **A stall or bad data:** `wait_for_catchup` (after its retries) or `quality_check` fails; `ai_investigation` runs (`run_if: on_failure` over both); `notify` runs whenever the investigation was attempted (`run_if_expr: tasks.ai_investigation.status != "SKIPPED"`).
-- **Run result:** until 06.06, the placeholder fails, so the original failure has no handling task that succeeded and the run is `FAILED` (00E §3.4). With the real handler, the run will wait for approval instead (`NEEDS_ATTENTION`, 06.06).
+- **Run result:** an AI investigation diagnoses without remediating, so it does not handle the failure: when it succeeds the run ends `NEEDS_ATTENTION` and waits for an operator to decide on its proposals (00E §3.4, 06.06); when it fails too, the run is `FAILED`. An approved `retry_task` reruns the failed task, and the run can then succeed.
 
 ## Running it
 

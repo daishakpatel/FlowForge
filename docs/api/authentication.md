@@ -97,7 +97,7 @@ Bodies, query strings, headers and keys never reach the audit log; the tests che
 
 **Availability over audit completeness.** The row is written after the response, with a 2 s deadline. If the write fails, the server logs at ERROR and increments `flowforge_audit_write_failures_total`, and the request's result stands. Alert on that counter; a failed write means a gap in the audit trail, not a failed request.
 
-`persistence.AuditRepo.Record` is the recorder. Code that records a decision outside this middleware (approvals, 06.06) uses the same method.
+`persistence.AuditRepo.Record` is the recorder. Approving or rejecting an AI proposal (06.06) is an ordinary `POST`, audited here like any other; the decision, its actor and reason, and what the executor did are also recorded on the approval request and as `approval.decided` and `approval.executed` events.
 
 ## Not covered (known limitations)
 
