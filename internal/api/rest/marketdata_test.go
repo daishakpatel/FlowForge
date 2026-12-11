@@ -4,15 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/daishakpatel/flowforge/internal/api/auth"
+	"github.com/daishakpatel/flowforge/internal/stream/domain"
 	"github.com/daishakpatel/flowforge/internal/stream/monitor"
+	"github.com/daishakpatel/flowforge/internal/stream/quality"
 )
 
 // mdNow is testDeps' fake clock time.
@@ -20,8 +24,9 @@ var mdNow = time.Date(2026, 11, 11, 0, 0, 0, 0, time.UTC)
 
 // fakeMarketData serves 30 one-minute ACME windows ending at mdNow; err fails every source.
 type fakeMarketData struct {
-	mu  sync.Mutex
-	err error
+	mu    sync.Mutex
+	err   error
+	asked []any // Quality's last arguments
 }
 
 func (f *fakeMarketData) fail() error {
@@ -77,6 +82,60 @@ func (f *fakeMarketData) Pipeline(ctx context.Context) (monitor.Pipeline, []erro
 	}
 	l, _ := f.Lag(ctx)
 	return monitor.Pipeline{Lag: &l, FetchedAt: mdNow}, nil
+}
+
+// The API wires a *monitor.Service in: it must run the quality check, or that route answers 503.
+var _ MarketQuality = (*monitor.Service)(nil)
+
+// Quality serves an ACME report with one critical finding; it records the range it was asked for.
+func (f *fakeMarketData) Quality(_ context.Context, symbol string, size domain.WindowSize, from, to time.Time) (quality.Report, error) {
+	if err := f.fail(); err != nil {
+		return quality.Report{}, err
+	}
+	f.mu.Lock()
+	f.asked = []any{symbol, size, from, to}
+	f.mu.Unlock()
+	return quality.Report{Expected: 60, Present: 30, Completeness: 0.5, Findings: []quality.Finding{{
+		Kind: quality.KindCompleteness, Severity: quality.SeverityCritical, Message: "30 of 60 expected windows present",
+		Value: 0.5, Threshold: 0.8}}}, nil
+}
+
+// TestMarketData_Quality (07.02): the quality check over one symbol's last hour by default, the
+// OHLCV route's parameter rules, and 503 when its source is down or market data is not configured.
+func TestMarketData_Quality(t *testing.T) {
+	t.Parallel()
+	c := newContract(t)
+	f := &fakeMarketData{}
+	h := newMarketRouter(t, f)
+	rec := c.do(t, h, http.MethodGet, "/api/v1/marketdata/quality?symbol=ACME&window=5m", nil)
+	r := mdDecode[quality.Report](t, rec.Body.Bytes())
+	if rec.Code != 200 || r.Passed || len(r.Findings) != 1 || r.Findings[0].Kind != quality.KindCompleteness {
+		t.Fatalf("quality: %d %s", rec.Code, rec.Body)
+	}
+	f.mu.Lock()
+	asked := f.asked
+	f.mu.Unlock()
+	if want := []any{"ACME", domain.Window5m, mdNow.Add(-time.Hour), mdNow}; !reflect.DeepEqual(asked, want) {
+		t.Errorf("asked %v; want %v (the last hour)", asked, want)
+	}
+	// The OHLCV route's paging parameters mean nothing here: a cursor would quietly shrink the range.
+	for _, q := range []string{"symbol=acme", "symbol=ACME&window=2m", "symbol=ACME&from=2026-01-01T00:00:00Z",
+		"symbol=ACME&limit=10", "symbol=ACME&cursor=MjAyNi0xMi0wMVQxMDowMDowMFo"} {
+		if rec := c.do(t, h, http.MethodGet, "/api/v1/marketdata/quality?"+q, nil); rec.Code != 400 {
+			t.Errorf("%s: %d; want 400", q, rec.Code)
+		}
+	}
+	f.setErr(fmt.Errorf("%w: from must be before to", quality.ErrInvalidSpec))
+	if rec := c.do(t, h, http.MethodGet, "/api/v1/marketdata/quality?symbol=ACME", nil); rec.Code != 400 {
+		t.Errorf("spec the check rejects: %d; want 400, not a retryable 503", rec.Code)
+	}
+	f.setErr(errors.New("timescaledb down"))
+	if rec := c.do(t, h, http.MethodGet, "/api/v1/marketdata/quality?symbol=ACME", nil); rec.Code != 503 {
+		t.Errorf("source down: %d; want 503", rec.Code)
+	}
+	if rec := c.do(t, newMarketRouter(t, nil), http.MethodGet, "/api/v1/marketdata/quality?symbol=ACME", nil); rec.Code != 503 {
+		t.Errorf("no market data configured: %d; want 503", rec.Code)
+	}
 }
 
 func newMarketRouter(t *testing.T, md MarketData) http.Handler {

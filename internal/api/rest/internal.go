@@ -178,7 +178,7 @@ func (h *handlers) record(ctx context.Context, q persistence.Querier, ref intern
 		return toTask(v), err
 	case internalread.KindAttempt:
 		v, err := h.runs.AttemptRepo.Get(ctx, q, ref.ID)
-		return toAttempt(v), err
+		return toInternalAttempt(v), err
 	case internalread.KindDefinition:
 		v, err := h.runs.DefRepo.Get(ctx, q, ref.ID)
 		return toWorkflow(v), err
@@ -331,7 +331,7 @@ func (h *handlers) irTaskAttempts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.writeFacts(w, r, internalread.SourcePostgres, toItems(views, func(v persistence.AttemptView) (internalread.Ref, any) {
-		return internalread.AttemptRef(v.ID), toAttempt(v)
+		return internalread.AttemptRef(v.ID), toInternalAttempt(v)
 	}), "")
 }
 

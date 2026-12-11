@@ -57,14 +57,17 @@ func toTask(v persistence.TaskView) taskResponse {
 	}
 }
 
-// attemptResponse is the Attempt schema. The fencing token and idempotency key are internal to
-// the worker protocol and not exposed.
+// attemptResponse is the Attempt schema. The idempotency key is internal to the worker protocol
+// and not exposed. The fencing token is shown on /api/v1 (07.02): it is a sequence number, not a
+// credential, and the worker RPCs that present it need a worker's key. /internal/v1 leaves it out
+// (toInternalAttempt): its redactor masks every *token key.
 type attemptResponse struct {
 	ID              string              `json:"id"`
 	TaskID          string              `json:"task_id"`
 	AttemptNumber   int                 `json:"attempt_number"`
 	WorkerID        string              `json:"worker_id,omitempty"`
 	Status          model.AttemptStatus `json:"status"`
+	FencingToken    *int64              `json:"fencing_token,omitempty"`
 	StartedAt       time.Time           `json:"started_at"`
 	DeadlineAt      time.Time           `json:"deadline_at"`
 	LastHeartbeatAt *time.Time          `json:"last_heartbeat_at,omitempty"`
@@ -78,10 +81,17 @@ type attemptResponse struct {
 func toAttempt(v persistence.AttemptView) attemptResponse {
 	return attemptResponse{
 		ID: v.ID, TaskID: v.TaskID, AttemptNumber: v.AttemptNumber, WorkerID: v.WorkerID, Status: v.Status,
-		StartedAt: v.StartedAt.UTC(), DeadlineAt: v.DeadlineAt.UTC(), LastHeartbeatAt: utc(v.LastHeartbeatAt),
+		FencingToken: &v.FencingToken, StartedAt: v.StartedAt.UTC(), DeadlineAt: v.DeadlineAt.UTC(), LastHeartbeatAt: utc(v.LastHeartbeatAt),
 		FinishedAt: utc(v.FinishedAt), ErrorCode: v.ErrorCode, ErrorMessage: v.ErrorMessage,
 		Retryable: v.Retryable, Result: v.Result,
 	}
+}
+
+// toInternalAttempt is toAttempt without the fencing token, for /internal/v1.
+func toInternalAttempt(v persistence.AttemptView) attemptResponse {
+	a := toAttempt(v)
+	a.FencingToken = nil
+	return a
 }
 
 // eventResponse is the Event schema.

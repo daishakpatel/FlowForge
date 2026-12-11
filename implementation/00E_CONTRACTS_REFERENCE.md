@@ -376,6 +376,7 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_WEB_API_URL` (07.01) | `http://127.0.0.1:8080` | `web/vite.config.ts`: the API the dashboard's dev and preview servers proxy `/api` to (local dev only) |
 | `FF_WEB_API_UPSTREAM` (07.01) | `http://api:8080` | `deploy/docker/Dockerfile.web`: the API nginx proxies `/api` to |
 | `FF_WEB_E2E_KEY` / `FF_WEB_E2E_BASE_URL` (07.01) | unset (smoke test skipped) / the Vite dev server | `web/e2e` (Playwright only): an operator or admin key for the smoke flow (`make web-e2e` passes the dev Compose admin key); a dashboard already running to test instead |
+| `FF_WEB_E2E_COMPOSE` / `FF_WEB_E2E_SCREENSHOTS` / `FF_WEB_E2E_MD_PAUSE` / `FF_WEB_E2E_MD_RESUME` (07.02) | unset (the chaos and market-data specs skip; no screenshots) | `web/e2e` (Playwright only): the Compose command the cluster chaos tests kill and restart services with (e.g. `docker compose --profile core --profile raft`); a folder for the guide's screenshots; shell commands that pause and resume a market-data processor |
 
 Config precedence: defaults < config file (optional `FF_CONFIG_FILE`) < env. Secrets never logged (§ redaction). Loader, file format and validation rules: `docs/configuration.md` (task 01.03).
 
@@ -432,12 +433,13 @@ Auth: `authorization: Bearer <worker token>` metadata (role `worker`). Stale tok
 | GET | `/api/v1/runs` (filters: status, workflow, since, until, cursor) ; `/api/v1/runs/{run_id}` | viewer |
 | POST | `/api/v1/runs/{run_id}/cancel` `…/pause` `…/resume` `…/retry` `…/rerun` | operator |
 | GET | `/api/v1/runs/{run_id}/tasks` (`?include_superseded=true`: every rerun generation; default head instances only, 03.06) ; `/api/v1/runs/{run_id}/events` | viewer |
-| GET | `/api/v1/tasks/{task_id}` ; `/attempts` ; `/api/v1/attempts/{attempt_id}/logs` | viewer |
+| GET | `/api/v1/tasks/{task_id}` ; `/attempts` ; `/api/v1/attempts/{attempt_id}/logs` (since 07.02 an `/api/v1` attempt carries its `fencing_token`, a sequence number and not a credential; `/internal/v1` attempts omit it) | viewer |
 | GET | `/api/v1/workers` ; `/api/v1/cluster/status` | viewer |
 | CRUD | `/api/v1/triggers` | admin (read: viewer) |
 | GET/POST | `/api/v1/approvals` ; `/api/v1/approvals/{id}` ; `POST …/{id}/approve|reject` | viewer / operator |
 | POST/GET | `/api/v1/investigations` ; `/{id}` (proxy to AI + record) | operator / viewer |
 | GET | `/api/v1/marketdata/ohlcv` ; `/freshness` ; `/lag` ; `/symbols` ; `/pipeline` (05.09) | viewer |
+| GET | `/api/v1/marketdata/quality?symbol=&window=&from=&to=` → the 05.09 quality check's report on one symbol (07.02; the Market Data page; ≤ 7 days, the last hour by default; 503 without market data) | viewer |
 | GET | `/internal/v1/marketdata/ohlcv` ; `/symbols` ; `/freshness` ; `/lag` ; `/pipeline` (05.09; at most 200 rows over 24 h; since 06.02 in the internal envelope below) | ai-readonly |
 | CRUD | `/api/v1/api-keys` | admin |
 | GET | `/api/v1/me` → `{key_id, name, role}` of the calling key (07.01; the dashboard's login and navigation) | viewer |

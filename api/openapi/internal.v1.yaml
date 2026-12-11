@@ -522,6 +522,11 @@ components:
         attempt_number: {type: integer, minimum: 1}
         worker_id: {type: string}
         status: {$ref: '#/components/schemas/AttemptStatus'}
+        fencing_token:
+          type: integer
+          format: int64
+          description: >-
+            The attempt's fencing token (07.02): a completion counts only with this token while the attempt is RUNNING (ADR-005), so a newer attempt's larger token fences out an older one. Sent on /api/v1 only: /internal/v1 attempts never carry it (its redactor masks *token keys).
         started_at: {type: string, format: date-time}
         deadline_at: {type: string, format: date-time}
         last_heartbeat_at: {type: string, format: date-time}

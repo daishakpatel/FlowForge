@@ -383,6 +383,8 @@ func TestContract_API(t *testing.T) {
 	want(t, code, 200, "attempts")
 	if a := decodeBody[listResponse[attemptResponse]](t, body); len(a.Items) != 1 || a.Items[0].Status != "RUNNING" {
 		t.Errorf("attempts = %+v", a.Items)
+	} else if tok := a.Items[0].FencingToken; tok == nil || *tok <= 0 { // 07.02: the attempt timeline shows it
+		t.Errorf("attempt fencing_token = %v; want the attempt's token", tok)
 	}
 	code, _, _ = do("GET", "/api/v1/tasks/task_missing/attempts", nil)
 	want(t, code, 404, "attempts of a missing task")

@@ -48,6 +48,7 @@ func routeACL() map[string]string {
 		"GET /api/v1/marketdata/freshness":              auth.RoleViewer,
 		"GET /api/v1/marketdata/lag":                    auth.RoleViewer,
 		"GET /api/v1/marketdata/pipeline":               auth.RoleViewer,
+		"GET /api/v1/marketdata/quality":                auth.RoleViewer,
 		"GET /internal/v1/marketdata/ohlcv":             auth.RoleAIReadonly,
 		"GET /internal/v1/marketdata/symbols":           auth.RoleAIReadonly,
 		"GET /internal/v1/marketdata/freshness":         auth.RoleAIReadonly,

@@ -227,4 +227,14 @@ func TestServiceAndQuality_ReadTheStoredWindows(t *testing.T) {
 		len(stale) != 1 || stale[0].Message != "no tick" || len(only(quality.KindStaleness, "ACME")) != 0 {
 		t.Errorf("quality report %+v; want 7 of 20 windows, ACME's 3-window gap from minute 4, NONE stale with no tick", r)
 	}
+
+	// The API's quality route (07.02) runs the same check through the service, as of now: ACME's
+	// last tick is 50 minutes old, so it is stale too, and the report fails.
+	q, err := svc.Quality(t.Context(), "ACME", domain.Window1m, base, base.Add(10*time.Minute))
+	qr := func(k quality.Kind) int {
+		return len(slices.DeleteFunc(slices.Clone(q.Findings), func(f quality.Finding) bool { return f.Kind != k }))
+	}
+	if err != nil || q.Expected != 10 || q.Present != 7 || q.Passed || qr(quality.KindGap) != 1 || qr(quality.KindStaleness) != 1 {
+		t.Errorf("Service.Quality %+v, %v; want 7 of 10 windows, one gap, ACME stale, not passed", q, err)
+	}
 }

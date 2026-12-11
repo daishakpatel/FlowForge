@@ -12,6 +12,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/logging"
 	"github.com/daishakpatel/flowforge/internal/stream/domain"
 	"github.com/daishakpatel/flowforge/internal/stream/monitor"
+	"github.com/daishakpatel/flowforge/internal/stream/quality"
 )
 
 // MarketData is what the /marketdata routes read (task 05.09); *monitor.Service implements it.
@@ -22,6 +23,12 @@ type MarketData interface {
 	Freshness(ctx context.Context) (monitor.Freshness, error)
 	Lag(ctx context.Context) (monitor.Lag, error)
 	Pipeline(ctx context.Context) (monitor.Pipeline, []error)
+}
+
+// MarketQuality runs the data-quality check for GET /api/v1/marketdata/quality (07.02);
+// *monitor.Service implements it. A MarketData without it answers that route 503.
+type MarketQuality interface {
+	Quality(ctx context.Context, symbol string, size domain.WindowSize, from, to time.Time) (quality.Report, error)
 }
 
 // mdLimits bound a market-data route: rows per page, the time range, and freshness's top-N.
@@ -211,6 +218,44 @@ func (h *handlers) mdPipeline(w http.ResponseWriter, r *http.Request) {
 	p, errs := h.md.Pipeline(r.Context())
 	logPipelineErrors(r.Context(), errs)
 	writeJSON(w, http.StatusOK, p)
+}
+
+// mdQuality serves GET /api/v1/marketdata/quality?symbol&window&from&to: the quality check on one
+// symbol's windows, the last hour by default, with the OHLCV route's parameter rules.
+func (h *handlers) mdQuality(l mdLimits) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !h.marketData(w, r) {
+			return
+		}
+		mq, ok := h.md.(MarketQuality)
+		if !ok {
+			writeError(w, r, apperrors.Unavailable("the quality check is not configured", mdRetryAfter, nil))
+			return
+		}
+		// ohlcvQuery also takes the OHLCV paging parameters; here a cursor would shrink the range.
+		if v := r.URL.Query(); v.Has("cursor") || v.Has("limit") {
+			writeError(w, r, apperrors.InvalidArgument("the quality check takes symbol, window, from and to only"))
+			return
+		}
+		q, err := ohlcvQuery(r, h.clock.Now(), l)
+		if err != nil {
+			writeError(w, r, err)
+			return
+		}
+		rep, err := mq.Quality(r.Context(), q.Symbol, q.Size, q.From, q.To)
+		if errors.Is(err, quality.ErrInvalidSpec) {
+			writeError(w, r, apperrors.InvalidArgument(err.Error()))
+			return
+		}
+		if err != nil {
+			writeError(w, r, mdUnavailable(r.Context(), err))
+			return
+		}
+		if rep.Findings == nil {
+			rep.Findings = []quality.Finding{} // the schema's findings is an array, never null
+		}
+		writeJSON(w, http.StatusOK, rep)
+	}
 }
 
 func logPipelineErrors(ctx context.Context, errs []error) {

@@ -815,6 +815,31 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/marketdata/quality:
+    get:
+      operationId: getMarketQuality
+      summary: The data-quality check on one symbol's windows, the last hour by default (07.02)
+      description: >-
+        Runs the 05.09 quality check (completeness, gaps, staleness, anomalies) with its default
+        thresholds and all-day trading hours, over at most 7 days. The DLQ and duplicate ratios are
+        not included; getMarketPipeline has the processor's counters. 503 without market data.
+      parameters:
+        - {$ref: '#/components/parameters/MdSymbol'}
+        - {$ref: '#/components/parameters/MdWindow'}
+        - {$ref: '#/components/parameters/MdFrom'}
+        - {$ref: '#/components/parameters/MdTo'}
+      responses:
+        '200':
+          description: The report; passed is false when any finding is critical.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MarketQuality'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
   # Approvals and AI reports (task 06.06): the AI proposes, an operator approves, FlowForge
   # executes (ADR-015/ADR-018). The AI service never calls these routes (ai-readonly cannot).
   /api/v1/approvals:
@@ -1690,6 +1715,13 @@ components:
         attempt_number: {type: integer, minimum: 1}
         worker_id: {type: string}
         status: {$ref: '#/components/schemas/AttemptStatus'}
+        fencing_token:
+          type: integer
+          format: int64
+          description: >-
+            The attempt's fencing token (07.02): a completion counts only with this token while the
+            attempt is RUNNING (ADR-005), so a newer attempt's larger token fences out an older one.
+            Sent on /api/v1 only: /internal/v1 attempts never carry it (its redactor masks *token keys).
         started_at: {type: string, format: date-time}
         deadline_at: {type: string, format: date-time}
         last_heartbeat_at: {type: string, format: date-time}
@@ -1904,6 +1936,31 @@ components:
           type: array
           items: {$ref: '#/components/schemas/MarketWindow'}
         next_cursor: {$ref: '#/components/schemas/NextCursor'}
+    MarketQuality:
+      type: object
+      additionalProperties: false
+      required: [passed, expected_windows, present_windows, completeness, findings]
+      properties:
+        passed: {type: boolean, description: 'False when any finding is critical.'}
+        expected_windows: {type: integer}
+        present_windows: {type: integer}
+        completeness: {type: number, description: 'present / expected; 1 when no window is expected.'}
+        findings:
+          type: array
+          description: Most severe first, then by kind and symbol.
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, severity, message, value, threshold]
+            properties:
+              kind: {type: string, enum: [completeness, gap, staleness, anomalies, dlq_ratio, duplicate_ratio]}
+              severity: {type: string, enum: [critical, warning, info]}
+              symbol: {type: string, description: 'Absent for the whole feed.'}
+              message: {type: string}
+              value: {type: number, description: 'The measured value (windows, seconds, ratio or count).'}
+              threshold: {type: number, description: 'The limit it broke.'}
+              from: {type: string, format: date-time, description: "A gap's first missing window."}
+              to: {type: string, format: date-time, description: "The end of a gap's last missing window."}
     MarketSymbolList:
       type: object
       additionalProperties: false

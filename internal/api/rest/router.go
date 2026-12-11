@@ -169,6 +169,7 @@ func NewRouter(d Deps) (chi.Router, error) {
 			r.Get("/marketdata/freshness", h.mdFreshness(publicMD))
 			r.Get("/marketdata/lag", h.mdLag)
 			r.Get("/marketdata/pipeline", h.mdPipeline)
+			r.Get("/marketdata/quality", h.mdQuality(publicMD))
 			r.Get("/approvals", h.listApprovals)
 			r.Get("/approvals/{approval_id}", h.getApproval)
 			r.Post("/approvals/{approval_id}/approve", h.approve)
