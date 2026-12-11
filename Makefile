@@ -20,7 +20,7 @@ PROFILE               := core streaming# override on the command line (make dev-
 COMPOSE               := docker compose $(addprefix --profile ,$(PROFILE))
 KAFKA_TOPICS_FILE     ?= deploy/kafka/topics.yaml
 
-.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai lint lint-selftest test-fault-raft test-fault-streaming fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline clean dev-up dev-down dev-reset psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down
+.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai lint lint-selftest test-fault-raft test-fault-streaming fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline web-install web-lint web-test web-build web-dev web-api web-api-check web-e2e clean dev-up dev-down dev-reset psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -117,6 +117,35 @@ ai-eval: ## AI service: the evaluation suite in mock mode; fails when a metric r
 ai-eval-baseline: ## AI service: rewrite eval/baseline.json and docs/testing/ai-eval-report.md from the mock suite
 	$(AIOPS) python -m aiops.eval.run --mode mock --out eval/baseline.json
 	$(AIOPS) python -m aiops.eval.report eval/baseline.json --thresholds eval/thresholds.yaml --out ../../docs/testing/ai-eval-report.md
+
+# The dashboard (web/, task 07.01, docs/architecture/web-ui.md): npm runs everything from package-lock.json.
+WEB := npm --prefix web
+# The dev Compose admin key (docker-compose.yml, FF_ADMIN_BOOTSTRAP_KEY); dev-only, never a real key.
+FF_WEB_E2E_KEY ?= ff_devcompose27_ZGV2LW9ubHktY29tcG9zZS1hZG1pbi1rZXktMDQuMDc
+
+web-install: ## Dashboard: install the pinned npm dependencies (npm ci)
+	$(WEB) ci
+
+web-lint: ## Dashboard: eslint, prettier --check and tsc (strict)
+	$(WEB) run lint
+
+web-test: ## Dashboard: Vitest unit and component tests (no network)
+	$(WEB) test
+
+web-build: ## Dashboard: production build into web/dist; prints the bundle sizes
+	$(WEB) run build
+
+web-dev: ## Dashboard: vite dev server on :5173, /api proxied to FF_WEB_API_URL (default 127.0.0.1:8080)
+	$(WEB) run dev
+
+web-api: ## Dashboard: regenerate web/src/api/schema.d.ts from api/openapi/flowforge.v1.yaml
+	$(WEB) run gen:api
+
+web-api-check: web-api ## Dashboard: fail if the generated API types differ from what is committed (CI drift check)
+	git diff --exit-code -- web/src/api/schema.d.ts
+
+web-e2e: ## Dashboard: Playwright smoke flow against a live control plane (`make failover-up` first)
+	FF_WEB_E2E_KEY=$(FF_WEB_E2E_KEY) $(WEB) run e2e
 
 lint: ## golangci-lint (formatters + linters, incl. boundary rules)
 	@golangci-lint --version | grep -q " $(GOLANGCI_LINT_VERSION) " || echo "lint: warning: expected golangci-lint $(GOLANGCI_LINT_VERSION) (see docs/decisions/versions.md)"

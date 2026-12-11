@@ -1,0 +1,40 @@
+# The dashboard's nginx site (Dockerfile.web). ${FF_WEB_API_UPSTREAM} is filled in at start.
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    # Scripts and styles come only from this origin; the API is same-origin through the proxy below.
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" always;
+
+    # The SSE stream: no buffering, so each event reaches the browser as it is sent; a long read
+    # timeout, as the API sends a keep-alive comment every 15 s.
+    location = /api/v1/events/stream {
+        proxy_pass ${FF_WEB_API_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 1h;
+    }
+
+    location /api/ {
+        proxy_pass ${FF_WEB_API_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    # Built assets have content hashes in their names. Caching is set with `expires`, not
+    # add_header: an add_header in a location drops the server-level security headers above.
+    location /assets/ {
+        expires 1y;
+    }
+
+    # Every other path is a client route: serve the app, revalidated on every load.
+    location / {
+        try_files $uri /index.html;
+        expires -1;
+    }
+}

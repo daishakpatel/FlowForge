@@ -99,6 +99,23 @@ jobs:
       - run: make ai-eval # the evaluation gate (06.07): fails when a metric regresses past eval/thresholds.yaml
       - run: make ai-test-integration
 
+  # The dashboard (07.01): lint and strict types, unit and component tests, the generated API types'
+  # drift check, and the production build with its bundle sizes in the log. The Playwright smoke
+  # flow needs a live control plane and runs locally (make failover-up web-e2e).
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.21.0" # docs/decisions/versions.md
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: make web-install
+      - run: make web-lint web-test web-api-check
+      - run: make web-build
+
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 30 # above go test -timeout=20m, so a hang dumps goroutines and logs upload
