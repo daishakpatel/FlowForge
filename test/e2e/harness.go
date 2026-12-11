@@ -75,7 +75,8 @@ type Harness struct {
 // Proc is one subprocess. Restart reuses its name, ports and environment.
 type Proc struct {
 	Name     string
-	bin      string
+	bin      string   // a binary in bin/, or an absolute path (startCommand)
+	args     []string // its arguments (startCommand)
 	env      []string
 	httpAddr string // serves /readyz
 	logPath  string
@@ -297,7 +298,14 @@ func (h *Harness) StartAll(workers, capacity int) (api, sched *Proc, ws []*Proc)
 
 func (h *Harness) start(name, bin, httpAddr string, env map[string]string) *Proc {
 	h.t.Helper()
-	p := &Proc{Name: name, bin: bin, env: common(env), httpAddr: httpAddr, logPath: filepath.Join(h.logDir, name+".log")}
+	return h.startCommand(name, bin, nil, httpAddr, env)
+}
+
+// startCommand starts path (a binary in bin/, or an absolute path) with args, waits for /readyz on
+// httpAddr, and leaves Kill, Pause and the cleanup to apply to it.
+func (h *Harness) startCommand(name, path string, args []string, httpAddr string, env map[string]string) *Proc {
+	h.t.Helper()
+	p := &Proc{Name: name, bin: path, args: args, env: common(env), httpAddr: httpAddr, logPath: filepath.Join(h.logDir, name+".log")}
 	h.mu.Lock()
 	h.procs = append(h.procs, p)
 	h.mu.Unlock()
@@ -320,7 +328,11 @@ func (h *Harness) spawn(p *Proc) chan struct{} {
 	}
 	_, _ = fmt.Fprintf(f, "=== e2e: start %s at %s\n", p.Name, time.Now().Format(time.RFC3339Nano))
 	// Not tied to a context: the process outlives this call and ends through Kill or Stop.
-	cmd := exec.CommandContext(context.Background(), filepath.Join(binDir, p.bin)) //nolint:gosec // a binary this suite built
+	path := p.bin
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(binDir, p.bin)
+	}
+	cmd := exec.CommandContext(context.Background(), path, p.args...) //nolint:gosec // a binary this suite built, or startCommand's
 	cmd.Env, cmd.Stdout, cmd.Stderr = p.env, f, f
 	if err := cmd.Start(); err != nil {
 		_ = f.Close()
