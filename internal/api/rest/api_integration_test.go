@@ -7,6 +7,8 @@ import (
 	crand "crypto/rand"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -21,6 +23,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/api/auth"
 	"github.com/daishakpatel/flowforge/internal/api/service"
 	"github.com/daishakpatel/flowforge/internal/api/sse"
+	"github.com/daishakpatel/flowforge/internal/approvals"
 	"github.com/daishakpatel/flowforge/internal/clock"
 	"github.com/daishakpatel/flowforge/internal/config"
 	"github.com/daishakpatel/flowforge/internal/events"
@@ -114,6 +117,11 @@ func newAPIEnv(t *testing.T) *apiEnv {
 	deps.MarketData = &fakeMarketData{} // 05.09: the handlers' contract; the monitor has its own integration tests
 	deps.Triggers = &service.TriggerService{
 		DB: pool, Triggers: pg.NewTriggerRepo(g), DefRepo: runs.DefRepo, RunRepo: runs.RunRepo, Runs: runs, Clock: clock.Real{},
+	}
+	deps.Approvals = &approvals.Service{ // 06.06
+		DB: pool, Tx: runs.Tx, Repo: pg.NewApprovalRepo(g), Events: rec, Clock: clock.Real{},
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Exec:   &approvals.Executor{Runs: approvals.RunControl{Svc: runs, Defs: runs.DefRepo, DB: pool}, Clock: clock.Real{}},
 	}
 	raw, err := NewRouter(deps)
 	if err != nil {
@@ -449,7 +457,8 @@ func TestContract_API(t *testing.T) {
 		want(t, c.do(t, limited, s.method, s.samplePath(), nil, e.bearer(caller)...).Code, 429, what+" rate limited")
 	}
 
-	exerciseMarketData(t, c, e) // 05.09, while the keys still authenticate
+	exerciseMarketData(t, c, e)       // 05.09, while the keys still authenticate
+	exerciseApprovals(t, c, e, false) // 06.06
 
 	// Postgres gone: /readyz is 503 with Retry-After, /healthz stays 200, writes are 503.
 	dropDatabase(t, e.db)
@@ -465,6 +474,7 @@ func TestContract_API(t *testing.T) {
 		t.Errorf("write with the database gone = %d (Retry-After %q), want 503 with Retry-After", code, h.Get("Retry-After"))
 	}
 
+	exerciseApprovals(t, c, e, true)
 	exerciseMarketData(t, c, e) // 05.09
 	code, _, _ = do("GET", "/internal/v1/db/health", nil, e.bearer(auth.RoleAIReadonly)...)
 	want(t, code, 503, "internal db health with the database gone")

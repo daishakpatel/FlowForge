@@ -801,6 +801,152 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/Error'}
+  # Approvals and AI reports (task 06.06): the AI proposes, an operator approves, FlowForge
+  # executes (ADR-015/ADR-018). The AI service never calls these routes (ai-readonly cannot).
+  /api/v1/approvals:
+    get:
+      operationId: listApprovals
+      summary: Approval requests made from AI proposals, newest first (viewer)
+      description: >-
+        A PENDING request whose expires_at has passed is EXPIRED (approval.decided) before the list
+        is read.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - {name: status, in: query, schema: {type: string, enum: [PENDING, APPROVED, REJECTED, EXECUTED, FAILED, EXPIRED]}}
+        - {name: run_id, in: query, schema: {type: string}}
+        - {name: investigation_id, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: One page of approval requests.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalList'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/approvals/{approval_id}:
+    get:
+      operationId: getApproval
+      summary: One approval request (viewer)
+      parameters:
+        - $ref: '#/components/parameters/ApprovalID'
+      responses:
+        '200':
+          description: The approval request.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Approval'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/approvals/{approval_id}/approve:
+    post:
+      operationId: approveApproval
+      summary: Approve a PENDING request and execute it (operator)
+      description: >-
+        Moves the request to APPROVED (approval.decided), then executes it through the executor's
+        allow-list (retry_task, replay_range, manual_check, none), which first checks the current
+        state of what it touches, and records the outcome: EXECUTED, or FAILED with
+        execution_result.error saying why (approval.executed). Nothing is retried automatically.
+        Approving a request that is APPROVED, EXECUTED or FAILED already returns it unchanged and
+        executes nothing; a REJECTED or EXPIRED one is 409 INVALID_STATE. The body and its reason
+        are optional.
+      parameters:
+        - $ref: '#/components/parameters/ApprovalID'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ApprovalDecision'}
+      responses:
+        '200':
+          description: The request as recorded after execution.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Approval'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/approvals/{approval_id}/reject:
+    post:
+      operationId: rejectApproval
+      summary: Reject a PENDING request (operator)
+      description: >-
+        A reason (1 to 1000 characters) is required. Rejecting a REJECTED request returns it
+        unchanged; any other status is 409 INVALID_STATE.
+      parameters:
+        - $ref: '#/components/parameters/ApprovalID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ApprovalDecision'}
+      responses:
+        '200':
+          description: The request, REJECTED.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Approval'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/investigations:
+    get:
+      operationId: listInvestigations
+      summary: Stored AI reports, newest first (viewer)
+      description: >-
+        One per AI_INVESTIGATION task that succeeded, stored when the task completed.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - {name: run_id, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: One page of reports.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InvestigationList'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/investigations/{investigation_id}:
+    get:
+      operationId: getInvestigation
+      summary: One stored AI report (viewer)
+      parameters:
+        - {name: investigation_id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: The report.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Investigation'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
   # The internal read API (task 06.02): GET only, role ai-readonly. Every response is redacted
   # and bounded, is sent with Cache-Control: no-store, and carries evidence refs that
   # GET /internal/v1/evidence/{ref} resolves. Any other method on these routes is 403.
@@ -1103,6 +1249,11 @@ components:
       in: path
       required: true
       schema: {type: string}
+    ApprovalID:
+      name: approval_id
+      in: path
+      required: true
+      schema: {type: string}
     Limit:
       name: limit
       in: query
@@ -1397,6 +1548,66 @@ components:
         last_fired_at: {type: string, format: date-time}
         created_by: {type: string}
         created_at: {type: string, format: date-time}
+    Approval:
+      type: object
+      additionalProperties: false
+      description: An approval request made from one AI proposal (00E §2 approval_requests).
+      required: [id, run_id, investigation_id, proposal_index, action_type, proposal, risk, status, requested_by,
+        requested_at, expires_at, decided_at, decided_by, decision_reason, executed_at, execution_result]
+      properties:
+        id: {type: string}
+        run_id: {type: string}
+        investigation_id: {type: string}
+        proposal_index: {type: integer, minimum: 0, description: The proposal's index in the report.}
+        action_type: {type: string, enum: [retry_task, replay_range, manual_check, none, cancel_run, escalate]}
+        proposal: {description: 'The proposal as the report gave it: action_type, params, risk, rationale, evidence_refs.'}
+        risk: {type: string, enum: [low, medium, high]}
+        status: {type: string, enum: [PENDING, APPROVED, REJECTED, EXECUTED, FAILED, EXPIRED]}
+        requested_by: {type: string}
+        requested_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        decided_at: {type: [string, 'null'], format: date-time}
+        decided_by: {type: [string, 'null'], description: The deciding key id; null for EXPIRED.}
+        decision_reason: {type: [string, 'null']}
+        executed_at: {type: [string, 'null'], format: date-time}
+        execution_result: {type: [object, 'null'], description: 'What the executor did (EXECUTED) or {error} (FAILED); null before.'}
+    ApprovalList:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Approval'}
+        next_cursor: {$ref: '#/components/schemas/NextCursor'}
+    ApprovalDecision:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: {type: string, maxLength: 1000}
+    Investigation:
+      type: object
+      additionalProperties: false
+      description: A stored AI report (00E §2 investigations).
+      required: [id, run_id, task_id, question, status, result, created_at, completed_at]
+      properties:
+        id: {type: string}
+        run_id: {type: [string, 'null']}
+        task_id: {type: [string, 'null'], description: The AI_INVESTIGATION task that produced it.}
+        question: {type: string}
+        status: {type: string, enum: [completed, insufficient_evidence, failed]}
+        result: {description: The InvestigationResult (00E §10).}
+        created_at: {type: string, format: date-time}
+        completed_at: {type: [string, 'null'], format: date-time}
+    InvestigationList:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Investigation'}
+        next_cursor: {$ref: '#/components/schemas/NextCursor'}
     TriggerList:
       type: object
       additionalProperties: false

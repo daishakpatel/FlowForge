@@ -31,6 +31,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/api/rest"
 	"github.com/daishakpatel/flowforge/internal/api/service"
 	"github.com/daishakpatel/flowforge/internal/api/sse"
+	"github.com/daishakpatel/flowforge/internal/approvals"
 	"github.com/daishakpatel/flowforge/internal/clock"
 	"github.com/daishakpatel/flowforge/internal/config"
 	"github.com/daishakpatel/flowforge/internal/events"
@@ -128,6 +129,12 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		AttemptRepo: pg.NewAttemptRepo(gen, rec), EventRepo: pg.EventRepo{},
 		RunControl: pg.RunControlRepo{}, Notify: pg.SchedulerRepo{}, Clock: clock.Real{}, CancelGrace: cfg.CancelGrace,
 	}
+	// Task 06.06: AI reports become approval requests when their task completes (the worker API's
+	// result hook) and approved ones run through the executor's allow-list.
+	approvalSvc := &approvals.Service{
+		DB: pool, Tx: txm, Repo: pg.NewApprovalRepo(gen), Events: rec, Clock: clock.Real{}, Logger: logger,
+		Exec: &approvals.Executor{Runs: approvals.RunControl{Svc: runService, Defs: defs, DB: pool}, Clock: clock.Real{}},
+	}
 	redactor, err := internalread.NewRedactor(cfg.RedactPatterns()) // the patterns were validated by config.Load
 	if err != nil {
 		return err
@@ -147,6 +154,7 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		MarketData: md,
 		// The internal read API for the AI tools (task 06.02).
 		AIReadRateLimitRPS: float64(cfg.AIReadRateLimitRPS), Redactor: redactor, DBStat: pool.Stat,
+		Approvals: approvalSvc,
 		Ready: func(ctx context.Context) error {
 			if err := pool.Ping(ctx); err != nil {
 				return err
@@ -158,7 +166,7 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		return err
 	}
 
-	grpcSrv, waker, err := newWorkerServer(reg, authn, gen, logger, pool, txm, rec, leases, cfg)
+	grpcSrv, waker, err := newWorkerServer(reg, authn, gen, logger, pool, txm, rec, leases, approvalSvc, cfg)
 	if err != nil {
 		return err
 	}
@@ -238,7 +246,8 @@ func checkSchema(ctx context.Context, dsn config.Secret) error {
 // WorkerService with the default seams, the lease provider FF_COORDINATION selects (04.07), and
 // the LISTEN waker on its own connection.
 func newWorkerServer(reg *obs.Registry, authn auth.Authenticator, gen ids.Generator, logger *slog.Logger,
-	pool *pgxpool.Pool, txm *pg.TxManager, rec *events.Recorder, leases workerapi.LeaseProvider, cfg config.API) (*grpc.Server, *workerapi.Waker, error) {
+	pool *pgxpool.Pool, txm *pg.TxManager, rec *events.Recorder, leases workerapi.LeaseProvider, results workerapi.ResultHook,
+	cfg config.API) (*grpc.Server, *workerapi.Waker, error) {
 	ic, err := workerapi.NewInterceptors(reg, authn, gen, logger, clock.Real{})
 	if err != nil {
 		return nil, nil, err
@@ -257,8 +266,8 @@ func newWorkerServer(reg *obs.Registry, authn auth.Authenticator, gen ids.Genera
 		DB: pool, Tx: txm, Tasks: tasks, Attempts: pg.NewAttemptRepo(gen, rec), Workers: pg.WorkerRepo{},
 		Logs: pg.TaskLogRepo{}, Outcomes: retryHandler(tasks, gen, rec), Cancels: workerapi.RunCancelSource{DB: pool, Runs: pg.RunControlRepo{}},
 		Leases: leases, Events: rec,
-		Waker: waker, Wake: pg.SchedulerRepo{}, Clock: clock.Real{}, LeaseTTL: cfg.WorkerLeaseTTL, HeartbeatInterval: cfg.WorkerHeartbeat,
-		StaleRejections: stale.WithLabelValues(),
+		Waker: waker, Wake: pg.SchedulerRepo{}, Results: results, Clock: clock.Real{}, LeaseTTL: cfg.WorkerLeaseTTL,
+		HeartbeatInterval: cfg.WorkerHeartbeat, StaleRejections: stale.WithLabelValues(),
 	}
 	srv := grpc.NewServer(
 		grpc.MaxRecvMsgSize(maxGRPCMessage), grpc.MaxSendMsgSize(maxGRPCMessage),

@@ -68,6 +68,9 @@ type Deps struct {
 	AIReadRateLimitRPS float64
 	Redactor           *internalread.Redactor
 	DBStat             func() *pgxpool.Stat
+
+	// Task 06.06: approvals and stored AI reports; nil answers 503.
+	Approvals Approvals
 }
 
 type handlers struct {
@@ -87,6 +90,7 @@ type handlers struct {
 	md        MarketData
 	red       *internalread.Redactor
 	dbStat    func() *pgxpool.Stat
+	approvals Approvals
 }
 
 // NewRouter builds the API router. Every request passes RequestID → Recover → Logging →
@@ -105,7 +109,7 @@ func NewRouter(d Deps) (chi.Router, error) {
 	}
 	h := &handlers{workflows: d.Workflows, runs: d.Runs, db: d.DB, tx: d.Tx, keys: d.APIKeys, auth: d.Auth, clock: d.Clock,
 		workers: d.Workers, logs: d.Logs, leaseTTL: d.WorkerLeaseTTL, events: d.Events, triggers: d.Triggers, cluster: d.Cluster, md: d.MarketData,
-		red: d.Redactor, dbStat: d.DBStat}
+		red: d.Redactor, dbStat: d.DBStat, approvals: d.Approvals}
 	if h.red == nil {
 		h.red, _ = internalread.NewRedactor(nil) // no patterns, no error
 	}
@@ -164,6 +168,12 @@ func NewRouter(d Deps) (chi.Router, error) {
 			r.Get("/marketdata/freshness", h.mdFreshness(publicMD))
 			r.Get("/marketdata/lag", h.mdLag)
 			r.Get("/marketdata/pipeline", h.mdPipeline)
+			r.Get("/approvals", h.listApprovals)
+			r.Get("/approvals/{approval_id}", h.getApproval)
+			r.Post("/approvals/{approval_id}/approve", h.approve)
+			r.Post("/approvals/{approval_id}/reject", h.reject)
+			r.Get("/investigations", h.listInvestigations)
+			r.Get("/investigations/{investigation_id}", h.getInvestigation)
 		})
 	})
 	// The internal read API for the AI tools (task 06.02): GET only, role ai-readonly, redacted
