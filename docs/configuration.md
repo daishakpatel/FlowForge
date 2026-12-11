@@ -136,6 +136,7 @@ Not read through `internal/config`:
 - `FF_FAILPOINTS`: read by `internal/testutil/failpoint` in test builds with the tag `failpoint` only; `name=error|panic` items arm crash-consistency failpoints ([recovery](architecture/recovery.md)). Production builds ignore it.
 - `AI_*`, `FF_AI_SERVICE_KEY`: the Python AI service's own settings, read by `aiops.core.config.Settings` ([below](#ai-service)).
 - `FF_WEB_API_URL`, `FF_WEB_API_UPSTREAM`, `FF_WEB_E2E_KEY`, `FF_WEB_E2E_BASE_URL`: the dashboard's tooling (07.01): the API the Vite dev server proxies to, the API the `Dockerfile.web` nginx proxies to, and the Playwright smoke flow's key and target ([web dashboard](architecture/web-ui.md)).
+- `FF_WEB_E2E_COMPOSE`, `FF_WEB_E2E_SCREENSHOTS`, `FF_WEB_E2E_MD_PAUSE`, `FF_WEB_E2E_MD_RESUME`: the 07.02 Playwright specs, tooling only. The Compose command the cluster chaos tests kill and restart `scheduler-N` and `worker-N` with (unset: those tests skip); a folder to save the dashboard guide's screenshots in; and the shell commands that pause and resume a market-data processor (unset: `marketdata.spec` skips, as in Compose, which runs no processor).
 
 ## AI service
 
