@@ -45,29 +45,39 @@ func IsTerminalRun(s model.RunStatus) bool {
 //   - Any task not terminal: RUNNING.
 //   - Otherwise every failure must be handled. A FAILED or TIMED_OUT task is handled when a task
 //     that depends on it directly, with run_if on_failure, always or expr, SUCCEEDED. A
-//     CANCELLED task is never handled.
+//     CANCELLED task is never handled. An AI_INVESTIGATION dependent never handles a failure
+//     (06.06): it diagnoses, so the failure it SUCCEEDED on is investigated instead.
 //   - No unhandled failure: SUCCEEDED. Otherwise NEEDS_ATTENTION under the needs_attention
-//     policy, else FAILED.
+//     policy or when every unhandled failure is investigated (an operator decides on its
+//     proposals), else FAILED.
 func DeriveRunStatus(tasks []TaskView, onFailure model.OnFailure) model.RunStatus {
-	handled := map[string]bool{}
+	handled, investigated := map[string]bool{}, map[string]bool{}
 	for _, t := range tasks {
 		if !IsTerminalTask(t.Status) {
 			return model.RunRunning
 		}
 		if t.Status == model.TaskSucceeded && t.RunIf != model.RunIfOnSuccess {
+			// An AI investigation diagnoses a failure but does not remediate it (06.06): the
+			// failure stays unhandled, and the run waits for an operator instead of failing.
+			mark := handled
+			if t.Type == model.TaskTypeAIInvestigation {
+				mark = investigated
+			}
 			for _, dep := range t.DependsOn {
-				handled[dep] = true
+				mark[dep] = true
 			}
 		}
 	}
+	status := model.RunSucceeded
 	for _, t := range tasks {
 		failed := t.Status == model.TaskFailed || t.Status == model.TaskTimedOut
 		if t.Status == model.TaskCancelled || (failed && !handled[t.Key]) {
-			if onFailure == model.OnFailureNeedsAttention {
-				return model.RunNeedsAttention
+			if onFailure == model.OnFailureNeedsAttention || (failed && investigated[t.Key]) {
+				status = model.RunNeedsAttention
+				continue
 			}
 			return model.RunFailed
 		}
 	}
-	return model.RunSucceeded
+	return status
 }

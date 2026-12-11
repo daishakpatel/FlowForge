@@ -191,6 +191,18 @@ ALTER TABLE outbox                                   -- task 05.08: publish atte
   ADD COLUMN permanent_attempts integer NOT NULL DEFAULT 0 CHECK (permanent_attempts >= 0), -- of those, the permanent ones
   ADD COLUMN last_error         text,
   ADD COLUMN dead_at            timestamptz;                 -- dead-lettered to flowforge.dlq; published_at is set too
+
+-- 0006_ai_approvals.sql
+ALTER TABLE approval_requests                        -- task 06.06: AI proposals awaiting a decision
+  DROP CONSTRAINT approval_requests_action_type_check,
+  ADD CONSTRAINT approval_requests_action_type_check
+    CHECK (action_type IN ('retry_task','replay_range','manual_check','none','cancel_run','escalate')),
+  ADD COLUMN proposal_index integer NOT NULL DEFAULT 0 CHECK (proposal_index >= 0),
+  ADD COLUMN requested_by   text    NOT NULL DEFAULT 'ai',
+  ADD CONSTRAINT approval_requests_proposal_key UNIQUE (investigation_id, proposal_index);
+CREATE INDEX approval_requests_status_idx ON approval_requests (status, requested_at DESC, id DESC);
+CREATE INDEX approval_requests_run_idx ON approval_requests (run_id);
+CREATE INDEX investigations_run_idx ON investigations (run_id, created_at DESC);
 ```
 
 Indexing/retention: `workflow_events`, `task_logs`, `outbox` (published) are pruned by a leader-run retention job (task 03.07) — defaults 30 d / 14 d / 3 d.
@@ -226,7 +238,7 @@ Indexing/retention: `workflow_events`, `task_logs`, `outbox` (published) are pru
 CREATED → RUNNING (first task queued) → SUCCEEDED (all tasks SUCCEEDED or SKIPPED, no non-handled failure) | FAILED (a task failed with no `on_failure` branch handling it, or workflow timeout) | CANCELLED | NEEDS_ATTENTION (an `AI_INVESTIGATION`/approval is pending or workflow policy `on_failure: needs_attention`). RUNNING ⇄ PAUSED. NEEDS_ATTENTION → RUNNING (rerun/approval executed) | FAILED | CANCELLED. CREATED → CANCELLED and PAUSED → CANCELLED (cancel, 03.05); PAUSED → FAILED (workflow timeout while paused, 03.05). FAILED → RUNNING (remediation rerun, ADR-008, 03.06): clears `completed_at`, event `run.resumed`.
 
 ### 3.4 `run_if` semantics
-`on_success` (all deps SUCCEEDED), `on_failure` (≥1 dep FAILED/TIMED_OUT, all deps terminal), `always` (all deps terminal), `expr` (all deps terminal and boolean expression over `tasks.<key>.status|result` evaluates true; expression grammar in task 03.06, `docs/architecture/templating-and-rerun.md`; it may also read `run.input`, and `tasks.<key>` must be an ancestor, validated as issue `INVALID_REFERENCE`). A failed task whose failure is "handled" by at least one `on_failure`/`always` dependent does not by itself fail the run; the run result is FAILED iff some terminal-failed task has no handling dependent that SUCCEEDED.
+`on_success` (all deps SUCCEEDED), `on_failure` (≥1 dep FAILED/TIMED_OUT, all deps terminal), `always` (all deps terminal), `expr` (all deps terminal and boolean expression over `tasks.<key>.status|result` evaluates true; expression grammar in task 03.06, `docs/architecture/templating-and-rerun.md`; it may also read `run.input`, and `tasks.<key>` must be an ancestor, validated as issue `INVALID_REFERENCE`). A failed task whose failure is "handled" by at least one `on_failure`/`always` dependent does not by itself fail the run; the run result is FAILED iff some terminal-failed task has no handling dependent that SUCCEEDED. Refined by 06.06: an `AI_INVESTIGATION` dependent never handles a failure (it diagnoses, it does not remediate); a FAILED/TIMED_OUT task left unhandled but with an `AI_INVESTIGATION` dependent that SUCCEEDED makes the run NEEDS_ATTENTION instead of FAILED (an operator decides on the report's proposals), unless another unhandled failure or a CANCELLED task fails the run.
 
 ### 3.5 Workflow definition JSON (v1)
 
@@ -429,6 +441,8 @@ Auth: `authorization: Bearer <worker token>` metadata (role `worker`). Stale tok
 | GET | `/healthz` `/readyz` `/metrics` `/openapi.json` | none (metrics: network-restricted) |
 | GET | `/internal/v1/runs/{id}` `/runs/{id}/tasks` `/tasks/{id}/attempts` `/attempts/{id}/logs` `/workers/{id}` `/cluster/status` `/runs?since=&until=&status=&workflow=` | ai-readonly |
 | GET | added by 06.02: `/internal/v1/runs/{id}/events` `/workers` `/kafka/lag` `/db/health` `/definitions/{name}` `/evidence/{ref}` | ai-readonly |
+
+Approvals and AI reports (06.06; `docs/architecture/ai-approvals.md`): `GET /approvals?status=&run_id=&investigation_id=` and `GET /approvals/{approval_id}` → `Approval{id, run_id, investigation_id, proposal_index, action_type, proposal, risk, status, requested_by, requested_at, expires_at, decided_at, decided_by, decision_reason, executed_at, execution_result}`; `POST /approvals/{approval_id}/approve` `{reason?}` approves a PENDING request and executes it at once, answering 200 with the request as recorded afterwards (`EXECUTED`, or `FAILED` with `execution_result.error` when the executor refused it); a transient execution error (database, deadline) records nothing and answers 503 `UNAVAILABLE` with `Retry-After: 60`, leaving the request `APPROVED`; approving an `APPROVED` request again executes it once it has been `APPROVED` over 60 s (claimed by a conditional update), and otherwise returns it unchanged, as does approving an `EXECUTED`/`FAILED` one; `POST …/reject` `{reason}` (required, ≤ 1000 characters); deciding a REJECTED/EXPIRED request (or approving a REJECTED one) is 409 `INVALID_STATE`. A PENDING request expires 24 h after it was made (`EXPIRED`, recorded as `approval.decided`), checked whenever approvals are read or decided. `GET /investigations?run_id=` and `GET /investigations/{investigation_id}` (viewer) serve the stored reports, `Investigation{id, run_id, task_id, question, status, result, created_at, completed_at}`; `POST /investigations` (the operator proxy to the AI service) is not built yet. The `AI_INVESTIGATION` task result keeps `{investigation_id, status, summary, report_ref, approval_ids[], skipped_proposals[]?, report_error?}`; the attempt keeps the worker's full result. Only `retry_task`, `replay_range`, `manual_check` and `none` become requests; `retry_task` `{task_id}` reruns that task when the run is FAILED/NEEDS_ATTENTION and the task is its current FAILED/TIMED_OUT row; `replay_range` `{from, to, symbols?}` (≤ 24 h) starts the `market-data-replay` workflow with the approval as idempotency key; the others are acknowledged. Task error codes of `AI_INVESTIGATION`: `AI_UNAVAILABLE` (retryable), `AI_TIMEOUT` (retryable), `AI_REQUEST_REJECTED`, `AI_REPORT_TOO_LARGE`, `AI_INVESTIGATION_FAILED` (the investigation ended `failed`), `INVALID_INPUT`. A rerun (03.06) also replaces a succeeded `AI_INVESTIGATION` below the rerun tasks, so a new failure gets a new report.
 
 `GET /api/v1/cluster/status` (04.07) → `{coordination: local|raft, scheduler: {leader_id, epoch, since, fenced_epoch}, raft: null | {available, leader_id, term, commit_index, nodes: [{id, addr, reachable, match_index, lag}]}, workers: {alive}, fetched_at}`; a part whose source is down is `null` (`raft.available` false), never an error. The `/internal/v1/cluster/status` alias is mounted by 06.02.
 

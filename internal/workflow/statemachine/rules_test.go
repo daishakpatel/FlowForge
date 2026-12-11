@@ -13,6 +13,13 @@ func view(key string, status model.TaskStatus, runIf model.RunIf, deps ...string
 	return TaskView{Key: key, Status: status, RunIf: runIf, DependsOn: deps}
 }
 
+// aiView is an AI_INVESTIGATION task (06.06): it diagnoses, so it never handles a failure.
+func aiView(key string, status model.TaskStatus, runIf model.RunIf, deps ...string) TaskView {
+	v := view(key, status, runIf, deps...)
+	v.Type = model.TaskTypeAIInvestigation
+	return v
+}
+
 type evalFunc func(string, []TaskView) (bool, error)
 
 func (f evalFunc) Evaluate(expr string, deps []TaskView) (bool, error) { return f(expr, deps) }
@@ -118,6 +125,18 @@ func TestDeriveRunStatus(t *testing.T) {
 		{"skipped tasks only", []TaskView{view("a", ok, model.RunIfOnSuccess), view("b", model.TaskSkipped, model.RunIfOnFailure, "a")}, model.OnFailureFail, model.RunSucceeded},
 		{"cancelled task", []TaskView{view("a", model.TaskCancelled, model.RunIfOnSuccess)}, model.OnFailureFail, model.RunFailed},
 		{"no tasks", nil, model.OnFailureFail, model.RunSucceeded},
+		{"investigated failure needs attention", []TaskView{
+			view("check", fail, model.RunIfOnSuccess), view("publish", model.TaskSkipped, model.RunIfOnSuccess, "check"),
+			aiView("investigate", ok, model.RunIfOnFailure, "check")}, model.OnFailureFail, model.RunNeedsAttention},
+		{"investigated failure, needs_attention policy", []TaskView{
+			view("check", fail, model.RunIfOnSuccess), aiView("investigate", ok, model.RunIfOnFailure, "check")}, model.OnFailureNeedsAttention, model.RunNeedsAttention},
+		{"investigation failed too", []TaskView{
+			view("check", fail, model.RunIfOnSuccess), aiView("investigate", fail, model.RunIfOnFailure, "check")}, model.OnFailureFail, model.RunFailed},
+		{"investigated and handled", []TaskView{
+			view("check", fail, model.RunIfOnSuccess), aiView("investigate", ok, model.RunIfOnFailure, "check"),
+			view("fallback", ok, model.RunIfOnFailure, "check")}, model.OnFailureFail, model.RunSucceeded},
+		{"investigation on success path", []TaskView{
+			view("check", ok, model.RunIfOnSuccess), aiView("investigate", ok, model.RunIfAlways, "check")}, model.OnFailureFail, model.RunSucceeded},
 	}
 	for _, tt := range tests {
 		if got := DeriveRunStatus(tt.tasks, tt.policy); got != tt.want {

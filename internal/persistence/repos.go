@@ -474,3 +474,61 @@ type NewTaskLog struct {
 	Message                  string
 	Fields                   json.RawMessage // a JSON object or nil
 }
+
+// ApprovalRepo stores AI reports (investigations) and the approval requests made from their
+// proposals (task 06.06). Status changes are conditional updates (ADR-020); the approvals
+// service records the approval.* events in the same transaction.
+type ApprovalRepo interface {
+	// UpsertInvestigation stores a report; an existing id keeps its first row (idempotent).
+	UpsertInvestigation(ctx context.Context, q Querier, inv NewInvestigation) (InvestigationView, error)
+	GetInvestigation(ctx context.Context, q Querier, id string) (InvestigationView, error)
+	// ListInvestigations returns one keyset page, newest first, optionally one run's.
+	ListInvestigations(ctx context.Context, q Querier, runID string, page Page) ([]InvestigationView, string, error)
+	// InsertApproval creates the request for one proposal; false when (investigation, index)
+	// has one already.
+	InsertApproval(ctx context.Context, q Querier, a NewApproval) (ApprovalView, bool, error)
+	GetApproval(ctx context.Context, q Querier, id string) (ApprovalView, error)
+	// ListApprovals returns one keyset page, newest first.
+	ListApprovals(ctx context.Context, q Querier, f ApprovalFilter, page Page) ([]ApprovalView, string, error)
+	// Decide moves a PENDING request unexpired at now to status (APPROVED or REJECTED); false
+	// when it was not PENDING or had expired.
+	Decide(ctx context.Context, q Querier, id, status, by, reason string, now time.Time) (ApprovalView, bool, error)
+	// Reclaim claims an APPROVED request decided before cutoff for execution again (decided_at
+	// becomes now); false when it is not APPROVED or was decided since.
+	Reclaim(ctx context.Context, q Querier, id string, cutoff, now time.Time) (ApprovalView, bool, error)
+	// Expire moves up to limit PENDING requests past their expiry at now to EXPIRED.
+	Expire(ctx context.Context, q Querier, now time.Time, limit int) ([]ApprovalView, error)
+	// Finish moves an APPROVED request to status (EXECUTED or FAILED) with result; false when
+	// it was not APPROVED.
+	Finish(ctx context.Context, q Querier, id, status string, result json.RawMessage, now time.Time) (ApprovalView, bool, error)
+}
+
+// NewInvestigation is the input of ApprovalRepo.UpsertInvestigation.
+type NewInvestigation struct {
+	ID          string
+	RunID       string
+	TaskID      string
+	Question    string
+	Status      string
+	Result      json.RawMessage
+	CompletedAt time.Time
+}
+
+// NewApproval is the input of ApprovalRepo.InsertApproval.
+type NewApproval struct {
+	RunID           string
+	InvestigationID string
+	ProposalIndex   int
+	ActionType      string
+	Proposal        json.RawMessage
+	Risk            string
+	ExpiresAt       time.Time
+	RequestedBy     string
+}
+
+// ApprovalFilter narrows ListApprovals; empty fields match everything.
+type ApprovalFilter struct {
+	Status          string
+	RunID           string
+	InvestigationID string
+}

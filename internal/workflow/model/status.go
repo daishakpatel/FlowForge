@@ -81,6 +81,12 @@ const (
 	OnFailureNeedsAttention OnFailure = "needs_attention"
 )
 
+// TaskTypeAIInvestigation is the task type of an AI investigation (task 06.06). It diagnoses a
+// failure without remediating it, so its success does not handle the failures it depends on
+// (statemachine.DeriveRunStatus), and the API stores its report when it succeeds
+// (approvals.Service.TaskResult).
+const TaskTypeAIInvestigation = "AI_INVESTIGATION"
+
 // RetryStrategy selects how retry delays grow (FR-WF-07).
 type RetryStrategy string
 

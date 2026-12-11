@@ -11,6 +11,7 @@ import (
 // TaskView is the part of a task row the pure rules need.
 type TaskView struct {
 	Key       string // task_key
+	Type      string // the task type; DeriveRunStatus treats AI_INVESTIGATION specially
 	Status    model.TaskStatus
 	RunIf     model.RunIf
 	RunIfExpr string

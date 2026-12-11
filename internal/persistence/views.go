@@ -64,7 +64,7 @@ type TaskView struct {
 // State returns the view the pure statemachine rules (EvaluateReadiness, DeriveRunStatus) take.
 func (t TaskView) State() statemachine.TaskView {
 	return statemachine.TaskView{
-		Key: t.Key, Status: t.Status, RunIf: t.RunIf, RunIfExpr: t.RunIfExpr,
+		Key: t.Key, Type: t.Type, Status: t.Status, RunIf: t.RunIf, RunIfExpr: t.RunIfExpr,
 		DependsOn: t.DependsOn, Result: t.Result,
 	}
 }
@@ -198,4 +198,36 @@ type TriggerView struct {
 	LastFiredAt     *time.Time
 	CreatedBy       string
 	CreatedAt       time.Time
+}
+
+// InvestigationView is a stored AI report (task 06.06, 00E §2 investigations).
+type InvestigationView struct {
+	ID          string
+	RunID       string
+	TaskID      string
+	Question    string
+	Status      string          // the report's: completed, insufficient_evidence or failed
+	Result      json.RawMessage // the InvestigationResult (00E §10)
+	CreatedAt   time.Time
+	CompletedAt *time.Time
+}
+
+// ApprovalView is a stored approval request (task 06.06, 00E §2 approval_requests).
+type ApprovalView struct {
+	ID              string
+	RunID           string
+	InvestigationID string
+	ProposalIndex   int
+	ActionType      string
+	Proposal        json.RawMessage // the proposal as the report gave it
+	Risk            string
+	Status          string
+	RequestedBy     string
+	RequestedAt     time.Time
+	ExpiresAt       time.Time
+	DecidedAt       *time.Time
+	DecidedBy       string
+	DecisionReason  string
+	ExecutedAt      *time.Time
+	ExecutionResult json.RawMessage
 }

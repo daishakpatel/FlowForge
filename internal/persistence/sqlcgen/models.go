@@ -35,6 +35,8 @@ type ApprovalRequest struct {
 	DecisionReason  pgtype.Text
 	ExecutedAt      pgtype.Timestamptz
 	ExecutionResult []byte
+	ProposalIndex   int32
+	RequestedBy     string
 }
 
 type AuditLog struct {

@@ -53,7 +53,16 @@ func TestPlanRerun(t *testing.T) {
 		t.Errorf("retry = %v; want %v", got, want)
 	}
 
+	// An AI investigation below the target is rerun although it succeeded: its report was about
+	// the failure being rerun, so a new failure needs a new one (06.06).
 	rows := marketData()
+	rows[4].Type = model.TaskTypeAIInvestigation
+	wantAI := []string{"quality-check", "ai-investigate", "publish", "publish-2", "archive"}
+	if got := planKeys(t, rows, "quality-check"); !slices.Equal(got, wantAI) {
+		t.Errorf("rerun with an AI investigation below = %v; want %v", got, wantAI)
+	}
+
+	rows = marketData()
 	rows[3].Status = model.TaskCancelled
 	if got := planKeys(t, rows, "quality-check"); !slices.Equal(got, want) {
 		t.Errorf("rerun of a CANCELLED task = %v; want %v", got, want)

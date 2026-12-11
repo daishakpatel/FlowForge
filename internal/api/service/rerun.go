@@ -37,8 +37,9 @@ type RerunParams struct {
 // the ids of the task rows it created, in creation order.
 //
 // In one transaction it inserts a new PENDING row for each target task and for every descendant
-// head task that did not succeed, each superseding the row it replaces (supersedes_task_id).
-// The originals stay as they are, so history is immutable. Descendants that SUCCEEDED are kept.
+// head task that did not succeed (or is an AI_INVESTIGATION, whose report was about the failure),
+// each superseding the row it replaces (supersedes_task_id).
+// The originals stay as they are, so history is immutable. Other descendants that SUCCEEDED are kept.
 // The run moves back to RUNNING (completed_at cleared, the workflow deadline restarted) with a
 // run.resumed event listing the superseded and new rows and the reason, and the scheduler is
 // woken; it then treats the new rows like any other head tasks.
@@ -190,12 +191,13 @@ func planRerun(heads []persistence.TaskView, keys []string) ([]persistence.TaskV
 	}
 	// Walk every descendant, succeeded ones included: what lies below a kept task still depends on
 	// the targets.
+	// A succeeded AI investigation is rerun too: its report was about the failure being rerun (06.06).
 	seen := map[string]bool{}
 	for queue := slices.Clone(targets); len(queue) > 0; queue = queue[1:] {
 		for _, c := range children[queue[0]] {
 			if !seen[c] {
 				seen[c] = true
-				pick[c] = pick[c] || byKey[c].Status != model.TaskSucceeded
+				pick[c] = pick[c] || byKey[c].Status != model.TaskSucceeded || byKey[c].Type == model.TaskTypeAIInvestigation
 				queue = append(queue, c)
 			}
 		}
