@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useId, type FormEvent } from "react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { RUN_STATUSES, api, type RunFilters, type RunStatus } from "../api/client";
 import { Empty, ErrorState, Loading, StatusBadge, Time } from "../components/ui";
 import { Pager, useCursorPages } from "./definitions";
@@ -127,95 +127,6 @@ function RunsList() {
           <Pager page={pages.page} nextCursor={q.data.next_cursor} onNext={pages.next} onPrev={pages.prev} />
         </>
       )}
-    </section>
-  );
-}
-
-export function RunDetailPage() {
-  const { runId = "" } = useParams();
-  const run = useQuery({ queryKey: ["run", runId], queryFn: () => api.getRun(runId) });
-  const tasks = useQuery({ queryKey: ["run", runId, "tasks"], queryFn: () => api.listRunTasks(runId) });
-  if (run.isPending) return <Loading label="Loading the run" />;
-  if (run.isError) return <ErrorState error={run.error} onRetry={() => void run.refetch()} />;
-  const r = run.data;
-  return (
-    <section>
-      <p className="crumbs">
-        <Link to="/runs">Runs</Link> / <code>{r.id}</code>
-      </p>
-      <div className="heading-row">
-        <h1>
-          Run <code>{r.id}</code>
-        </h1>
-        <StatusBadge status={r.status} />
-      </div>
-      <dl className="facts">
-        <dt>Definition</dt>
-        <dd>
-          <Link to={`/definitions/${encodeURIComponent(r.definition_id)}`}>
-            <code>{r.definition_id}</code>
-          </Link>
-        </dd>
-        <dt>Created</dt>
-        <dd>
-          <Time value={r.created_at} /> by <code>{r.created_by}</code>
-        </dd>
-        <dt>Started</dt>
-        <dd>
-          <Time value={r.started_at ?? undefined} />
-        </dd>
-        <dt>Completed</dt>
-        <dd>
-          <Time value={r.completed_at ?? undefined} />
-        </dd>
-        {r.cancel_requested && (
-          <>
-            <dt>Cancel</dt>
-            <dd>requested</dd>
-          </>
-        )}
-      </dl>
-      <h2>Tasks</h2>
-      {tasks.isPending ? (
-        <Loading label="Loading tasks" />
-      ) : tasks.isError ? (
-        <ErrorState error={tasks.error} onRetry={() => void tasks.refetch()} />
-      ) : tasks.data.items.length === 0 ? (
-        <Empty title="This run has no tasks yet." />
-      ) : (
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Task</th>
-              <th scope="col">Type</th>
-              <th scope="col">Status</th>
-              <th scope="col">Attempts</th>
-              <th scope="col">Depends on</th>
-              <th scope="col">Updated</th>
-            </tr>
-          </thead>
-          <tbody>
-            {tasks.data.items.map((t) => (
-              <tr key={t.id}>
-                <td>
-                  <code>{t.task_key}</code>
-                </td>
-                <td>{t.task_type}</td>
-                <td>
-                  <StatusBadge status={t.status} />
-                </td>
-                <td>{t.attempt_count}</td>
-                <td>{t.depends_on.length ? t.depends_on.join(", ") : <span className="muted">—</span>}</td>
-                <td>
-                  <Time value={t.updated_at} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <h2>Input</h2>
-      <pre className="code">{JSON.stringify(r.input, null, 2)}</pre>
     </section>
   );
 }

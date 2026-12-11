@@ -12,6 +12,20 @@ export type RunStatus = Schemas["RunStatus"];
 export type Task = Schemas["Task"];
 export type TaskList = Schemas["TaskList"];
 export type TaskStatus = Schemas["TaskStatus"];
+export type Attempt = Schemas["Attempt"];
+export type AttemptList = Schemas["AttemptList"];
+export type LogLine = Schemas["LogLine"];
+export type LogLineList = Schemas["LogLineList"];
+export type RerunResponse = Schemas["RerunResponse"];
+export type Worker = Schemas["Worker"];
+export type WorkerList = Schemas["WorkerList"];
+export type ClusterStatus = Schemas["ClusterStatus"];
+export type MarketFreshness = Schemas["MarketFreshness"];
+export type MarketPipeline = Schemas["MarketPipeline"];
+export type MarketWindowList = Schemas["MarketWindowList"];
+export type MarketSymbolList = Schemas["MarketSymbolList"];
+export type MarketQuality = Schemas["MarketQuality"];
+export type WindowSize = "1m" | "5m";
 
 export const RUN_STATUSES: readonly RunStatus[] = [
   "CREATED",
@@ -136,9 +150,55 @@ export const api = {
       query: { limit: PAGE, cursor, status: f.status, workflow: f.workflow, since: f.since, until: f.until },
     }),
   getRun: (runId: string) => request<Run>("GET", path("/api/v1/runs/{run_id}", { run_id: runId })),
-  // shortcut: one page of 200 tasks; a larger run's table is cut there until 07.02 pages it.
+  // Every generation of every task (the route is not paginated), so the DAG can group reruns.
   listRunTasks: (runId: string) =>
     request<TaskList>("GET", path("/api/v1/runs/{run_id}/tasks", { run_id: runId }), {
-      query: { limit: 200 },
+      query: { include_superseded: "true" },
     }),
+  listTaskAttempts: (taskId: string) =>
+    request<AttemptList>("GET", path("/api/v1/tasks/{task_id}/attempts", { task_id: taskId })),
+  listAttemptLogs: (attemptId: string, afterId?: number) =>
+    request<LogLineList>("GET", path("/api/v1/attempts/{attempt_id}/logs", { attempt_id: attemptId }), {
+      query: { after_id: afterId, limit: 200 },
+    }),
+
+  // Run actions (operator). Only start-run stores Idempotency-Key, so the key only marks one
+  // confirmation: a repeated pause or cancel returns the run unchanged, but a repeated resume is
+  // INVALID_STATE and a repeated retry or rerun 409; the dialog shows that error, and the run's
+  // refetch shows its real state.
+  cancelRun: (runId: string, key: string) => action<Run>("/api/v1/runs/{run_id}/cancel", runId, key),
+  pauseRun: (runId: string, key: string) => action<Run>("/api/v1/runs/{run_id}/pause", runId, key),
+  resumeRun: (runId: string, key: string) => action<Run>("/api/v1/runs/{run_id}/resume", runId, key),
+  retryRun: (runId: string, reason: string, key: string) =>
+    action<RerunResponse>("/api/v1/runs/{run_id}/retry", runId, key, { reason }),
+  rerunTasks: (runId: string, taskKeys: string[], reason: string, key: string) =>
+    action<RerunResponse>("/api/v1/runs/{run_id}/rerun", runId, key, { task_ids: taskKeys, reason }),
+
+  listWorkers: () => request<WorkerList>("GET", path("/api/v1/workers")),
+  getClusterStatus: () => request<ClusterStatus>("GET", path("/api/v1/cluster/status")),
+
+  listMarketSymbols: () => request<MarketSymbolList>("GET", path("/api/v1/marketdata/symbols")),
+  listMarketWindows: (symbol: string, window: WindowSize, from: string, cursor?: string) =>
+    request<MarketWindowList>("GET", path("/api/v1/marketdata/ohlcv"), {
+      query: { symbol, window, from, cursor, limit: 1000 },
+    }),
+  getMarketFreshness: (top: number) =>
+    request<MarketFreshness>("GET", path("/api/v1/marketdata/freshness"), { query: { top } }),
+  getMarketPipeline: () => request<MarketPipeline>("GET", path("/api/v1/marketdata/pipeline")),
+  getMarketQuality: (symbol: string, window: WindowSize, from: string) =>
+    request<MarketQuality>("GET", path("/api/v1/marketdata/quality"), { query: { symbol, window, from } }),
 };
+
+type ActionPath =
+  | "/api/v1/runs/{run_id}/cancel"
+  | "/api/v1/runs/{run_id}/pause"
+  | "/api/v1/runs/{run_id}/resume"
+  | "/api/v1/runs/{run_id}/retry"
+  | "/api/v1/runs/{run_id}/rerun";
+
+function action<T>(template: ActionPath, runId: string, key: string, body?: unknown): Promise<T> {
+  return request<T>("POST", path(template, { run_id: runId }), {
+    body,
+    headers: { "Idempotency-Key": key },
+  });
+}

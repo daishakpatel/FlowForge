@@ -4,7 +4,9 @@ import { Layout } from "./components/Layout";
 import { Empty, RouteError } from "./components/ui";
 import { DefinitionDetailPage, DefinitionsPage } from "./pages/definitions";
 import { Placeholder, SettingsPage } from "./pages/misc";
-import { RunDetailPage, RunsPage } from "./pages/runs";
+import { ClusterPage } from "./pages/Cluster/ClusterPage";
+import { MarketDataPage } from "./pages/MarketData/MarketDataPage";
+import { RunsPage } from "./pages/runs";
 
 /** routes is the whole route tree; every page sits under an error boundary with a retry. */
 export const routes: RouteObject[] = [
@@ -21,13 +23,30 @@ export const routes: RouteObject[] = [
             children: [
               { index: true, element: <Navigate to="/runs" replace /> },
               { path: "runs", element: <RunsPage /> },
-              { path: "runs/:runId", element: <RunDetailPage /> },
+              // The run page carries React Flow and dagre, so it loads on first use (its own chunk).
+              {
+                path: "runs/:runId",
+                lazy: async () => ({
+                  Component: (await import("./pages/RunDetail/RunDetailPage")).RunDetailPage,
+                }),
+              },
               { path: "definitions", element: <DefinitionsPage /> },
               { path: "definitions/:id", element: <DefinitionDetailPage /> },
-              { path: "cluster", element: <Placeholder title="Workers & Cluster" task="07.02" /> },
-              { path: "market-data", element: <Placeholder title="Market Data" task="07.02" /> },
+              { path: "cluster", element: <ClusterPage /> },
+              { path: "market-data", element: <MarketDataPage /> },
               { path: "ai", element: <Placeholder title="AI" task="07.03" /> },
               { path: "settings", element: <SettingsPage /> },
+              // Development builds only: the Playwright suite compares the page with the API here.
+              ...(import.meta.env.DEV
+                ? [
+                    {
+                      path: "debug/state-diff/:runId",
+                      lazy: async () => ({
+                        Component: (await import("./pages/RunDetail/StateDiffPage")).StateDiffPage,
+                      }),
+                    },
+                  ]
+                : []),
               { path: "*", element: <Empty title="Page not found." /> },
             ],
           },

@@ -77,11 +77,20 @@ const TONE: Record<string, string> = {
   RETRY_WAIT: "warn",
   RUNNING: "info",
   QUEUED: "info",
+  ABANDONED: "warn",
+  ACTIVE: "ok",
+  LOST: "bad",
+  DEREGISTERED: "muted",
 };
+
+/** statusTone is the colour family of a run, task, attempt or worker status. */
+export function statusTone(status: string): string {
+  return TONE[status] ?? "neutral";
+}
 
 /** StatusBadge renders a run or task status as text with a colour; the text carries the meaning. */
 export function StatusBadge({ status }: { status: string }) {
-  return <span className={`badge badge-${TONE[status] ?? "neutral"}`}>{status}</span>;
+  return <span className={`badge badge-${statusTone(status)}`}>{status}</span>;
 }
 
 export function Time({ value }: { value: string | undefined }) {

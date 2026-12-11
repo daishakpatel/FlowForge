@@ -15,6 +15,11 @@ export function invalidateFor(qc: QueryClient, e: Envelope): void {
   if (e.event_type.startsWith("run.") || e.event_type.startsWith("task.")) {
     void qc.invalidateQueries({ queryKey: ["runs"] });
   }
+  if (e.event_type.startsWith("worker.") || e.event_type.startsWith("scheduler.")) {
+    void qc.invalidateQueries({ queryKey: ["cluster"] });
+    void qc.invalidateQueries({ queryKey: ["workers"] });
+    return;
+  }
   const p = e.payload as { run_id?: unknown } | null | undefined;
   const runId = typeof p?.run_id === "string" ? p.run_id : e.correlation_id;
   if (runId?.startsWith("run_")) void qc.invalidateQueries({ queryKey: ["run", runId] });

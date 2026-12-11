@@ -2,6 +2,7 @@ import { NavLink, Outlet } from "react-router";
 import { useSession } from "../auth/session";
 import type { StreamStatus } from "../sse/stream";
 import { useEventStream } from "../sse/useEventStream";
+import { Toasts } from "./Toasts";
 
 /** NAV is the main navigation. Every page is readable by every human role; actions are gated. */
 export const NAV = [
@@ -61,6 +62,7 @@ export function Layout() {
       <main id="main" className="content" tabIndex={-1}>
         <Outlet />
       </main>
+      <Toasts />
     </div>
   );
 }

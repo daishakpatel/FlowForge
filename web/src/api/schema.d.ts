@@ -615,6 +615,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/marketdata/quality": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The data-quality check on one symbol's windows, the last hour by default (07.02)
+     * @description Runs the 05.09 quality check (completeness, gaps, staleness, anomalies) with its default thresholds and all-day trading hours, over at most 7 days. The DLQ and duplicate ratios are not included; getMarketPipeline has the processor's counters. 503 without market data.
+     */
+    get: operations["getMarketQuality"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/approvals": {
     parameters: {
       query?: never;
@@ -1335,6 +1355,11 @@ export interface components {
       attempt_number: number;
       worker_id?: string;
       status: components["schemas"]["AttemptStatus"];
+      /**
+       * Format: int64
+       * @description The attempt's fencing token (07.02): a completion counts only with this token while the attempt is RUNNING (ADR-005), so a newer attempt's larger token fences out an older one. Sent on /api/v1 only: /internal/v1 attempts never carry it (its redactor masks *token keys).
+       */
+      fencing_token?: number;
       /** Format: date-time */
       started_at: string;
       /** Format: date-time */
@@ -1530,6 +1555,38 @@ export interface components {
     MarketWindowList: {
       items: components["schemas"]["MarketWindow"][];
       next_cursor: components["schemas"]["NextCursor"];
+    };
+    MarketQuality: {
+      /** @description False when any finding is critical. */
+      passed: boolean;
+      expected_windows: number;
+      present_windows: number;
+      /** @description present / expected; 1 when no window is expected. */
+      completeness: number;
+      /** @description Most severe first, then by kind and symbol. */
+      findings: {
+        /** @enum {string} */
+        kind: "completeness" | "gap" | "staleness" | "anomalies" | "dlq_ratio" | "duplicate_ratio";
+        /** @enum {string} */
+        severity: "critical" | "warning" | "info";
+        /** @description Absent for the whole feed. */
+        symbol?: string;
+        message: string;
+        /** @description The measured value (windows, seconds, ratio or count). */
+        value: number;
+        /** @description The limit it broke. */
+        threshold: number;
+        /**
+         * Format: date-time
+         * @description A gap's first missing window.
+         */
+        from?: string;
+        /**
+         * Format: date-time
+         * @description The end of a gap's last missing window.
+         */
+        to?: string;
+      }[];
     };
     MarketSymbolList: {
       items: {
@@ -3000,6 +3057,41 @@ export interface operations {
           "application/json": components["schemas"]["MarketPipeline"];
         };
       };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getMarketQuality: {
+    parameters: {
+      query: {
+        /** @description An upper-case ticker such as ACME or BRK.B. */
+        symbol: components["parameters"]["MdSymbol"];
+        /** @description Window size; default 1m. */
+        window?: components["parameters"]["MdWindow"];
+        /** @description Start, inclusive (RFC 3339); default one hour before to. */
+        from?: components["parameters"]["MdFrom"];
+        /** @description End, exclusive (RFC 3339); default now. At most 7 days after from (24 h internally). */
+        to?: components["parameters"]["MdTo"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The report; passed is false when any finding is critical. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MarketQuality"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
       403: components["responses"]["Forbidden"];
       429: components["responses"]["RateLimited"];

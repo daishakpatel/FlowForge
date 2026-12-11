@@ -5,6 +5,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { configureApi, type Me } from "../api/client";
 import { routes } from "../App";
 import { STORAGE_KEY, sessionApi, useSession } from "../auth/session";
+import { attempt, task } from "../test/fixtures";
 import { must } from "../test/must";
 
 type Handler = (url: URL, init: RequestInit) => Response | Promise<Response>;
@@ -318,5 +319,346 @@ describe("runs", () => {
     expect(await screen.findByRole("cell", { name: "fetch" })).toBeInTheDocument();
     expect(screen.getByText("RUNNING")).toBeInTheDocument();
     expect(screen.getByText("SUCCEEDED")).toBeInTheDocument();
+  });
+});
+
+const CLUSTER = {
+  coordination: "raft",
+  scheduler: { leader_id: "scheduler-2", epoch: 7, since: "2026-12-01T10:00:00Z", fenced_epoch: 7 },
+  raft: {
+    available: true,
+    leader_id: 1,
+    term: 3,
+    commit_index: 120,
+    nodes: [
+      { id: 1, addr: "raft-1:7001", reachable: true, match_index: 120, lag: 0 },
+      { id: 2, addr: "raft-2:7001", reachable: true, match_index: 118, lag: 2 },
+      { id: 3, addr: "raft-3:7001", reachable: false, match_index: 90, lag: 30 },
+    ],
+  },
+  workers: { alive: 1 },
+  fetched_at: "2026-12-01T10:05:00Z",
+};
+const WORKER = (id: string, status: string) => ({
+  worker_id: id,
+  status,
+  capacity: 4,
+  active_tasks: status === "ACTIVE" ? 2 : 0,
+  task_types: ["NOOP"],
+  queues: ["default"],
+  version: "1.0.0",
+  first_seen_at: "2026-12-01T09:00:00Z",
+  last_seen_at: "2026-12-01T10:04:00Z",
+});
+
+describe("workers and cluster", () => {
+  it("shows the scheduler leader, the Raft nodes with their lag, and each worker's status", async () => {
+    signedIn();
+    fakeApi({
+      "GET /api/v1/cluster/status": () => json(200, CLUSTER),
+      "GET /api/v1/workers": () =>
+        json(200, { items: [WORKER("worker-1", "ACTIVE"), WORKER("worker-2", "LOST")], next_cursor: null }),
+    });
+    renderAt("/cluster");
+    expect(await screen.findByText("scheduler-2")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Quorum" })).toHaveTextContent("2 of 3 Raft nodes reachable");
+    const nodes = screen.getByRole("table", { name: "Raft nodes" });
+    expect(within(nodes).getByText("raft-3:7001").closest("tr")).toHaveTextContent("unreachable");
+    expect(within(nodes).getByText("raft-1:7001").closest("tr")).toHaveTextContent("leader");
+    const workers = await screen.findByRole("table", { name: "Workers" });
+    expect(within(workers).getByText("worker-2").closest("tr")).toHaveTextContent("LOST");
+  });
+
+  it("warns when the KV has no quorum", async () => {
+    signedIn();
+    fakeApi({
+      "GET /api/v1/cluster/status": () =>
+        json(200, { ...CLUSTER, raft: { ...CLUSTER.raft, available: false, leader_id: null } }),
+      "GET /api/v1/workers": () => json(200, { items: [], next_cursor: null }),
+    });
+    renderAt("/cluster");
+    expect(await screen.findByRole("status", { name: "Quorum" })).toHaveTextContent("No quorum");
+  });
+
+  it("says local coordination has no Raft", async () => {
+    signedIn();
+    fakeApi({
+      "GET /api/v1/cluster/status": () => json(200, { ...CLUSTER, coordination: "local", raft: null }),
+      "GET /api/v1/workers": () => json(200, { items: [], next_cursor: null }),
+    });
+    renderAt("/cluster");
+    expect(await screen.findByText(/local coordination/)).toBeInTheDocument();
+  });
+});
+
+const PIPELINE = {
+  lag: {
+    group: "md-processor",
+    topic: "market.ticks",
+    total: 1500,
+    partitions: [
+      { partition: 0, end_offset: 2000, committed_offset: 1000, lag: 1000 },
+      { partition: 1, end_offset: 900, committed_offset: 400, lag: 500 },
+    ],
+    fetched_at: "2026-12-01T10:05:00Z",
+  },
+  stats: {
+    inserted: 50000,
+    duplicates: 12,
+    dlq: 3,
+    late_recompute: 4,
+    late_dlq: 1,
+    batch_failures: 0,
+    queued_batches: 2,
+    backpressure: true,
+    db_write: { count: 10, sum: 0.5, buckets: null },
+  },
+  rates: { interval_seconds: 15, inserted_per_second: 250.5, duplicates_per_second: 0, dlq_per_second: 0.1 },
+  db_write_p95_seconds: 0.04,
+  fetched_at: "2026-12-01T10:05:00Z",
+};
+const FRESHNESS = {
+  latest_event_time: "2026-12-01T10:04:00Z",
+  freshness_seconds: 240,
+  symbol_count: 2,
+  symbols: [
+    { symbol: "ACME", latest_event_time: "2026-12-01T10:04:00Z", freshness_seconds: 240 },
+    { symbol: "BOLT", latest_event_time: "2026-12-01T10:04:50Z", freshness_seconds: 10 },
+  ],
+  fetched_at: "2026-12-01T10:05:00Z",
+};
+const WINDOW = (i: number) => ({
+  symbol: "ACME",
+  window_size: "1m",
+  window_start: `2026-12-01T10:0${i}:00Z`,
+  open: "10.00",
+  high: "11.50",
+  low: "9.75",
+  close: i % 2 ? "10.50" : "9.90",
+  volume: "100",
+  vwap: "10.20",
+  event_count: 12,
+  moving_avg: null,
+  volatility: null,
+  anomaly: false,
+  status: "final",
+  version: 1,
+});
+
+describe("market data", () => {
+  function marketApi(
+    pipeline: () => Response = () => json(200, PIPELINE),
+    ohlcv: Handler = () => json(200, { items: [WINDOW(1), WINDOW(2)], next_cursor: null }),
+  ) {
+    return fakeApi({
+      "GET /api/v1/marketdata/pipeline": pipeline,
+      "GET /api/v1/marketdata/freshness": () => json(200, FRESHNESS),
+      "GET /api/v1/marketdata/symbols": () =>
+        json(200, {
+          items: [
+            { symbol: "ACME", latest_window_start: "2026-12-01T10:04:00Z" },
+            { symbol: "BOLT", latest_window_start: "2026-12-01T10:04:00Z" },
+          ],
+          next_cursor: null,
+        }),
+      "GET /api/v1/marketdata/ohlcv": ohlcv,
+      "GET /api/v1/marketdata/quality": () =>
+        json(200, {
+          passed: false,
+          expected_windows: 60,
+          present_windows: 58,
+          completeness: 0.967,
+          findings: [
+            {
+              kind: "gap",
+              severity: "warning",
+              symbol: "ACME",
+              message: "2 windows missing",
+              value: 2,
+              threshold: 0,
+            },
+          ],
+        }),
+    });
+  }
+
+  it("shows lag per partition, freshness, counters, backpressure, the chart and quality", async () => {
+    signedIn();
+    const calls = marketApi();
+    renderAt("/market-data");
+    const lag = await screen.findByRole("list", { name: "Consumer lag per partition" });
+    expect(within(lag).getByText("1,000")).toBeInTheDocument();
+    expect(screen.getByText("Backpressure")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("list", { name: "Freshness per symbol, stalest first" }),
+    ).toHaveTextContent("ACME");
+    expect(await screen.findByRole("img", { name: /ACME 1m/ })).toBeInTheDocument();
+    expect(await screen.findByText(/2 windows missing/)).toBeInTheDocument();
+    const ohlcv = must(
+      calls.find((c) => c.url.pathname === "/api/v1/marketdata/ohlcv"),
+      "ohlcv call",
+    );
+    expect(ohlcv.url.searchParams.get("symbol")).toBe("ACME");
+  });
+
+  it("follows next_cursor, so a range longer than one page still ends at the newest window", async () => {
+    signedIn();
+    const calls = marketApi(undefined, (url) =>
+      url.searchParams.get("cursor") === "page2"
+        ? json(200, { items: [WINDOW(3)], next_cursor: null })
+        : json(200, { items: [WINDOW(1), WINDOW(2)], next_cursor: "page2" }),
+    );
+    renderAt("/market-data");
+    expect(await screen.findByRole("img", { name: /ACME 1m OHLCV, 3 windows/ })).toBeInTheDocument();
+    const pages = calls.filter((c) => c.url.pathname === "/api/v1/marketdata/ohlcv");
+    expect(pages.map((c) => c.url.searchParams.get("cursor"))).toEqual([null, "page2"]);
+  });
+
+  it("keeps the other panels when the pipeline source answers 503", async () => {
+    signedIn();
+    marketApi(() => envelope(503, "UNAVAILABLE", "req_md"));
+    renderAt("/market-data");
+    expect(await screen.findByText(/req_md/)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("list", { name: "Freshness per symbol, stalest first" }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers a pause for the 5 s refresh", async () => {
+    signedIn();
+    marketApi();
+    renderAt("/market-data");
+    await userEvent.click(await screen.findByRole("button", { name: "Pause refresh" }));
+    expect(screen.getByRole("button", { name: "Resume refresh" })).toBeInTheDocument();
+  });
+});
+
+describe("run detail", () => {
+  const FAILED_RUN = { ...RUN, status: "FAILED" };
+  const tasksOf =
+    (...items: unknown[]) =>
+    () =>
+      json(200, { items, next_cursor: null });
+
+  it("offers an operator the actions the run's state allows, confirmed with a reason and an idempotency key", async () => {
+    signedIn();
+    const calls = fakeApi({
+      "GET /api/v1/runs/run_1": () => json(200, FAILED_RUN),
+      "GET /api/v1/runs/run_1/tasks": tasksOf(
+        task({ task_key: "alert", status: "FAILED", attempt_count: 1 }),
+      ),
+      "POST /api/v1/runs/run_1/retry": () =>
+        json(200, { run: { ...RUN, status: "RUNNING" }, rerun_task_ids: [] }),
+    });
+    renderAt("/runs/run_1");
+    await userEvent.click(await screen.findByRole("button", { name: "Retry failed tasks" }));
+    expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Retry failed tasks?" });
+    const confirm = within(dialog).getByRole("button", { name: "Retry failed tasks" });
+    expect(confirm).toBeDisabled(); // a reason is required
+    await userEvent.type(within(dialog).getByLabelText("Reason"), "upstream fixed");
+    await userEvent.click(confirm);
+    expect(await screen.findByText("Failed tasks are running again.")).toBeInTheDocument();
+    const retry = must(
+      calls.find((c) => c.url.pathname === "/api/v1/runs/run_1/retry"),
+      "retry call",
+    );
+    expect(new Headers(retry.init.headers).get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
+    expect(JSON.parse(String(retry.init.body))).toEqual({ reason: "upstream fixed" });
+  });
+
+  it("shows a viewer no run actions", async () => {
+    signedIn({ ...ME, role: "viewer" });
+    fakeApi({
+      "GET /api/v1/runs/run_1": () => json(200, RUN),
+      "GET /api/v1/runs/run_1/tasks": tasksOf(task({ task_key: "fetch", status: "RUNNING" })),
+    });
+    renderAt("/runs/run_1");
+    expect(await screen.findByRole("cell", { name: "fetch" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel run" })).not.toBeInTheDocument();
+  });
+
+  it("opens a task's panel with its attempts, fencing tokens and log, and keeps it in the URL", async () => {
+    signedIn();
+    fakeApi({
+      "GET /api/v1/runs/run_1": () => json(200, RUN),
+      "GET /api/v1/runs/run_1/tasks": tasksOf(
+        task({ task_key: "fetch", status: "RUNNING", attempt_count: 2 }),
+      ),
+      "GET /api/v1/tasks/task_fetch/attempts": () =>
+        json(200, {
+          items: [
+            attempt({
+              attempt_number: 1,
+              status: "FAILED",
+              worker_id: "worker-1",
+              fencing_token: 41,
+              error_code: "HTTP_502",
+              finished_at: "2026-12-01T10:00:05Z",
+            }),
+            attempt({ attempt_number: 2, status: "RUNNING", worker_id: "worker-2", fencing_token: 42 }),
+          ],
+          next_cursor: null,
+        }),
+      "GET /api/v1/attempts/att_2/logs": () =>
+        json(200, {
+          items: [
+            {
+              id: 1,
+              attempt_id: "att_2",
+              ts: "2026-12-01T10:00:06Z",
+              level: "INFO",
+              message: "fetching page 3",
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const router = renderAt("/runs/run_1");
+    await userEvent.click(await screen.findByRole("button", { name: "fetch" }));
+    const panel = await screen.findByRole("complementary", { name: "Task fetch" });
+    expect(router.state.location.search).toBe("?task=fetch");
+    expect(await within(panel).findByText("HTTP_502")).toBeInTheDocument();
+    expect(within(panel).getByText("41")).toBeInTheDocument();
+    expect(within(panel).getByText("worker-2")).toBeInTheDocument();
+    expect(await within(panel).findByText("fetching page 3")).toBeInTheDocument();
+  });
+
+  it("after a rerun, the open panel follows the task's new instance", async () => {
+    signedIn();
+    const old = task({ task_key: "fetch", id: "task_old", status: "FAILED", attempt_count: 1 });
+    let rerun = false;
+    fakeApi({
+      "GET /api/v1/runs/run_1": () => json(200, rerun ? RUN : { ...RUN, status: "FAILED" }),
+      "GET /api/v1/runs/run_1/tasks": () =>
+        json(200, {
+          items: rerun
+            ? [
+                old,
+                task({
+                  task_key: "fetch",
+                  id: "task_new",
+                  status: "RUNNING",
+                  supersedes_task_id: "task_old",
+                }),
+              ]
+            : [old],
+          next_cursor: null,
+        }),
+      "GET /api/v1/tasks/task_old/attempts": () => json(200, { items: [], next_cursor: null }),
+      "GET /api/v1/tasks/task_new/attempts": () => json(200, { items: [], next_cursor: null }),
+      "POST /api/v1/runs/run_1/rerun": () => {
+        rerun = true;
+        return json(200, { run: RUN, rerun_task_ids: ["task_new"] });
+      },
+    });
+    renderAt("/runs/run_1?task=fetch");
+    const panel = await screen.findByRole("complementary", { name: "Task fetch" });
+    await userEvent.click(await within(panel).findByRole("button", { name: "Rerun this task" }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText("Reason"), "flaky upstream");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Rerun" }));
+    await waitFor(() => expect(within(panel).getByText("RUNNING")).toBeInTheDocument());
+    expect(within(panel).getByLabelText("Instance")).toHaveValue("task_new");
   });
 });

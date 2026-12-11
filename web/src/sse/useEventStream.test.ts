@@ -26,8 +26,16 @@ describe("invalidateFor", () => {
       ["runs"],
       ["run", "run_8"],
     ]);
-    expect(invalidated({ event_id: "e", event_type: "worker.registered", correlation_id: "req_1" })).toEqual(
-      [],
-    );
+    // 07.02: worker and scheduler events refresh the cluster page instead, never a run.
+    expect(invalidated({ event_id: "e", event_type: "worker.registered", correlation_id: "req_1" })).toEqual([
+      ["cluster"],
+      ["workers"],
+    ]);
+  });
+
+  it("refreshes the cluster view on a scheduler leader change", () => {
+    expect(
+      invalidated({ event_id: "e", event_type: "scheduler.leader_changed", payload: { epoch: 4 } }),
+    ).toEqual([["cluster"], ["workers"]]);
   });
 });
