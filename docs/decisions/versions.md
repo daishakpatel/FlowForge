@@ -79,6 +79,7 @@ The one place agents record the versions they choose (`00C` §2.6, §10.3). Add 
 | `vite`, `@vitejs/plugin-react` | 8.4.2, 6.3.1 | 2026-12-11 | 07.01 | MIT. Build and dev server; the dev and preview servers proxy `/api` to `FF_WEB_API_URL`. |
 | `vitest`, `jsdom` | 5.1.2, 31.2.0 | 2026-12-11 | 07.01 | MIT. Unit and component tests (`make web-test`); no network. |
 | `@testing-library/react`, `/dom`, `/user-event`, `/jest-dom` | 16.3.3, 10.4.2, 14.6.15, 8.0.0 | 2026-12-11 | 07.01 | MIT. Component tests by role and label. |
+| `axe-core` | 4.14.1 | 2026-12-11 | 07.03 | MPL-2.0. Dev only: the accessibility check in the AI page tests (no critical violations). Not shipped in the bundle. |
 | `@playwright/test` | 1.66.0 | 2026-12-11 | 07.01 | Apache-2.0. The smoke flow (`make web-e2e`) against a live control plane; Chromium via `npx playwright install chromium`. |
 | `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `globals` | 10.16.0, 10.0.1, 8.75.0, 7.1.1, 17.15.0 | 2026-12-11 | 07.01 | MIT. `strict` type rules, no `any`, no empty `catch`. |
 | `prettier` | 3.10.2 | 2026-12-11 | 07.01 | MIT. Print width 110. |

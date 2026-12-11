@@ -50,8 +50,22 @@ The page needs the API to reach TimescaleDB and the processor (`FF_MD_PG_DSN`, `
 
 Everything refreshes every 5 s; **Pause refresh** holds the page still while you read it.
 
+## AI reports and approvals
+
+The AI service (06.x) investigates failed runs. It only reads FlowForge and proposes; nothing it proposes runs until an operator approves it, and then FlowForge runs it after checking the current state again.
+
+- **On a failed run:** a banner says **AI investigation available** and links the newest report. On a FAILED or NEEDS_ATTENTION run an operator can also **Request investigation**, with an optional question. The API passes it to the AI service (`FF_AI_TOKEN` must be set on the API) and the report page opens; it says the AI is still working and updates itself when the report is ready.
+- **A report** (**AI** → a report) reads top to bottom: the summary; the **observed facts**, each marked *Observed* (solid edge) with the evidence it came from; the **hypotheses**, marked *Model hypothesis* (dashed edge, italic) with the model's confidence and the facts it rests on; the **recommendations**, with risk and whether they need approval; the **limitations** and any evidence the AI found missing; and the knowledge-base sections it cited. The badge at the top says whether the AI ran in `mock` or `live` mode, next to the prompt version. A finished report never changes. Everything the model wrote is shown as plain text.
+- **Evidence chips** open what the evidence points at: a run, the task's panel with the cited attempt and the cited log lines highlighted, a worker on **Workers & Cluster**, a definition, or a symbol on **Market Data**. A knowledge-base chunk has no page. A chip marked *not in the report's evidence* or *unsupported reference* is one the AI cited without having read it, so check that fact yourself.
+- **Approvals** (**AI** → **Pending**, and a count next to **AI** in the menu): each request shows the exact action and parameters, the checks FlowForge will make before running it with how they look now (for `retry_task`: the run is FAILED or NEEDS_ATTENTION and the task is FAILED or TIMED_OUT), and when it expires (24 h). **Approve** asks for confirmation; a high-risk action also asks you to type its name. **Reject** needs a reason. The card shows what FlowForge did (`EXECUTED`, or `FAILED` with the reason it refused). If another operator decided first, the card says so and shows their decision. **Decided** lists the rest. A new request also pops up a message wherever you are.
+
+Only `retry_task`, `replay_range`, `manual_check` and `none` can be approved; anything else the AI suggests is shown in its report but never becomes a request. How it works: [`ai-approvals.md`](../architecture/ai-approvals.md).
+
+![An AI report with its approval request](img/ai-report.png)
+
 ## When something looks wrong
 
 - **The header says "Live updates down: refreshing every 5 s":** the event stream is reconnecting. The pages stay correct, just up to 5 s behind.
 - **An error box shows a code and a request id:** the API refused or failed the call. Quote the request id when reporting it; the API's logs carry the same id.
 - **Run actions are missing:** the key is a viewer key, or the run's state does not allow the action (for example, a succeeded run can't be cancelled).
+- **Request investigation answers "the AI service could not be reached":** the API has no `FF_AI_TOKEN`, or the AI service is down. Reports the AI_INVESTIGATION task wrote still show. A report the AI service never finishes is marked failed after 30 minutes.
