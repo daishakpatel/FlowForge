@@ -9,8 +9,9 @@
   tags: [runbook]
 
 - glob: ../docs/architecture/*.md
-  # The copilot's own graph design says nothing about operating FlowForge (06.05 report §7).
-  exclude: [../docs/architecture/ai-investigation-graph.md]
+  # Neither the copilot's own graph design (06.05 report §7) nor the dashboard's design (web-ui.md,
+  # 07.01–07.02; it cost the seed-set recall a query, 07.03 report) says anything about operating FlowForge.
+  exclude: [../docs/architecture/ai-investigation-graph.md, ../docs/architecture/web-ui.md]
   doc_id_prefix: arch-
   type: architecture
   tags: [architecture]

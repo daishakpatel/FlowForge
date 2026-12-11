@@ -136,6 +136,20 @@ async def test_without_a_flowforge_key_the_investigation_fails_with_the_reason()
     assert "AI_FLOWFORGE_TOKEN" in " ".join(stored.result["limitations"])
 
 
+async def test_a_stored_result_says_which_mode_produced_it() -> None:
+    store, metrics = MemoryInvestigationStore(), Metrics()
+    deps = deps_factory(Settings.load({}), client=None, llm=ScriptedLLM([]), kb=MemoryKBStore(384),
+                        embedder=HashEmbedding(), metrics=metrics)  # fmt: skip
+    runner = InvestigationRunner(store, deps, metrics, mode="mock")  # 07.03: the dashboard's mock/live badge
+    rec, _ = await store.create("inv_mode", {"question": "Why?", "requested_by": "ui"})
+    runner.submit(rec)
+    await runner.wait()
+    stored = await store.get("inv_mode")
+    assert stored is not None
+    assert stored.result is not None
+    assert stored.result["mode"] == "mock"
+
+
 async def test_an_unexpected_error_fails_the_investigation_without_detail() -> None:
     store, metrics = MemoryInvestigationStore(), Metrics()
 

@@ -265,6 +265,22 @@
       "title": "Limitations",
       "type": "array"
     },
+    "mode": {
+      "anyOf": [
+        {
+          "enum": [
+            "mock",
+            "live"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Mode"
+    },
     "observed_facts": {
       "items": {
         "$ref": "#/$defs/ObservedFact"

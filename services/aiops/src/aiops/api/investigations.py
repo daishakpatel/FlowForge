@@ -17,7 +17,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from aiops.core.config import Settings
+from aiops.core.config import Mode, Settings
 from aiops.core.errors import AiopsError, ConfigError
 from aiops.core.metrics import Metrics
 from aiops.db.store import FINISHED, MAX_LIST, InvestigationRecord, InvestigationStore
@@ -70,7 +70,10 @@ def deps_factory(
 class InvestigationRunner:
     """Runs stored investigations as background tasks (see the module docstring)."""
 
-    def __init__(self, store: InvestigationStore, deps_for: DepsFactory, metrics: Metrics) -> None:
+    def __init__(
+        self, store: InvestigationStore, deps_for: DepsFactory, metrics: Metrics, *, mode: Mode | None = None
+    ) -> None:
+        self._mode = mode  # stamped on every stored result (07.03)
         self._store = store
         self._deps_for = deps_for
         self._metrics = metrics
@@ -112,6 +115,8 @@ class InvestigationRunner:
                     return
                 started = time.monotonic()
                 result = await self._investigate(id, request)
+                if self._mode is not None:
+                    result = result.model_copy(update={"mode": self._mode})
                 evidence = [e.model_dump(mode="json") for e in result.evidence]
                 await self._store.finish(id, result.status, result.model_dump(mode="json"), evidence)
             except Exception:  # noqa: BLE001 - a store failure is logged; the investigation resumes at restart

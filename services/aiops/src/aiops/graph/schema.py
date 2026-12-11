@@ -109,6 +109,8 @@ class InvestigationResult(_Strict):
     insufficient_evidence: InsufficientEvidence | None = None
     usage: Usage | None = None
     prompt_version: str | None = None
+    mode: Literal["mock", "live"] | None = None
+    """The AI service's AI_MODE when it stored the result (07.03: the dashboard's badge)."""
 
     @model_validator(mode="after")
     def _claims_cite_what_exists(self) -> Self:

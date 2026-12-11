@@ -47,7 +47,7 @@ def build() -> FastAPI:
     except ConfigError as e:
         log.warning("investigations will fail", extra={"reason": str(e)})
     deps = deps_factory(settings, client=client, llm=llm, kb=kb, embedder=embedder, metrics=metrics)
-    runner = InvestigationRunner(store, deps, metrics)
+    runner = InvestigationRunner(store, deps, metrics, mode=settings.mode)
     app = create_app(settings, store=store, metrics=metrics, pool=pool, kb=kb, embedder=embedder, runner=runner)
     app.state.llm, app.state.embedder = llm, embedder
 
