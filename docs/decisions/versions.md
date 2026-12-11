@@ -65,3 +65,20 @@ The one place agents record the versions they choose (`00C` §2.6, §10.3). Add 
 | `langchain-text-splitters` | 1.2.0 | 2026-12-09 | 06.03 | MIT. `RecursiveCharacterTextSplitter` (800/100) for the knowledge base's size split. |
 | `pyyaml` | 6.0.4 | 2026-12-09 | 06.03 | MIT. Front matter and `kb/sources.yaml` (`yaml.safe_load` only). |
 | `types-pyyaml` | 6.0.12.20261206 | 2026-12-09 | 06.03 | Apache-2.0. Dev group; PyYAML's type stubs for mypy (strict on `aiops.kb` too). |
+| Node.js | 24.21.0 | 2026-12-11 | 07.01 | The dashboard (`web/`). `engines` asks for ≥ 22.12 (Vite 8); CI (`actions/setup-node`) and `Dockerfile.web` use 24.21.0. npm 11.19.0; `web/package-lock.json` pins the whole tree and `make web-install` runs `npm ci`. |
+| actions/setup-node | v7.2.0 (`8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`) | 2026-12-11 | 07.01 | Pinned by commit SHA; the CI `web` job, with the npm cache keyed on `web/package-lock.json`. |
+| Image `node` | `24.21.0-alpine` | 2026-12-11 | 07.01 | Build stage of `deploy/docker/Dockerfile.web`. |
+| Image `nginxinc/nginx-unprivileged` | `1.30.2-alpine` | 2026-12-11 | 07.01 | Serves `web/dist` as a non-root user on 8080 and proxies `/api` (buffering off for SSE); stable line. |
+| `react`, `react-dom` | 18.3.1 | 2026-12-11 | 07.01 | MIT. Named by task 07.01 (React 18). |
+| `react-router` | 7.18.7 | 2026-12-11 | 07.01 | MIT. Routing with per-route error boundaries. The newest major (8) requires React 19, so 7.x, the newest line that supports React 18. |
+| `@tanstack/react-query` | 5.108.7 | 2026-12-11 | 07.01 | MIT. All server state; SSE events invalidate its queries. |
+| `zustand` | 5.1.0 | 2026-12-11 | 07.01 | MIT. The session (API key and identity) only. |
+| `typescript` | 5.9.3 | 2026-12-11 | 07.01 | Apache-2.0. Strict. 5.x because `typescript-eslint` 8 and `openapi-typescript` 7 do not support TypeScript 7 yet. |
+| `vite`, `@vitejs/plugin-react` | 8.4.2, 6.3.1 | 2026-12-11 | 07.01 | MIT. Build and dev server; the dev and preview servers proxy `/api` to `FF_WEB_API_URL`. |
+| `vitest`, `jsdom` | 5.1.2, 31.2.0 | 2026-12-11 | 07.01 | MIT. Unit and component tests (`make web-test`); no network. |
+| `@testing-library/react`, `/dom`, `/user-event`, `/jest-dom` | 16.3.3, 10.4.2, 14.6.15, 8.0.0 | 2026-12-11 | 07.01 | MIT. Component tests by role and label. |
+| `@playwright/test` | 1.66.0 | 2026-12-11 | 07.01 | Apache-2.0. The smoke flow (`make web-e2e`) against a live control plane; Chromium via `npx playwright install chromium`. |
+| `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `globals` | 10.16.0, 10.0.1, 8.75.0, 7.1.1, 17.15.0 | 2026-12-11 | 07.01 | MIT. `strict` type rules, no `any`, no empty `catch`. |
+| `prettier` | 3.10.2 | 2026-12-11 | 07.01 | MIT. Print width 110. |
+| `openapi-typescript` | 7.13.0 | 2026-12-11 | 07.01 | MIT. Generates `web/src/api/schema.d.ts` from `flowforge.v1.yaml` (`make web-api`; CI drift check `make web-api-check`). |
+| `@types/react`, `@types/react-dom`, `@types/node` | 18.3.32, 18.3.7, 24.12.0 | 2026-12-11 | 07.01 | MIT. Type definitions matching React 18 and Node 24. |

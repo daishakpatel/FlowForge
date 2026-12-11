@@ -581,3 +581,17 @@ Format: Context → Decision → Alternatives considered → Consequences.
   - **The phase gate runs only with `FF_E2E_AI_SERVICE=1`** (`make test-e2e-ai`, the nightly `ai-full-loop` job), because it needs uv and Python, which the regular e2e job does not install; the e2e harness gains `startCommand` to run a program by absolute path with arguments.
 - **Why:** an honest mock mode cannot claim model quality, and the grounded fallback is the least code that lets the whole loop run without a provider key. Thresholds hold safety absolutely and quality within one incident of the baseline (docs/testing/ai-evaluation.md).
 - **Impact:** additive. The 06.05 test that drove the schema-miss failure through `MockLLM` without fixtures now scripts the off-schema answers (`ScriptedLLM`), since `MockLLM` now answers. No Go production code, route or table changes. CI runs `make ai-eval` in the `aiops` job.
+
+### ADR-015 / ADR-017 amendment — 07.01 — 2026-12-11
+- **What:**
+  - **`GET /api/v1/me`** (viewer) returns the calling key's `{key_id, name, role}`; recorded in `00E` §9 and the OpenAPI spec. The dashboard checks a typed key with it and builds its navigation from the role.
+  - **The API key is kept in memory plus `sessionStorage`** (never `localStorage` or a cookie) and sent as a bearer header, also on the event stream, which is read with fetch rather than `EventSource`, since `EventSource` cannot send headers. The trade-off table is in `docs/architecture/web-ui.md`.
+  - **Zustand holds the session alone** (the task names it); every other piece of server state stays in TanStack Query, as ADR-017 asks.
+  - **No server `RESET` event exists**, so the client handles one if it arrives (`event: reset`), and after recovering from the polling fallback it treats the gap the same way: refetch every active query.
+  - **Plain CSS instead of Tailwind**, and the definition's YAML view is a 30-line emitter that JSON-quotes every string, instead of a YAML dependency.
+  - **Pins:** React Router 7, not 8 (8 needs React 19), and TypeScript 5.9, not 7 (`typescript-eslint` 8 and `openapi-typescript` 7 do not support it).
+  - **CI:** the `web` job goes into `.github/workflows/go.yml`, the repository's one workflow; the task names `ci.yml`, which does not exist.
+  - **The Playwright flow runs locally only** (`make failover-up web-e2e`), and only when `FF_WEB_E2E_KEY` is set, because it needs the whole control plane in Compose.
+  - **The Vite dev proxy flushes an event stream's headers at once.** Node otherwise holds them until the first body byte, which can be the 15 s keep-alive. The API itself and nginx (`Dockerfile.web`) already send them straight away.
+- **Why:** the task requires the dashboard to validate a key and show role-based navigation, and no route returned the caller's identity. The remaining items are the smallest choices that meet the task within the pinned stack.
+- **Impact:** a compatible extension. One new route goes into the ACL table and the route-parity test (`TestACL_EveryRouteHasAnEntry`, `TestMe_*`); no route, schema or table changes otherwise.

@@ -135,6 +135,7 @@ Not read through `internal/config`:
 - `FF_TEST_PG_DSN`, `FF_TEST_MD_DSN`, `FF_TEST_REQUIRE_DOCKER`: read by `internal/testutil`, the one package besides `internal/config` and `cmd/**` that the lint rule lets read the environment (`00A` amendment of 01.02).
 - `FF_FAILPOINTS`: read by `internal/testutil/failpoint` in test builds with the tag `failpoint` only; `name=error|panic` items arm crash-consistency failpoints ([recovery](architecture/recovery.md)). Production builds ignore it.
 - `AI_*`, `FF_AI_SERVICE_KEY`: the Python AI service's own settings, read by `aiops.core.config.Settings` ([below](#ai-service)).
+- `FF_WEB_API_URL`, `FF_WEB_API_UPSTREAM`, `FF_WEB_E2E_KEY`, `FF_WEB_E2E_BASE_URL`: the dashboard's tooling (07.01): the API the Vite dev server proxies to, the API the `Dockerfile.web` nginx proxies to, and the Playwright smoke flow's key and target ([web dashboard](architecture/web-ui.md)).
 
 ## AI service
 

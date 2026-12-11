@@ -544,7 +544,7 @@ Tick when the task's completion report exists and all acceptance criteria are me
 
 **Phase 07 — Operations Dashboard**
 
-- [ ] `07.01` Dashboard shell: auth, navigation, definitions, runs and SSE live updates — `phase-07-dashboard/07.01_ui_shell_runs_sse.md`
+- [x] `07.01` Dashboard shell: auth, navigation, definitions, runs and SSE live updates — `phase-07-dashboard/07.01_ui_shell_runs_sse.md`
 - [ ] `07.02` Dashboard: live DAG, attempts and logs, cluster/workers and market-data panels — `phase-07-dashboard/07.02_ui_dag_logs_cluster_marketdata.md`
 - [ ] `07.03` Dashboard: AI investigation reports, approval inbox and UI end-to-end gate — `phase-07-dashboard/07.03_ui_ai_reports_approvals_gate.md`
 
