@@ -19,7 +19,7 @@ The graph never executes anything. Its tools are the GET-only tools of 06.04 ([A
 | `services/aiops/src/aiops/graph/graph.py` | `investigation_graph(deps, on_step)`, `run_investigation(...)`, `NODES` |
 | `services/aiops/src/aiops/prompts/` | `system.md`, `analyze.md`, `recommend.md`, `repair.md`; `PROMPT_VERSION`, `render` |
 | `services/aiops/src/aiops/api/investigations.py` | `InvestigationRunner` (background runs, resume) and `deps_factory` |
-| `services/aiops/eval/incidents/*.json` | The incident fixtures the tests run (06.07 grows them to 12+) |
+| `services/aiops/eval/incidents/*.json` | The incident fixtures the tests run and the evaluation scores (17, labelled; 06.07) |
 
 ## The graph
 
@@ -194,7 +194,7 @@ The fixtures:
 
 ## Limitations
 
-- **No recorded fixtures for `AI_MODE=mock`:** the prompts carry live data, so `MockLLM` has no answers for them yet, and a mock-mode investigation in Compose ends `failed` ("did not match the schema"). 06.07 records the fixtures the evaluation needs.
+- **Mock mode answers from the evidence:** the prompts carry live data, so no recorded fixture matches them; `MockLLM` then builds the analysis and recommendations from the prompt itself (a fact per FAILED or TIMED_OUT task of the run, a `retry_task` per such fact; task 06.07). It never diagnoses a cause: mock mode exercises the pipeline, not a model.
 - **Rule-based routing:** a symptom phrased without the keywords reaches only the run's own evidence until the model's `missing[]` widens the plan on a retry.
 - **One process:** the runner resumes everything unfinished at startup, so two replicas would both resume the same investigation. Compose runs one `ai-ops`.
 - **Proposals are not checked against the evidence's meaning:** that `retry_task`'s `task_id` is one of the run's tasks is for FlowForge's approval step (06.06).

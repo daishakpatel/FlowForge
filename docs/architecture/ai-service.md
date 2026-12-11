@@ -13,7 +13,7 @@
 | `src/aiops/kb` | The knowledge base: corpus loading, chunking, ingestion, the retriever ([AI knowledge base](ai-kb.md), 06.03) |
 | `src/aiops/tools` | The investigation tools and their guardrails ([AI tools and guardrails](ai-guardrails.md), 06.04) |
 | `src/aiops/graph`, `src/aiops/prompts` | The investigation graph, its result schema and its versioned prompts ([AI investigation graph](ai-investigation-graph.md), 06.05) |
-| `src/aiops/eval` | Empty package for 06.07 |
+| `src/aiops/eval` | The evaluation harness, metrics, runner and report (06.07; docs/testing/ai-evaluation.md) |
 | `migrations/` | Alembic environment and revisions of the `aiops` database |
 | `tests/` | Unit tests (no network) and `integration`-marked tests (Docker) |
 
@@ -112,5 +112,5 @@ CI runs all four in the `aiops` job of `.github/workflows/go.yml`. The image is 
 ## Limitations
 
 - `GET /ai/v1/investigations` takes `limit` only; `next_cursor` is always null until a later task adds cursor paging.
-- `MockLLM` ships no fixtures yet, so in `AI_MODE=mock` an investigation ends `failed`; 06.07 records the fixtures the evaluation and demo use.
+- In `AI_MODE=mock`, `MockLLM` answers an unrecorded analysis or recommendations prompt from the prompt's own evidence (06.07), so an investigation of a failed run completes with a `retry_task` proposal; it does not diagnose causes.
 - `AI_FLOWFORGE_URL` points at `flowforge-api`, which Compose runs only in the `raft` and `full` profiles: with `--profile ai` alone the tools (06.04) have no FlowForge to call.

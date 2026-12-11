@@ -23,6 +23,8 @@ make lint test         # what CI runs first (lint includes integration-tagged fi
 make test-race         # unit tests with the race detector
 make test-integration  # integration tests against real databases (10-minute timeout)
 make test-e2e          # real binaries as subprocesses + the chaos soak (docs/testing/e2e.md)
+make test-e2e-ai       # the AI full loop with the real AI service in mock mode (needs uv; docs/testing/ai-evaluation.md)
+make ai-eval           # the AI evaluation gate; make ai-eval-baseline rewrites the baseline and docs/testing/ai-eval-report.md
 make test-fault-raft   # the Raft fault suite, 5 runs, renders docs/testing/raft-fault-report.md (docs/testing/fault-injection.md)
 make test-fault-streaming  # the streaming fault suite, 3 runs, renders docs/testing/streaming-fault-report.md (docs/testing/fault-injection.md)
 make lint-selftest     # prove the package-boundary lint rules still fire

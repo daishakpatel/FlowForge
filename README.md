@@ -21,6 +21,8 @@ make test-integration   # integration tests against real databases
 make test-crash         # crash-consistency tests with failpoints compiled in (docs/architecture/recovery.md)
 make openapi-check      # OpenAPI spec, route parity and contract tests
 make ai-lint ai-test    # the Python AI service (services/aiops; needs uv): lint and types, unit tests with no network; ai-test-integration, ai-openapi-check, ai-schema, ai-migrate
+make ai-eval            # the AI evaluation gate (17 labelled incidents, mock mode; fails on a regression) → docs/testing/ai-eval-report.md
+make test-e2e-ai        # the AI phase gate: stall → failure → AI report → approval → recovery (needs uv and Docker)
 make proto              # lint protos, generate internal/gen (needs the pinned buf + plugins; see docs/decisions/versions.md)
 
 # Run the API: the first start in dev prints an admin API key once (docs/api/authentication.md)
