@@ -556,6 +556,23 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/attempts/{attempt_id}:
+    get:
+      operationId: getAttempt
+      summary: One attempt (07.03; how an evidence link finds an attempt's task and run)
+      parameters:
+        - {name: attempt_id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: The attempt.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Attempt'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
   /api/v1/attempts/{attempt_id}/logs:
     get:
       operationId: listAttemptLogs
@@ -965,6 +982,43 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createInvestigation
+      summary: Ask the AI service to investigate a run (operator)
+      description: >-
+        The operator proxy to the AI service (07.03): FlowForge sends the request to the AI service
+        (as the AI_INVESTIGATION task does) and records the investigation as `pending`. The API
+        stores the finished report and the approval requests its proposals make within about 5 s of
+        the AI service finishing it; reading one (`GET /api/v1/investigations/{id}`) before then
+        shows the AI service's status, and one unfinished after 30 minutes is stored as `failed`.
+        With `Idempotency-Key`, the same caller repeating it for the same run gets the same
+        investigation. Nothing is recorded when the AI service cannot be reached (503) or refuses
+        the request (400).
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: {type: string, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateInvestigationRequest'}
+      responses:
+        '202':
+          description: The investigation, pending on the AI service.
+          headers:
+            Location: {$ref: '#/components/headers/Location'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Investigation'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/Error'}
@@ -1627,15 +1681,18 @@ components:
     Investigation:
       type: object
       additionalProperties: false
-      description: A stored AI report (00E §2 investigations).
+      description: >-
+        An AI report (00E §2 investigations). A manual one (07.03, POST /api/v1/investigations; no
+        task_id) is `pending` or `running`, with a null result and completed_at, until the AI
+        service has finished it.
       required: [id, run_id, task_id, question, status, result, created_at, completed_at]
       properties:
         id: {type: string}
         run_id: {type: [string, 'null']}
-        task_id: {type: [string, 'null'], description: The AI_INVESTIGATION task that produced it.}
+        task_id: {type: [string, 'null'], description: The AI_INVESTIGATION task that produced it; null for a manual one.}
         question: {type: string}
-        status: {type: string, enum: [completed, insufficient_evidence, failed]}
-        result: {description: The InvestigationResult (00E §10).}
+        status: {type: string, enum: [pending, running, completed, insufficient_evidence, failed]}
+        result: {description: The InvestigationResult (00E §10); null until it has finished.}
         created_at: {type: string, format: date-time}
         completed_at: {type: [string, 'null'], format: date-time}
     InvestigationList:
@@ -1656,6 +1713,16 @@ components:
           type: array
           items: {$ref: '#/components/schemas/Trigger'}
         next_cursor: {$ref: '#/components/schemas/NextCursor'}
+    CreateInvestigationRequest:
+      type: object
+      additionalProperties: false
+      required: [run_id]
+      properties:
+        run_id: {type: string, minLength: 1}
+        question:
+          type: string
+          maxLength: 4000
+          description: What to ask; empty asks why the run failed and what an operator should do.
     CreateTriggerRequest:
       type: object
       additionalProperties: false

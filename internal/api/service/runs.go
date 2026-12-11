@@ -168,6 +168,11 @@ func (s *RunService) Task(ctx context.Context, id string) (persistence.TaskView,
 	return s.TaskRepo.Get(ctx, s.DB, id)
 }
 
+// Attempt returns one attempt, or NOT_FOUND.
+func (s *RunService) Attempt(ctx context.Context, id string) (persistence.AttemptView, error) {
+	return s.AttemptRepo.Get(ctx, s.DB, id)
+}
+
 // Attempts returns a task's attempts by number, or NOT_FOUND for an unknown task.
 func (s *RunService) Attempts(ctx context.Context, taskID string) ([]persistence.AttemptView, error) {
 	if _, err := s.TaskRepo.Get(ctx, s.DB, taskID); err != nil {

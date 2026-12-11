@@ -153,6 +153,42 @@ func (q *Queries) FinishApproval(ctx context.Context, arg FinishApprovalParams) 
 	return i, err
 }
 
+const finishInvestigation = `-- name: FinishInvestigation :one
+UPDATE investigations SET status = $1, result = $2, completed_at = $3
+WHERE id = $4 AND completed_at IS NULL
+RETURNING id, run_id, task_id, question, status, result, created_at, completed_at
+`
+
+type FinishInvestigationParams struct {
+	Status      string
+	Result      []byte
+	CompletedAt pgtype.Timestamptz
+	ID          string
+}
+
+// Stores the result of a pending investigation (07.03: a manual one, once the AI service has
+// finished it). No row when it is finished already, so only one reader stores it.
+func (q *Queries) FinishInvestigation(ctx context.Context, arg FinishInvestigationParams) (Investigation, error) {
+	row := q.db.QueryRow(ctx, finishInvestigation,
+		arg.Status,
+		arg.Result,
+		arg.CompletedAt,
+		arg.ID,
+	)
+	var i Investigation
+	err := row.Scan(
+		&i.ID,
+		&i.RunID,
+		&i.TaskID,
+		&i.Question,
+		&i.Status,
+		&i.Result,
+		&i.CreatedAt,
+		&i.CompletedAt,
+	)
+	return i, err
+}
+
 const getApproval = `-- name: GetApproval :one
 SELECT id, run_id, investigation_id, action_type, proposal, risk, status, requested_at, expires_at, decided_at, decided_by, decision_reason, executed_at, execution_result, proposal_index, requested_by FROM approval_requests WHERE id = $1 LIMIT 1
 `
@@ -372,6 +408,43 @@ func (q *Queries) ListInvestigations(ctx context.Context, arg ListInvestigations
 	return items, nil
 }
 
+const listUnfinishedInvestigations = `-- name: ListUnfinishedInvestigations :many
+SELECT id, run_id, task_id, question, status, result, created_at, completed_at FROM investigations
+WHERE completed_at IS NULL AND task_id IS NULL
+ORDER BY created_at, id
+LIMIT $1
+`
+
+// 07.03: the operator proxy's investigations (no task) not stored as finished yet, oldest first.
+func (q *Queries) ListUnfinishedInvestigations(ctx context.Context, lim int32) ([]Investigation, error) {
+	rows, err := q.db.Query(ctx, listUnfinishedInvestigations, lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Investigation
+	for rows.Next() {
+		var i Investigation
+		if err := rows.Scan(
+			&i.ID,
+			&i.RunID,
+			&i.TaskID,
+			&i.Question,
+			&i.Status,
+			&i.Result,
+			&i.CreatedAt,
+			&i.CompletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reclaimApproval = `-- name: ReclaimApproval :one
 UPDATE approval_requests SET decided_at = $1::timestamptz
 WHERE id = $2 AND status = 'APPROVED' AND decided_at < $3::timestamptz
@@ -413,8 +486,9 @@ func (q *Queries) ReclaimApproval(ctx context.Context, arg ReclaimApprovalParams
 
 const upsertInvestigation = `-- name: UpsertInvestigation :one
 
-INSERT INTO investigations (id, run_id, task_id, question, status, result, completed_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO investigations (id, run_id, task_id, question, status, result, completed_at, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7,
+        COALESCE($8::timestamptz, now()))
 ON CONFLICT (id) DO UPDATE SET id = EXCLUDED.id
 RETURNING id, run_id, task_id, question, status, result, created_at, completed_at
 `
@@ -427,12 +501,14 @@ type UpsertInvestigationParams struct {
 	Status      string
 	Result      []byte
 	CompletedAt pgtype.Timestamptz
+	CreatedAt   pgtype.Timestamptz
 }
 
 // AI reports and approval requests (task 06.06, 00E §2 investigations and approval_requests).
 // A status changes only by a conditional UPDATE … WHERE status = <from> (ADR-020).
 // Stores an AI_INVESTIGATION task's report. Idempotent by id: a second store of the same
-// investigation (a retried attempt, a re-sent completion) keeps the first row.
+// investigation (a retried attempt, a re-sent completion) keeps the first row. created_at: the
+// caller's clock (07.03, so the give-up deadline and the record agree), now() when NULL.
 func (q *Queries) UpsertInvestigation(ctx context.Context, arg UpsertInvestigationParams) (Investigation, error) {
 	row := q.db.QueryRow(ctx, upsertInvestigation,
 		arg.ID,
@@ -442,6 +518,7 @@ func (q *Queries) UpsertInvestigation(ctx context.Context, arg UpsertInvestigati
 		arg.Status,
 		arg.Result,
 		arg.CompletedAt,
+		arg.CreatedAt,
 	)
 	var i Investigation
 	err := row.Scan(

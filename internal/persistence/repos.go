@@ -481,9 +481,15 @@ type NewTaskLog struct {
 type ApprovalRepo interface {
 	// UpsertInvestigation stores a report; an existing id keeps its first row (idempotent).
 	UpsertInvestigation(ctx context.Context, q Querier, inv NewInvestigation) (InvestigationView, error)
+	// FinishInvestigation stores a pending investigation's status, result and completed_at (07.03);
+	// false when it was finished already.
+	FinishInvestigation(ctx context.Context, q Querier, inv NewInvestigation) (InvestigationView, bool, error)
 	GetInvestigation(ctx context.Context, q Querier, id string) (InvestigationView, error)
 	// ListInvestigations returns one keyset page, newest first, optionally one run's.
 	ListInvestigations(ctx context.Context, q Querier, runID string, page Page) ([]InvestigationView, string, error)
+	// ListUnfinishedInvestigations returns up to limit operator-requested investigations not yet
+	// stored as finished, oldest first (07.03).
+	ListUnfinishedInvestigations(ctx context.Context, q Querier, limit int) ([]InvestigationView, error)
 	// InsertApproval creates the request for one proposal; false when (investigation, index)
 	// has one already.
 	InsertApproval(ctx context.Context, q Querier, a NewApproval) (ApprovalView, bool, error)
@@ -512,6 +518,7 @@ type NewInvestigation struct {
 	Status      string
 	Result      json.RawMessage
 	CompletedAt time.Time
+	CreatedAt   time.Time // UpsertInvestigation only; zero: the database's now()
 }
 
 // NewApproval is the input of ApprovalRepo.InsertApproval.

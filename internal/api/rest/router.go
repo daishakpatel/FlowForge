@@ -157,6 +157,7 @@ func NewRouter(d Deps) (chi.Router, error) {
 			r.Delete("/api-keys/{key_id}", h.revokeAPIKey)
 			r.Get("/workers", h.listWorkers)
 			r.Get("/cluster/status", h.clusterStatus)
+			r.Get("/attempts/{attempt_id}", h.getAttempt) // 07.03: evidence links resolve attempt refs
 			r.Get("/attempts/{attempt_id}/logs", h.listAttemptLogs)
 			r.Get("/events/stream", h.streamEvents)
 			r.Post("/triggers", h.createTrigger)
@@ -175,6 +176,7 @@ func NewRouter(d Deps) (chi.Router, error) {
 			r.Post("/approvals/{approval_id}/approve", h.approve)
 			r.Post("/approvals/{approval_id}/reject", h.reject)
 			r.Get("/investigations", h.listInvestigations)
+			r.Post("/investigations", h.createInvestigation) // 07.03: the operator proxy
 			r.Get("/investigations/{investigation_id}", h.getInvestigation)
 		})
 	})

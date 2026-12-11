@@ -28,12 +28,26 @@ func NewApprovalRepo(g ids.Generator) *ApprovalRepo { return &ApprovalRepo{ids: 
 func (r *ApprovalRepo) UpsertInvestigation(ctx context.Context, q persistence.Querier, inv persistence.NewInvestigation) (persistence.InvestigationView, error) {
 	row, err := sqlcgen.New(q).UpsertInvestigation(ctx, sqlcgen.UpsertInvestigationParams{
 		ID: inv.ID, RunID: text(inv.RunID), TaskID: text(inv.TaskID), Question: inv.Question,
-		Status: inv.Status, Result: inv.Result, CompletedAt: timestamptz(inv.CompletedAt),
+		Status: inv.Status, Result: inv.Result, CompletedAt: timestamptz(inv.CompletedAt), CreatedAt: timestamptz(inv.CreatedAt),
 	})
 	if err != nil {
 		return persistence.InvestigationView{}, fmt.Errorf("upsert investigation %s: %w", inv.ID, err)
 	}
 	return investigationView(row), nil
+}
+
+// FinishInvestigation implements persistence.ApprovalRepo.
+func (r *ApprovalRepo) FinishInvestigation(ctx context.Context, q persistence.Querier, inv persistence.NewInvestigation) (persistence.InvestigationView, bool, error) {
+	row, err := sqlcgen.New(q).FinishInvestigation(ctx, sqlcgen.FinishInvestigationParams{
+		ID: inv.ID, Status: inv.Status, Result: inv.Result, CompletedAt: timestamptz(inv.CompletedAt),
+	})
+	if errors.Is(err, pgx.ErrNoRows) { // finished already
+		return persistence.InvestigationView{}, false, nil
+	}
+	if err != nil {
+		return persistence.InvestigationView{}, false, fmt.Errorf("finish investigation %s: %w", inv.ID, err)
+	}
+	return investigationView(row), true, nil
 }
 
 // GetInvestigation implements persistence.ApprovalRepo.
@@ -64,6 +78,19 @@ func (r *ApprovalRepo) ListInvestigations(ctx context.Context, q persistence.Que
 		out[i] = investigationView(row)
 	}
 	return out, next, nil
+}
+
+// ListUnfinishedInvestigations implements persistence.ApprovalRepo.
+func (r *ApprovalRepo) ListUnfinishedInvestigations(ctx context.Context, q persistence.Querier, limit int) ([]persistence.InvestigationView, error) {
+	rows, err := sqlcgen.New(q).ListUnfinishedInvestigations(ctx, limitOf(limit))
+	if err != nil {
+		return nil, fmt.Errorf("list unfinished investigations: %w", err)
+	}
+	out := make([]persistence.InvestigationView, len(rows))
+	for i, row := range rows {
+		out[i] = investigationView(row)
+	}
+	return out, nil
 }
 
 // InsertApproval implements persistence.ApprovalRepo.

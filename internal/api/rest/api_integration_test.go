@@ -122,6 +122,7 @@ func newAPIEnv(t *testing.T) *apiEnv {
 		DB: pool, Tx: runs.Tx, Repo: pg.NewApprovalRepo(g), Events: rec, Clock: clock.Real{},
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Exec:   &approvals.Executor{Runs: approvals.RunControl{Svc: runs, Defs: runs.DefRepo, DB: pool}, Clock: clock.Real{}},
+		AI:     fakeAI{}, // 07.03: the operator proxy's contract; approvals has its own integration tests
 	}
 	raw, err := NewRouter(deps)
 	if err != nil {
@@ -412,6 +413,13 @@ func TestContract_API(t *testing.T) {
 	want(t, code, 400, "negative after_id")
 	code, _, _ = do("GET", "/api/v1/attempts/att_missing/logs", nil)
 	want(t, code, 404, "logs of a missing attempt")
+	code, body, _ = do("GET", "/api/v1/attempts/"+attID, nil) // 07.03: evidence links
+	want(t, code, 200, "attempt")
+	if a := decodeBody[attemptResponse](t, body); a.ID != attID || a.TaskID != taskID {
+		t.Errorf("attempt = %s; want %s of task %s", body, attID, taskID)
+	}
+	code, _, _ = do("GET", "/api/v1/attempts/att_missing", nil)
+	want(t, code, 404, "missing attempt")
 	exerciseInternal(t, c, e, run.ID, taskID, attID) // 06.02
 
 	// The caller's identity (07.01), for a viewer key: the least role the route allows.

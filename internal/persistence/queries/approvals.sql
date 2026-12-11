@@ -3,10 +3,19 @@
 
 -- name: UpsertInvestigation :one
 -- Stores an AI_INVESTIGATION task's report. Idempotent by id: a second store of the same
--- investigation (a retried attempt, a re-sent completion) keeps the first row.
-INSERT INTO investigations (id, run_id, task_id, question, status, result, completed_at)
-VALUES (@id, @run_id, @task_id, @question, @status, @result, @completed_at)
+-- investigation (a retried attempt, a re-sent completion) keeps the first row. created_at: the
+-- caller's clock (07.03, so the give-up deadline and the record agree), now() when NULL.
+INSERT INTO investigations (id, run_id, task_id, question, status, result, completed_at, created_at)
+VALUES (@id, @run_id, @task_id, @question, @status, @result, @completed_at,
+        COALESCE(sqlc.narg(created_at)::timestamptz, now()))
 ON CONFLICT (id) DO UPDATE SET id = EXCLUDED.id
+RETURNING *;
+
+-- name: FinishInvestigation :one
+-- Stores the result of a pending investigation (07.03: a manual one, once the AI service has
+-- finished it). No row when it is finished already, so only one reader stores it.
+UPDATE investigations SET status = @status, result = @result, completed_at = @completed_at
+WHERE id = @id AND completed_at IS NULL
 RETURNING *;
 
 -- name: GetInvestigation :one
@@ -19,6 +28,13 @@ WHERE (sqlc.narg(run_id)::text IS NULL OR run_id = sqlc.narg(run_id)::text)
   AND (sqlc.narg(cursor_created_at)::timestamptz IS NULL
        OR (created_at, id) < (sqlc.narg(cursor_created_at)::timestamptz, sqlc.narg(cursor_id)::text))
 ORDER BY created_at DESC, id DESC
+LIMIT @lim;
+
+-- name: ListUnfinishedInvestigations :many
+-- 07.03: the operator proxy's investigations (no task) not stored as finished yet, oldest first.
+SELECT * FROM investigations
+WHERE completed_at IS NULL AND task_id IS NULL
+ORDER BY created_at, id
 LIMIT @lim;
 
 -- name: InsertApproval :one

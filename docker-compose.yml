@@ -165,6 +165,8 @@ services:
       FF_ADMIN_BOOTSTRAP_KEY: ${FF_ADMIN_BOOTSTRAP_KEY:-ff_devcompose27_ZGV2LW9ubHktY29tcG9zZS1hZG1pbi1rZXktMDQuMDc} # dev-only
       # The ai-readonly key "aiops" (task 06.02) that ai-ops reads /internal/v1 with. Dev-only.
       FF_AI_BOOTSTRAP_KEY: ${FF_AI_READ_KEY:-ff_aidevcompose_ZGV2LW9ubHktY29tcG9zZS1haS1yZWFkb25seS0wNjI}
+      # The API's operator proxy to ai-ops (07.03, POST /api/v1/investigations); the schedulers ignore it. Dev only.
+      FF_AI_TOKEN: ${FF_AI_TOKEN:-dev-only-ai-key}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on: &control-plane-deps

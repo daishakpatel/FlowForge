@@ -38,9 +38,11 @@ func routeACL() map[string]string {
 		"POST /api/v1/approvals/{approval_id}/approve":  auth.RoleOperator,
 		"POST /api/v1/approvals/{approval_id}/reject":   auth.RoleOperator,
 		"GET /api/v1/investigations":                    auth.RoleViewer,
+		"POST /api/v1/investigations":                   auth.RoleOperator, // 07.03
 		"GET /api/v1/investigations/{investigation_id}": auth.RoleViewer,
 		"GET /api/v1/workers":                           auth.RoleViewer,
 		"GET /api/v1/cluster/status":                    auth.RoleViewer,
+		"GET /api/v1/attempts/{attempt_id}":             auth.RoleViewer, // 07.03
 		"GET /api/v1/attempts/{attempt_id}/logs":        auth.RoleViewer,
 		"GET /api/v1/events/stream":                     auth.RoleViewer,
 		"GET /api/v1/marketdata/ohlcv":                  auth.RoleViewer,

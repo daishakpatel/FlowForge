@@ -116,8 +116,8 @@ Defaults are dev-only. "—" means there is no default.
 | `FF_WORKER_HTTP_ADDR` | `:8082` | addr; serves `/metrics`, `/healthz`, `/readyz` | `Worker` |
 | `FF_WORKER_SHUTDOWN_GRACE` | `30s` | positive; running attempts may finish this long after SIGTERM | `Worker` |
 | `FF_WORKER_ENABLE_CRASH_HANDLER` | `false` | oneof `true false`; `true` rejected when `FF_ENV=prod` | `Worker` |
-| `FF_AI_URL` | `http://ai-ops:8000` | url | `Worker` |
-| `FF_AI_TOKEN` | — | secret | `Worker` (the `AI_INVESTIGATION` task, 06.06; unset disables it) |
+| `FF_AI_URL` | `http://ai-ops:8000` | url | `Worker`, `API` (the operator proxy, 07.03) |
+| `FF_AI_TOKEN` | — | secret | `Worker` (the `AI_INVESTIGATION` task, 06.06; unset disables it), `API` (`POST /api/v1/investigations`, 07.03; unset answers 503) |
 | `FF_RAFT_NODE_ID` | — | positive (uint64, as the etcd Raft library requires) | `Raft` |
 | `FF_RAFT_PEERS` | — | required (list of `<id>=<host:port>`, e.g. `1=raft-1:7001,2=raft-2:7001,3=raft-3:7001`; parsed by `node.ParsePeers`, 04.02) | `Raft` |
 | `FF_RAFT_DATA_DIR` | — | required | `Raft` |
@@ -137,6 +137,7 @@ Not read through `internal/config`:
 - `AI_*`, `FF_AI_SERVICE_KEY`: the Python AI service's own settings, read by `aiops.core.config.Settings` ([below](#ai-service)).
 - `FF_WEB_API_URL`, `FF_WEB_API_UPSTREAM`, `FF_WEB_E2E_KEY`, `FF_WEB_E2E_BASE_URL`: the dashboard's tooling (07.01): the API the Vite dev server proxies to, the API the `Dockerfile.web` nginx proxies to, and the Playwright smoke flow's key and target ([web dashboard](architecture/web-ui.md)).
 - `FF_WEB_E2E_COMPOSE`, `FF_WEB_E2E_SCREENSHOTS`, `FF_WEB_E2E_MD_PAUSE`, `FF_WEB_E2E_MD_RESUME`: the 07.02 Playwright specs, tooling only. The Compose command the cluster chaos tests kill and restart `scheduler-N` and `worker-N` with (unset: those tests skip); a folder to save the dashboard guide's screenshots in; and the shell commands that pause and resume a market-data processor (unset: `marketdata.spec` skips, as in Compose, which runs no processor).
+- `FF_E2E_UI`, `FF_WEB_E2E_AI_DEFINITION`: the 07.03 dashboard gate, tooling only. `make test-e2e-ui` sets `FF_E2E_UI=1` (and `FF_E2E_AI_SERVICE=1`) to run `TestUIIncidentLoop`, which starts FlowForge, the market-data pipeline with its processor paused and the AI service in mock mode, then runs `web/e2e/incident-loop.spec.ts` with the `market-data-demo` definition id in `FF_WEB_E2E_AI_DEFINITION` and a `kill -CONT` command in `FF_WEB_E2E_MD_RESUME`. Unset, both skip.
 
 ## AI service
 

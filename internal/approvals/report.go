@@ -77,48 +77,68 @@ func (s *Service) TaskResult(ctx context.Context, tx pgx.Tx, t persistence.TaskV
 	if err := json.Unmarshal(result, &in); err != nil || in.InvestigationID == "" {
 		return s.unstored(ctx, t, in, errors.New("the result has no investigation_id"))
 	}
-	if err := json.Unmarshal(in.Report, &r); err != nil || !reportStatuses[r.Status] {
-		return s.unstored(ctx, t, in, fmt.Errorf("the report is missing or has an unknown status"))
+	if why := parseReport(in.Report, &r); why != "" {
+		return s.unstored(ctx, t, in, errors.New(why))
 	}
-	if len(r.Proposals) > maxProposals {
-		return s.unstored(ctx, t, in, fmt.Errorf("the report has %d proposals; at most %d are taken", len(r.Proposals), maxProposals))
-	}
-	now := s.Clock.Now()
 	if _, err := s.Repo.UpsertInvestigation(ctx, tx, persistence.NewInvestigation{
 		ID: in.InvestigationID, RunID: t.RunID, TaskID: t.ID, Question: in.Question, Status: r.Status,
-		Result: in.Report, CompletedAt: now,
+		Result: in.Report, CompletedAt: s.Clock.Now(),
 	}); err != nil {
 		return nil, err
 	}
-	out := stored{InvestigationID: in.InvestigationID, Status: r.Status, Summary: r.Summary, ReportRef: in.ReportRef, ApprovalIDs: []string{}}
+	out := stored{InvestigationID: in.InvestigationID, Status: r.Status, Summary: r.Summary, ReportRef: in.ReportRef}
+	var err error
+	if out.ApprovalIDs, out.Skipped, err = s.storeProposals(ctx, tx, t.RunID, in.InvestigationID, r); err != nil {
+		return nil, err
+	}
+	return json.Marshal(out)
+}
+
+// storeProposals makes one approval request (and approval.requested event) per executable
+// proposal of a stored report on runID, and returns the investigation's request ids, oldest first,
+// including those an earlier store of the report made, with the proposals that got none.
+func (s *Service) storeProposals(ctx context.Context, tx pgx.Tx, runID, investigationID string, r report) ([]string, []skipped, error) {
+	var skips []skipped
+	now := s.Clock.Now()
 	for i, raw := range r.Proposals {
 		var p proposal
 		if why := check(raw, &p); why != "" {
-			out.Skipped = append(out.Skipped, skipped{Index: i, ActionType: p.ActionType, Reason: why})
+			skips = append(skips, skipped{Index: i, ActionType: p.ActionType, Reason: why})
 			continue
 		}
 		a, created, err := s.Repo.InsertApproval(ctx, tx, persistence.NewApproval{
-			RunID: t.RunID, InvestigationID: in.InvestigationID, ProposalIndex: i, ActionType: p.ActionType,
+			RunID: runID, InvestigationID: investigationID, ProposalIndex: i, ActionType: p.ActionType,
 			Proposal: raw, Risk: p.Risk, ExpiresAt: now.Add(s.ttl()), RequestedBy: RequestedByAI,
 		})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if created {
 			if err := s.record(ctx, tx, statemachine.EventApprovalRequested, a); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
-	// The ids, including those an earlier store of this report created.
-	rows, _, err := s.Repo.ListApprovals(ctx, tx, persistence.ApprovalFilter{InvestigationID: in.InvestigationID}, persistence.Page{Limit: maxProposals})
+	rows, _, err := s.Repo.ListApprovals(ctx, tx, persistence.ApprovalFilter{InvestigationID: investigationID}, persistence.Page{Limit: maxProposals})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	ids := make([]string, 0, len(rows))
 	for i := len(rows) - 1; i >= 0; i-- { // oldest first
-		out.ApprovalIDs = append(out.ApprovalIDs, rows[i].ID)
+		ids = append(ids, rows[i].ID)
 	}
-	return json.Marshal(out)
+	return ids, skips, nil
+}
+
+// parseReport decodes a finished report and says why it cannot be stored ("" when it can).
+func parseReport(raw json.RawMessage, r *report) string {
+	if err := json.Unmarshal(raw, r); err != nil || !reportStatuses[r.Status] {
+		return "the report is missing or has an unknown status"
+	}
+	if len(r.Proposals) > maxProposals {
+		return fmt.Sprintf("the report has %d proposals; at most %d are taken", len(r.Proposals), maxProposals)
+	}
+	return ""
 }
 
 // check decodes a proposal and reports why it gets no request ("" when it does): only the

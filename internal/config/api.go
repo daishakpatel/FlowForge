@@ -37,6 +37,10 @@ type API struct {
 	// the processor's /stats for the pipeline view. Kafka comes from the FF_KAFKA_* settings.
 	StreamGroup       string `env:"FF_STREAM_GROUP" default:"flowforge-processor" validate:"required"`
 	ProcessorStatsURL string `env:"FF_PROCESSOR_STATS_URL" default:"http://localhost:8085/stats" validate:"url"`
+	// The operator proxy to the AI service (task 07.03, POST /api/v1/investigations), with the
+	// worker's settings; unset FF_AI_TOKEN disables it (503).
+	AIURL   string `env:"FF_AI_URL" default:"http://ai-ops:8000" validate:"url"`
+	AIToken Secret `env:"FF_AI_TOKEN"`
 	// The internal read API for the AI tools (task 06.02): each ai-readonly key's sustained rate
 	// (burst twice it), and extra RE2 patterns whose matches its responses mask, separated by
 	// whitespace (write a space inside a pattern as \s).

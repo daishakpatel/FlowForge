@@ -78,7 +78,7 @@ func (h *Handler) Execute(ctx context.Context, tc handlers.TaskContext) (json.Ra
 	}
 	id := req["investigation_id"].(string)
 	question := req["question"].(string)
-	if err := h.submit(ctx, req); err != nil {
+	if err := h.Submit(ctx, req); err != nil {
 		return nil, err
 	}
 	v, err := h.wait(ctx, id)
@@ -151,7 +151,9 @@ type view struct {
 	Result json.RawMessage `json:"result"`
 }
 
-func (h *Handler) submit(ctx context.Context, req map[string]any) error {
+// Submit starts an investigation on the AI service (POST /ai/v1/investigations); the API's
+// operator proxy uses it too (07.03, approvals.AI).
+func (h *Handler) Submit(ctx context.Context, req map[string]any) error {
 	body, err := json.Marshal(req)
 	if err != nil {
 		return handlers.NonRetryable(handlers.CodeInvalidInput, err)
@@ -171,14 +173,11 @@ func (h *Handler) wait(ctx context.Context, id string) (view, error) {
 		c = h.Clock
 	}
 	for {
-		raw, err := h.do(ctx, http.MethodGet, "/ai/v1/investigations/"+id, nil)
+		status, result, err := h.Fetch(ctx, id)
 		if err != nil {
 			return view{}, err
 		}
-		var v view
-		if err := json.Unmarshal(raw, &v); err != nil {
-			return view{}, handlers.Retryable(CodeUnavailable, fmt.Errorf("the AI service sent an unreadable investigation: %w", err))
-		}
+		v := view{Status: status, Result: result}
 		switch v.Status {
 		case "completed", "insufficient_evidence", "failed":
 			return v, nil
@@ -188,6 +187,20 @@ func (h *Handler) wait(ctx context.Context, id string) (view, error) {
 		}
 		delay = min(2*delay, 5*time.Second)
 	}
+}
+
+// Fetch reads an investigation once (GET /ai/v1/investigations/{id}): its status and, once it has
+// finished, its result. The API's operator proxy uses it too (07.03, approvals.AI).
+func (h *Handler) Fetch(ctx context.Context, id string) (string, json.RawMessage, error) {
+	raw, err := h.do(ctx, http.MethodGet, "/ai/v1/investigations/"+id, nil)
+	if err != nil {
+		return "", nil, err
+	}
+	var v view
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return "", nil, handlers.Retryable(CodeUnavailable, fmt.Errorf("the AI service sent an unreadable investigation: %w", err))
+	}
+	return v.Status, v.Result, nil
 }
 
 // do sends one request and returns the body of a 2xx response; anything else is an error with

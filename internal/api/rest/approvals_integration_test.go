@@ -3,6 +3,7 @@
 package rest
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -27,6 +28,7 @@ func exerciseApprovals(t *testing.T, c *contract, e *apiEnv, down bool) {
 		for _, p := range []string{"/api/v1/approvals/apr_x/approve", "/api/v1/approvals/apr_x/reject"} {
 			want(t, c.do(t, e.raw, "POST", p, []byte(`{"reason":"r"}`), op...).Code, 503, p+" with the database gone")
 		}
+		want(t, c.do(t, e.raw, "POST", "/api/v1/investigations", []byte(`{"run_id":"run_x"}`), op...).Code, 503, "investigate with the database gone")
 		return
 	}
 
@@ -55,6 +57,16 @@ func exerciseApprovals(t *testing.T, c *contract, e *apiEnv, down bool) {
 	want(t, c.do(t, e.raw, "GET", "/api/v1/investigations?cursor=garbage!", nil, op...).Code, 400, "bad cursor")
 	want(t, c.do(t, e.raw, "GET", "/api/v1/investigations/"+inv, nil, op...).Code, 200, "get investigation")
 	want(t, c.do(t, e.raw, "GET", "/api/v1/investigations/inv_missing", nil, op...).Code, 404, "missing investigation")
+
+	// The operator proxy (07.03): 202 with a pending investigation; a viewer cannot ask.
+	rec = c.do(t, e.raw, "POST", "/api/v1/investigations", []byte(`{"run_id":"`+runID+`","question":"why?"}`), op...)
+	want(t, rec.Code, 202, "investigate")
+	if v := decodeBody[investigationResponse](t, rec.Body.Bytes()); v.Status != "pending" || v.TaskID != nil || rec.Header().Get("Location") != "/api/v1/investigations/"+v.ID {
+		t.Errorf("investigate = %s (Location %q); want a pending manual investigation", rec.Body.Bytes(), rec.Header().Get("Location"))
+	}
+	want(t, c.do(t, e.raw, "POST", "/api/v1/investigations", []byte(`{"run_id":"`+runID+`"}`), e.bearer(auth.RoleViewer)...).Code, 403, "viewer investigates")
+	want(t, c.do(t, e.raw, "POST", "/api/v1/investigations", []byte(`{}`), op...).Code, 400, "investigate without run_id")
+	want(t, c.do(t, e.raw, "POST", "/api/v1/investigations", []byte(`{"run_id":"run_missing"}`), op...).Code, 404, "investigate a missing run")
 
 	// Decisions: a viewer cannot decide; bad bodies are 400; the retry executes; the check is rejected.
 	approve, reject := "/api/v1/approvals/"+retry.ID+"/approve", "/api/v1/approvals/"+check.ID+"/reject"
@@ -122,4 +134,13 @@ func seedInvestigation(t *testing.T, e *apiEnv) (runID, investigationID string) 
 		t.Fatal(err)
 	}
 	return run.ID, investigationID
+}
+
+// fakeAI is an AI service that accepts every investigation and never finishes one.
+type fakeAI struct{}
+
+func (fakeAI) Submit(context.Context, map[string]any) error { return nil }
+
+func (fakeAI) Fetch(context.Context, string) (string, json.RawMessage, error) {
+	return "running", nil, nil
 }

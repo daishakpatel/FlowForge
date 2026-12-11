@@ -42,6 +42,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/persistence/migrate"
 	"github.com/daishakpatel/flowforge/internal/persistence/pg"
 	"github.com/daishakpatel/flowforge/internal/version"
+	"github.com/daishakpatel/flowforge/internal/worker/handlers/aiinvestigation"
 	"github.com/daishakpatel/flowforge/internal/workerapi"
 )
 
@@ -135,6 +136,9 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		DB: pool, Tx: txm, Repo: pg.NewApprovalRepo(gen), Events: rec, Clock: clock.Real{}, Logger: logger,
 		Exec: &approvals.Executor{Runs: approvals.RunControl{Svc: runService, Defs: defs, DB: pool}, Clock: clock.Real{}},
 	}
+	if tok := cfg.AIToken.Reveal(); tok != "" { // 07.03: the operator proxy takes the worker's path to the AI service
+		approvalSvc.AI = &aiinvestigation.Handler{URL: cfg.AIURL, Token: tok}
+	}
 	redactor, err := internalread.NewRedactor(cfg.RedactPatterns()) // the patterns were validated by config.Load
 	if err != nil {
 		return err
@@ -183,6 +187,7 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		// Both return nil once ctx is done; they log their own reconnects.
 		wg.Go(func() { _ = waker.Run(ctx) })
 		wg.Go(func() { _ = eventsWaker.Run(ctx) })
+		wg.Go(func() { finishInvestigations(ctx, approvalSvc, logger) })
 		wg.Wait()
 	}()
 	go func() {
@@ -238,6 +243,27 @@ func serve(ctx context.Context, srv *http.Server, ln net.Listener, drain time.Du
 
 // checkSchema fails unless the flowforge schema is at least the newest embedded migration;
 // services never migrate themselves (task 02.01 handoff).
+// finishInvestigations stores the operator-requested investigations the AI service has finished,
+// with their approval requests, every 5 s until ctx is done (07.03): they appear in the inbox
+// without anyone opening the report. Every API replica runs it; FinishInvestigation stores each once.
+func finishInvestigations(ctx context.Context, svc *approvals.Service, logger *slog.Logger) {
+	if svc.AI == nil {
+		return
+	}
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if err := svc.FinishPending(ctx); err != nil && ctx.Err() == nil {
+				logger.WarnContext(ctx, "finishing AI investigations failed", "error", err)
+			}
+		}
+	}
+}
+
 func checkSchema(ctx context.Context, dsn config.Secret) error {
 	return migrate.RequireLatest(ctx, dsn.Reveal(), migrate.Flowforge)
 }

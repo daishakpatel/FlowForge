@@ -165,6 +165,17 @@ func (h *handlers) getTask(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toTask(v))
 }
 
+// getAttempt is GET /api/v1/attempts/{attempt_id} (07.03): one attempt, so an evidence link to an
+// attempt or its log can find the task and run it belongs to.
+func (h *handlers) getAttempt(w http.ResponseWriter, r *http.Request) {
+	v, err := h.runs.Attempt(r.Context(), chi.URLParam(r, "attempt_id"))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toAttempt(v))
+}
+
 func (h *handlers) listTaskAttempts(w http.ResponseWriter, r *http.Request) {
 	views, err := h.runs.Attempts(r.Context(), chi.URLParam(r, "task_id"))
 	if err != nil {

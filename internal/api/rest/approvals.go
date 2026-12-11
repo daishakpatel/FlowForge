@@ -20,6 +20,7 @@ type Approvals interface {
 	Reject(ctx context.Context, id, actor, reason string) (persistence.ApprovalView, error)
 	ListInvestigations(ctx context.Context, runID string, p persistence.Page) ([]persistence.InvestigationView, string, error)
 	GetInvestigation(ctx context.Context, id string) (persistence.InvestigationView, error)
+	Investigate(ctx context.Context, runID, question, actor, key string) (persistence.InvestigationView, error) // 07.03
 }
 
 // approvalResponse is the Approval schema.

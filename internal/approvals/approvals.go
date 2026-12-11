@@ -64,6 +64,7 @@ type Service struct {
 	Clock  clock.Clock
 	Logger *slog.Logger
 	TTL    time.Duration // 0: DefaultTTL
+	AI     AI            // the operator proxy's AI service (07.03); nil: POST /investigations is 503
 }
 
 // GetApproval returns one request (after expiring overdue ones).
@@ -86,12 +87,18 @@ func (s *Service) ListApprovals(ctx context.Context, f persistence.ApprovalFilte
 	return s.Repo.ListApprovals(ctx, s.DB, f, p)
 }
 
-// GetInvestigation returns a stored report.
+// GetInvestigation returns a report; a pending manual one is first brought up to date (refresh).
 func (s *Service) GetInvestigation(ctx context.Context, id string) (persistence.InvestigationView, error) {
-	return s.Repo.GetInvestigation(ctx, s.DB, id)
+	v, err := s.Repo.GetInvestigation(ctx, s.DB, id)
+	if err != nil {
+		return v, err
+	}
+	return s.refresh(ctx, v)
 }
 
-// ListInvestigations returns one page of reports, newest first, optionally one run's.
+// ListInvestigations returns one page of reports as stored, newest first, optionally one run's. It
+// never asks the AI service (a list would wait on it once per pending row); FinishPending keeps
+// manual ones up to date.
 func (s *Service) ListInvestigations(ctx context.Context, runID string, p persistence.Page) ([]persistence.InvestigationView, string, error) {
 	return s.Repo.ListInvestigations(ctx, s.DB, runID, p)
 }
