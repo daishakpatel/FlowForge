@@ -2,7 +2,6 @@
 insufficient-evidence path, the retry bound, validation and repair, prompt injection, GET only."""
 
 import copy
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -14,7 +13,7 @@ from aiops.graph.nodes import Nodes
 from aiops.graph.schema import MUTATING_ACTIONS, InvestigationResult
 from aiops.prompts import PROMPT_VERSION
 from aiops.providers.base import LLMResponse
-from aiops.providers.mock import MockLLM, ScriptedLLM
+from aiops.providers.mock import ScriptedLLM
 from aiops.tools.budget import Budget
 from aiops.tools.guardrails import UNTRUSTED_DATA_RULE
 from conftest import INCIDENT_NAMES, Incident, answer, incident, load_incident, scripted
@@ -224,9 +223,11 @@ async def test_symptoms_are_read_from_whole_words(question: str, workers: bool, 
     assert (plan.workers, plan.stream, plan.db) == (workers, stream, db)
 
 
-async def test_the_mock_model_without_fixtures_fails_the_investigation_cleanly(tmp_path: Path) -> None:
-    inc = await incident(load_incident("worker-lost"))
-    inc.deps.llm = MockLLM(tmp_path)  # what AI_MODE=mock runs until 06.07 records fixtures
+async def test_an_answer_that_misses_the_schema_twice_fails_the_investigation_cleanly() -> None:
+    # 06.05 drove this with MockLLM without fixtures; since 06.07 MockLLM answers from the evidence
+    # (tests/test_mock_grounded.py), so a model that never matches the schema is scripted instead.
+    off_schema = answer({"observed_facts": "not a list"})
+    inc = await incident(load_incident("worker-lost"), llm=scripted([off_schema, off_schema]))
     r = await inc.run()
     assert r.status == "failed"
     assert any("did not match the schema" in x for x in r.limitations)
