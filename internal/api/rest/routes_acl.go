@@ -24,6 +24,7 @@ func routeACL() map[string]string {
 		"GET /api/v1/runs/{run_id}/events":              auth.RoleViewer,
 		"GET /api/v1/tasks/{task_id}":                   auth.RoleViewer,
 		"GET /api/v1/tasks/{task_id}/attempts":          auth.RoleViewer,
+		"GET /api/v1/me":                                auth.RoleViewer, // 07.01: the dashboard reads its role
 		"POST /api/v1/api-keys":                         auth.RoleAdmin,
 		"GET /api/v1/api-keys":                          auth.RoleAdmin,
 		"DELETE /api/v1/api-keys/{key_id}":              auth.RoleAdmin,

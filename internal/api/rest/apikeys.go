@@ -16,6 +16,13 @@ import (
 
 const maxKeyNameLen = 100
 
+// me answers GET /api/v1/me with the calling key's identity and role, which the dashboard (07.01)
+// builds its navigation from; the server stays the authority on every action.
+func me(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context()) // the auth middleware ran, so a principal is present
+	writeJSON(w, http.StatusOK, map[string]string{"key_id": p.KeyID, "name": p.Name, "role": p.Role})
+}
+
 // apiKeyResponse is the APIKey schema. The secret, salt and hash are never part of it.
 type apiKeyResponse struct {
 	ID        string     `json:"id"`

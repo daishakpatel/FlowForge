@@ -151,6 +151,7 @@ func NewRouter(d Deps) (chi.Router, error) {
 			r.Get("/runs/{run_id}/events", h.listRunEvents)
 			r.Get("/tasks/{task_id}", h.getTask)
 			r.Get("/tasks/{task_id}/attempts", h.listTaskAttempts)
+			r.Get("/me", me)
 			r.Post("/api-keys", h.createAPIKey)
 			r.Get("/api-keys", h.listAPIKeys)
 			r.Delete("/api-keys/{key_id}", h.revokeAPIKey)

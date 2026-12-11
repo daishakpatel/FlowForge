@@ -452,6 +452,20 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         default: {$ref: '#/components/responses/Error'}
 
+  /api/v1/me:
+    get:
+      operationId: getMe
+      summary: The calling key's identity and role (viewer); the dashboard builds its navigation from it (07.01)
+      responses:
+        '200':
+          description: The caller.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Me'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
   /api/v1/api-keys:
     post:
       operationId: createAPIKey
@@ -1759,6 +1773,14 @@ components:
         name: {type: string, minLength: 1, maxLength: 100}
         role: {$ref: '#/components/schemas/Role'}
         expires_at: {type: string, format: date-time, description: Optional; must be in the future.}
+    Me:
+      type: object
+      additionalProperties: false
+      required: [key_id, name, role]
+      properties:
+        key_id: {type: string}
+        name: {type: string}
+        role: {$ref: '#/components/schemas/Role'}
     Role:
       type: string
       enum: [viewer, operator, admin, worker, ai-readonly]

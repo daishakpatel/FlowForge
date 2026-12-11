@@ -373,6 +373,9 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_FAILPOINTS` | unset (test builds with tag `failpoint` only: `name=error|panic,…`) | crash-consistency tests (03.04) |
 | `FF_TEST_REQUIRE_DOCKER` | unset (skip without Docker) | `internal/testutil`: fail instead of skip when containers can't start (tests only; CI sets it) |
 | `FF_FAULT_RESULTS` / `FF_FAULT_CONTAINERS` / `FF_FAULT_ARTIFACTS` | unset (no results file / in-process scenarios only / temp dir) | `test/fault/raft` (tests only, 04.08): results file, run the container-level scenarios (`1`), where non-linearizable histories are kept |
+| `FF_WEB_API_URL` (07.01) | `http://127.0.0.1:8080` | `web/vite.config.ts`: the API the dashboard's dev and preview servers proxy `/api` to (local dev only) |
+| `FF_WEB_API_UPSTREAM` (07.01) | `http://api:8080` | `deploy/docker/Dockerfile.web`: the API nginx proxies `/api` to |
+| `FF_WEB_E2E_KEY` / `FF_WEB_E2E_BASE_URL` (07.01) | unset (smoke test skipped) / the Vite dev server | `web/e2e` (Playwright only): an operator or admin key for the smoke flow (`make web-e2e` passes the dev Compose admin key); a dashboard already running to test instead |
 
 Config precedence: defaults < config file (optional `FF_CONFIG_FILE`) < env. Secrets never logged (§ redaction). Loader, file format and validation rules: `docs/configuration.md` (task 01.03).
 
@@ -437,6 +440,7 @@ Auth: `authorization: Bearer <worker token>` metadata (role `worker`). Stale tok
 | GET | `/api/v1/marketdata/ohlcv` ; `/freshness` ; `/lag` ; `/symbols` ; `/pipeline` (05.09) | viewer |
 | GET | `/internal/v1/marketdata/ohlcv` ; `/symbols` ; `/freshness` ; `/lag` ; `/pipeline` (05.09; at most 200 rows over 24 h; since 06.02 in the internal envelope below) | ai-readonly |
 | CRUD | `/api/v1/api-keys` | admin |
+| GET | `/api/v1/me` → `{key_id, name, role}` of the calling key (07.01; the dashboard's login and navigation) | viewer |
 | GET | `/api/v1/events/stream` (SSE) | viewer |
 | GET | `/healthz` `/readyz` `/metrics` `/openapi.json` | none (metrics: network-restricted) |
 | GET | `/internal/v1/runs/{id}` `/runs/{id}/tasks` `/tasks/{id}/attempts` `/attempts/{id}/logs` `/workers/{id}` `/cluster/status` `/runs?since=&until=&status=&workflow=` | ai-readonly |

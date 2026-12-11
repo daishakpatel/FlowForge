@@ -412,6 +412,13 @@ func TestContract_API(t *testing.T) {
 	want(t, code, 404, "logs of a missing attempt")
 	exerciseInternal(t, c, e, run.ID, taskID, attID) // 06.02
 
+	// The caller's identity (07.01), for a viewer key: the least role the route allows.
+	code, body, _ = do("GET", "/api/v1/me", nil, e.bearer(auth.RoleViewer)...)
+	want(t, code, 200, "me")
+	if me := decodeBody[map[string]string](t, body); me["role"] != auth.RoleViewer || me["key_id"] != e.keyID(auth.RoleViewer) {
+		t.Errorf("me = %v; want the viewer key's identity", me)
+	}
+
 	// API keys.
 	code, body, h = do("POST", "/api/v1/api-keys", []byte(`{"name":"ci","role":"operator"}`))
 	want(t, code, 201, "create api key")
