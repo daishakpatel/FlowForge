@@ -3,7 +3,9 @@ import { LoginPage, RequireAuth } from "./auth/Login";
 import { Layout } from "./components/Layout";
 import { Empty, RouteError } from "./components/ui";
 import { DefinitionDetailPage, DefinitionsPage } from "./pages/definitions";
-import { Placeholder, SettingsPage } from "./pages/misc";
+import { SettingsPage } from "./pages/misc";
+import { AIPage } from "./pages/AI/AIPage";
+import { ReportPage } from "./pages/AI/ReportPage";
 import { ClusterPage } from "./pages/Cluster/ClusterPage";
 import { MarketDataPage } from "./pages/MarketData/MarketDataPage";
 import { RunsPage } from "./pages/runs";
@@ -34,7 +36,8 @@ export const routes: RouteObject[] = [
               { path: "definitions/:id", element: <DefinitionDetailPage /> },
               { path: "cluster", element: <ClusterPage /> },
               { path: "market-data", element: <MarketDataPage /> },
-              { path: "ai", element: <Placeholder title="AI" task="07.03" /> },
+              { path: "ai", element: <AIPage /> },
+              { path: "ai/reports/:id", element: <ReportPage /> },
               { path: "settings", element: <SettingsPage /> },
               // Development builds only: the Playwright suite compares the page with the API here.
               ...(import.meta.env.DEV

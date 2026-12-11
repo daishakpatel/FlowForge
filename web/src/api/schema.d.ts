@@ -438,6 +438,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/attempts/{attempt_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One attempt (07.03; how an evidence link finds an attempt's task and run) */
+    get: operations["getAttempt"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/attempts/{attempt_id}/logs": {
     parameters: {
       query?: never;
@@ -725,7 +742,11 @@ export interface paths {
      */
     get: operations["listInvestigations"];
     put?: never;
-    post?: never;
+    /**
+     * Ask the AI service to investigate a run (operator)
+     * @description The operator proxy to the AI service (07.03): FlowForge sends the request to the AI service (as the AI_INVESTIGATION task does) and records the investigation as `pending`. The API stores the finished report and the approval requests its proposals make within about 5 s of the AI service finishing it; reading one (`GET /api/v1/investigations/{id}`) before then shows the AI service's status, and one unfinished after 30 minutes is stored as `failed`. With `Idempotency-Key`, the same caller repeating it for the same run gets the same investigation. Nothing is recorded when the AI service cannot be reached (503) or refuses the request (400).
+     */
+    post: operations["createInvestigation"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1288,16 +1309,16 @@ export interface components {
     ApprovalDecision: {
       reason?: string;
     };
-    /** @description A stored AI report (00E §2 investigations). */
+    /** @description An AI report (00E §2 investigations). A manual one (07.03, POST /api/v1/investigations; no task_id) is `pending` or `running`, with a null result and completed_at, until the AI service has finished it. */
     Investigation: {
       id: string;
       run_id: string | null;
-      /** @description The AI_INVESTIGATION task that produced it. */
+      /** @description The AI_INVESTIGATION task that produced it; null for a manual one. */
       task_id: string | null;
       question: string;
       /** @enum {string} */
-      status: "completed" | "insufficient_evidence" | "failed";
-      /** @description The InvestigationResult (00E §10). */
+      status: "pending" | "running" | "completed" | "insufficient_evidence" | "failed";
+      /** @description The InvestigationResult (00E §10); null until it has finished. */
       result: unknown;
       /** Format: date-time */
       created_at: string;
@@ -1311,6 +1332,11 @@ export interface components {
     TriggerList: {
       items: components["schemas"]["Trigger"][];
       next_cursor: components["schemas"]["NextCursor"];
+    };
+    CreateInvestigationRequest: {
+      run_id: string;
+      /** @description What to ask; empty asks why the run failed and what an operator should do. */
+      question?: string;
     };
     CreateTriggerRequest: {
       name: string;
@@ -2707,6 +2733,33 @@ export interface operations {
       default: components["responses"]["Error"];
     };
   };
+  getAttempt: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        attempt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The attempt. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Attempt"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      429: components["responses"]["RateLimited"];
+      default: components["responses"]["Error"];
+    };
+  };
   listAttemptLogs: {
     parameters: {
       query?: {
@@ -3256,6 +3309,40 @@ export interface operations {
       400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
       403: components["responses"]["Forbidden"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+      default: components["responses"]["Error"];
+    };
+  };
+  createInvestigation: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Idempotency-Key"?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateInvestigationRequest"];
+      };
+    };
+    responses: {
+      /** @description The investigation, pending on the AI service. */
+      202: {
+        headers: {
+          Location: components["headers"]["Location"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Investigation"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
       429: components["responses"]["RateLimited"];
       503: components["responses"]["Unavailable"];
       default: components["responses"]["Error"];

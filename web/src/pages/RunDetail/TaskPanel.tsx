@@ -18,9 +18,21 @@ function Json({ value }: { value: unknown }) {
  * TaskPanel is the side panel of a selected task: its instances (a rerun makes a new one), facts,
  * attempts with their fencing tokens, logs, input and result.
  */
-export function TaskPanel({ run, node, onClose }: { run: Run; node: DagNode; onClose: () => void }) {
+export function TaskPanel({
+  run,
+  node,
+  onClose,
+  focus,
+}: {
+  run: Run;
+  node: DagNode;
+  onClose: () => void;
+  focus?: { instance?: string; attempt?: string; lines?: [number, number] }; // 07.03: an evidence link
+}) {
   // Unset follows the head, so a rerun's new instance replaces the old one in the panel.
-  const [chosen, setChosen] = useState<string>();
+  const [chosen, setChosen] = useState<string | undefined>(() =>
+    focus?.instance && focus.instance !== node.head.id ? focus.instance : undefined,
+  );
   const titleId = useId();
   const instId = useId();
   const t = node.instances.find((i) => i.id === chosen) ?? node.head;
@@ -93,7 +105,13 @@ export function TaskPanel({ run, node, onClose }: { run: Run; node: DagNode; onC
         <>
           <AttemptTimeline attempts={attempts.data.items} />
           <h3>Logs</h3>
-          <LogViewer key={t.id} runId={run.id} attempts={attempts.data.items} />
+          <LogViewer
+            key={t.id}
+            runId={run.id}
+            attempts={attempts.data.items}
+            initialAttempt={focus?.attempt}
+            highlight={focus?.lines}
+          />
         </>
       )}
       <h3>Input</h3>

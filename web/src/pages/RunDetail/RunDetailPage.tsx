@@ -5,6 +5,7 @@ import { api } from "../../api/client";
 import { Dag, DAG_NODE_LIMIT, ICON } from "../../components/Dag/Dag";
 import { buildDag, type DagModel } from "../../components/Dag/graph";
 import { Empty, ErrorState, Loading, StatusBadge, Time } from "../../components/ui";
+import { AIBanner } from "./AIBanner";
 import { RunActions } from "./RunActions";
 import { TaskPanel } from "./TaskPanel";
 
@@ -24,6 +25,7 @@ export function RunDetailPage() {
   const { runId = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const selected = params.get("task") ?? undefined;
+  const focus = linkFocus(params);
   const select = (key?: string) => setParams(key ? { task: key } : {}, { replace: true });
   const { run, tasks, model } = useRunGraph(runId);
 
@@ -43,6 +45,7 @@ export function RunDetailPage() {
         <StatusBadge status={r.status} />
       </div>
       <RunActions run={r} />
+      <AIBanner run={r} />
       <dl className="facts">
         <dt>Definition</dt>
         <dd>
@@ -89,7 +92,7 @@ export function RunDetailPage() {
             )}
             <TaskTable model={model} selected={selected} onSelect={select} />
           </div>
-          {node && <TaskPanel key={node.key} run={r} node={node} onClose={() => select()} />}
+          {node && <TaskPanel key={node.key} run={r} node={node} onClose={() => select()} focus={focus} />}
         </div>
       )}
       <h2>Input</h2>
@@ -144,4 +147,14 @@ function TaskTable({
       </tbody>
     </table>
   );
+}
+
+/** linkFocus reads what an AI evidence link asks the task panel to open: ?instance=&attempt=&lines=a-b. */
+function linkFocus(p: URLSearchParams) {
+  const m = /^(\d+)-(\d+)$/.exec(p.get("lines") ?? "");
+  return {
+    instance: p.get("instance") ?? undefined,
+    attempt: p.get("attempt") ?? undefined,
+    lines: m ? ([Number(m[1]), Number(m[2])] as [number, number]) : undefined,
+  };
 }

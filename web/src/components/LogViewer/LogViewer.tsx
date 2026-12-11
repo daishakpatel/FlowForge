@@ -20,15 +20,19 @@ export function LogViewer({
   runId,
   attempts,
   pollMs = 2000,
+  initialAttempt,
+  highlight,
 }: {
   runId: string;
   attempts: Attempt[];
   pollMs?: number;
+  initialAttempt?: string; // 07.03: the attempt an evidence link opens
+  highlight?: [number, number]; // 07.03: the log line ids (first, last) an evidence link opens, in initialAttempt
 }) {
-  const [chosen, setChosen] = useState<string>();
+  const [chosen, setChosen] = useState<string | undefined>(initialAttempt);
   const [level, setLevel] = useState<Level>("DEBUG");
   const [search, setSearch] = useState("");
-  const [follow, setFollow] = useState(true);
+  const [follow, setFollow] = useState(highlight === undefined);
   const ids = { attempt: useId(), level: useId(), search: useId() };
   // Until one is chosen, show the newest attempt, so a retry's log replaces the failed one.
   const att = attempts.find((a) => a.id === chosen) ?? attempts[attempts.length - 1];
@@ -42,6 +46,9 @@ export function LogViewer({
       (l) => LEVELS.indexOf(l.level) >= min && (!needle || l.message.toLowerCase().includes(needle)),
     );
   }, [lines, level, search]);
+
+  const marked = highlight && att?.id === initialAttempt ? highlight : undefined;
+  const firstMarked = marked ? shown.findIndex((l) => l.id >= marked[0] && l.id <= marked[1]) : -1;
 
   if (!att) return <p className="muted">No attempts yet.</p>;
 
@@ -99,7 +106,8 @@ export function LogViewer({
             height={Math.min(400, Math.max(ROW * 3, shown.length * ROW))}
             label={`Log of attempt ${att.attempt_number}`}
             follow={follow}
-            renderRow={(i) => <Row line={shown[i]} />}
+            scrollTo={firstMarked >= 0 ? firstMarked : undefined}
+            renderRow={(i) => <Row line={shown[i]} marked={marked} />}
           />
         </>
       )}
@@ -107,11 +115,13 @@ export function LogViewer({
   );
 }
 
-function Row({ line }: { line: LogLine | undefined }) {
+function Row({ line, marked }: { line: LogLine | undefined; marked?: [number, number] }) {
   if (!line) return null;
   const cut = line.message.endsWith(TRUNCATED);
+  const hit = marked !== undefined && line.id >= marked[0] && line.id <= marked[1];
   return (
-    <span className={`logline level-${line.level.toLowerCase()}`}>
+    <span className={`logline level-${line.level.toLowerCase()}${hit ? " logline-cited" : ""}`}>
+      {hit && <span className="sr-only">Cited: </span>}
       <time dateTime={line.ts}>{line.ts.slice(11, 23)}</time> <b>{line.level}</b>{" "}
       <span>{cut ? line.message.slice(0, -TRUNCATED.length) : line.message}</span>
       {cut && (

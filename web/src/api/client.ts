@@ -25,6 +25,11 @@ export type MarketPipeline = Schemas["MarketPipeline"];
 export type MarketWindowList = Schemas["MarketWindowList"];
 export type MarketSymbolList = Schemas["MarketSymbolList"];
 export type MarketQuality = Schemas["MarketQuality"];
+export type Approval = Schemas["Approval"];
+export type ApprovalList = Schemas["ApprovalList"];
+export type ApprovalStatus = Approval["status"];
+export type Investigation = Schemas["Investigation"];
+export type InvestigationList = Schemas["InvestigationList"];
 export type WindowSize = "1m" | "5m";
 
 export const RUN_STATUSES: readonly RunStatus[] = [
@@ -173,6 +178,43 @@ export const api = {
     action<RerunResponse>("/api/v1/runs/{run_id}/retry", runId, key, { reason }),
   rerunTasks: (runId: string, taskKeys: string[], reason: string, key: string) =>
     action<RerunResponse>("/api/v1/runs/{run_id}/rerun", runId, key, { task_ids: taskKeys, reason }),
+
+  getTask: (taskId: string) => request<Task>("GET", path("/api/v1/tasks/{task_id}", { task_id: taskId })),
+  getAttempt: (attemptId: string) =>
+    request<Attempt>("GET", path("/api/v1/attempts/{attempt_id}", { attempt_id: attemptId })),
+
+  // AI reports and approvals (07.03). Approve and reject are operator actions; the API decides.
+  listInvestigations: (runId?: string, cursor?: string) =>
+    request<InvestigationList>("GET", path("/api/v1/investigations"), {
+      query: { limit: PAGE, cursor, run_id: runId },
+    }),
+  getInvestigation: (id: string) =>
+    request<Investigation>(
+      "GET",
+      path("/api/v1/investigations/{investigation_id}", { investigation_id: id }),
+    ),
+  createInvestigation: (runId: string, question: string, key: string) =>
+    request<Investigation>("POST", path("/api/v1/investigations"), {
+      body: { run_id: runId, question },
+      headers: { "Idempotency-Key": key },
+    }),
+  listApprovals: (
+    f: { status?: ApprovalStatus; runId?: string; investigationId?: string },
+    cursor?: string,
+  ) =>
+    request<ApprovalList>("GET", path("/api/v1/approvals"), {
+      query: { limit: PAGE, cursor, status: f.status, run_id: f.runId, investigation_id: f.investigationId },
+    }),
+  getApproval: (id: string) =>
+    request<Approval>("GET", path("/api/v1/approvals/{approval_id}", { approval_id: id })),
+  approve: (id: string, reason: string) =>
+    request<Approval>("POST", path("/api/v1/approvals/{approval_id}/approve", { approval_id: id }), {
+      body: reason ? { reason } : {},
+    }),
+  reject: (id: string, reason: string) =>
+    request<Approval>("POST", path("/api/v1/approvals/{approval_id}/reject", { approval_id: id }), {
+      body: { reason },
+    }),
 
   listWorkers: () => request<WorkerList>("GET", path("/api/v1/workers")),
   getClusterStatus: () => request<ClusterStatus>("GET", path("/api/v1/cluster/status")),

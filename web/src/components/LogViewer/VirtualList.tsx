@@ -12,6 +12,7 @@ export function VirtualList({
   height,
   label,
   follow = false,
+  scrollTo,
   renderRow,
 }: {
   count: number;
@@ -19,6 +20,7 @@ export function VirtualList({
   height: number;
   label: string;
   follow?: boolean;
+  scrollTo?: number; // a row to bring into view once (07.03: a log range an AI report cites)
   renderRow: (index: number) => ReactNode;
 }) {
   const [top, setTop] = useState(0);
@@ -26,6 +28,9 @@ export function VirtualList({
   useEffect(() => {
     if (follow && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [follow, count]);
+  useEffect(() => {
+    if (scrollTo !== undefined && box.current) box.current.scrollTop = Math.max(0, scrollTo - 2) * rowHeight;
+  }, [scrollTo, rowHeight]);
   const first = Math.max(0, Math.floor(top / rowHeight) - OVERSCAN);
   const last = Math.min(count, Math.ceil((top + height) / rowHeight) + OVERSCAN);
   const rows: ReactNode[] = [];

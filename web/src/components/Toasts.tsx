@@ -6,13 +6,14 @@ interface Toast {
   tone: "ok" | "bad";
 }
 
-const useToasts = create<{ items: Toast[] }>(() => ({ items: [] }));
+export const useToasts = create<{ items: Toast[] }>(() => ({ items: [] }));
 let next = 1;
 
 const dismiss = (id: number) => useToasts.setState((s) => ({ items: s.items.filter((t) => t.id !== id) }));
 
-/** toast shows an action's result for 6 s (07.02: result toasts). */
+/** toast shows an action's result for 6 s (07.02: result toasts); a message already shown is not repeated. */
 export function toast(message: string, tone: Toast["tone"] = "ok"): void {
+  if (useToasts.getState().items.some((t) => t.message === message)) return;
   const id = next++;
   useToasts.setState((s) => ({ items: [...s.items, { id, message, tone }] }));
   setTimeout(() => dismiss(id), 6000);

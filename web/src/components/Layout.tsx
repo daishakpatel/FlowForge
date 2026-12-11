@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from "react-router";
 import { useSession } from "../auth/session";
+import { usePendingApprovals } from "../pages/AI/AIPage";
 import type { StreamStatus } from "../sse/stream";
 import { useEventStream } from "../sse/useEventStream";
 import { Toasts } from "./Toasts";
@@ -54,7 +55,10 @@ export function Layout() {
         <ul>
           {NAV.map((n) => (
             <li key={n.to}>
-              <NavLink to={n.to}>{n.label}</NavLink>
+              <NavLink to={n.to}>
+                {n.label}
+                {n.to === "/ai" && <PendingBadge />}
+              </NavLink>
             </li>
           ))}
         </ul>
@@ -64,5 +68,20 @@ export function Layout() {
       </main>
       <Toasts />
     </div>
+  );
+}
+
+/** PendingBadge counts the approvals that wait for a decision (07.03); approval events refresh it. */
+function PendingBadge() {
+  const q = usePendingApprovals();
+  const n = q.data?.items.length ?? 0;
+  if (n === 0) return null;
+  const more = q.data?.next_cursor ? "+" : "";
+  return (
+    <span className="badge badge-warn nav-count">
+      {n}
+      {more}
+      <span className="sr-only"> pending approvals</span>
+    </span>
   );
 }

@@ -688,3 +688,93 @@ tr[aria-selected="true"] td {
 .findings {
   padding-left: 18px;
 }
+
+/* 07.03: AI reports and approvals. A fact (read from FlowForge) and a hypothesis (the model's) must look different. */
+.finding {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-left: 4px solid var(--ok);
+  background: var(--panel);
+  list-style: none;
+}
+.finding.hypothesis {
+  border-left: 4px dashed var(--info);
+  font-style: italic;
+}
+.finding-meta {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-style: normal;
+}
+.evidence {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85em;
+}
+a.chip,
+button.chip {
+  cursor: pointer;
+  color: var(--accent);
+}
+.params {
+  margin: 6px 0;
+  padding: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-x: auto;
+  font-size: 0.85em;
+}
+.report-meta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.approvals {
+  display: grid;
+  gap: 12px;
+}
+.approval h3 {
+  margin: 0;
+}
+.state-check ul {
+  margin: 4px 0;
+  padding-left: 1em;
+}
+.tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.nav-count {
+  margin-left: 6px;
+}
+.ai-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin: 12px 0;
+  font-weight: 400;
+  color: var(--text);
+}
+.logline-cited {
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  outline: 1px solid var(--warn);
+}
+tr[aria-current="true"] {
+  outline: 2px solid var(--accent);
+}

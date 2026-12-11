@@ -10,6 +10,16 @@ function invalidated(e: Parameters<typeof invalidateFor>[1]) {
 }
 
 describe("invalidateFor", () => {
+  it("refreshes approvals, investigations and the run on an approval event (07.03)", () => {
+    const keys = invalidated({
+      event_id: "evt_3",
+      event_type: "approval.requested",
+      correlation_id: "req_9",
+      payload: { approval_id: "apr_1", run_id: "run_7", action_type: "retry_task", status: "PENDING" },
+    });
+    expect(keys).toEqual([["approvals"], ["investigations"], ["run", "run_7"]]);
+  });
+
   it("refreshes the run of a task event recorded in a request, from the payload's run_id", () => {
     // Inside a request (a worker report, a REST call) correlation_id is the request id.
     const keys = invalidated({

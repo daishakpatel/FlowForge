@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { useSearchParams } from "react-router";
 import {
   api,
   type MarketPipeline,
@@ -52,8 +53,9 @@ function age(seconds: number | null): string {
  */
 export function MarketDataPage() {
   const [paused, setPaused] = useState(false);
-  const [chosen, setChosen] = useState<string>();
-  const [size, setSize] = useState<WindowSize>("1m");
+  const [params] = useSearchParams(); // ?symbol=&window=: an AI evidence link (07.03)
+  const [chosen, setChosen] = useState<string | undefined>(params.get("symbol") ?? undefined);
+  const [size, setSize] = useState<WindowSize>(params.get("window") === "5m" ? "5m" : "1m");
   const [range, setRange] = useState<Range>("1 hour");
   const ids = { symbol: useId(), size: useId(), range: useId() };
   const every = paused ? false : REFRESH_MS;

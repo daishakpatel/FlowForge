@@ -1,5 +1,6 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { toast } from "../components/Toasts";
 import { useSession } from "../auth/session";
 import { EventStream, type Envelope, type StreamStatus } from "./stream";
 
@@ -20,6 +21,10 @@ export function invalidateFor(qc: QueryClient, e: Envelope): void {
     void qc.invalidateQueries({ queryKey: ["workers"] });
     return;
   }
+  if (e.event_type.startsWith("approval.")) {
+    void qc.invalidateQueries({ queryKey: ["approvals"] });
+    void qc.invalidateQueries({ queryKey: ["investigations"] });
+  }
   const p = e.payload as { run_id?: unknown } | null | undefined;
   const runId = typeof p?.run_id === "string" ? p.run_id : e.correlation_id;
   if (runId?.startsWith("run_")) void qc.invalidateQueries({ queryKey: ["run", runId] });
@@ -39,7 +44,10 @@ export function useEventStream(url = STREAM_URL): StreamStatus {
     const stream = new EventStream({
       url,
       token: () => useSession.getState().token,
-      onEvent: (e) => invalidateFor(qc, e),
+      onEvent: (e) => {
+        invalidateFor(qc, e);
+        if (e.event_type === "approval.requested") toast("The AI proposed an action that needs approval.");
+      },
       onReset: refetchAll,
       onPoll: refetchAll,
       onStatus: setStatus,

@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { useLocation } from "react-router";
 import { api, type ClusterStatus } from "../../api/client";
 import { Empty, ErrorState, Loading, StatusBadge, Time } from "../../components/ui";
 
@@ -8,13 +10,28 @@ const REFRESH_MS = 5000; // 07.02: a leader change shows within 5 s even without
  * ClusterPage shows the scheduler leader and its fencing epoch, the Raft KV's quorum and nodes, and
  * the workers. worker.* and scheduler.* events refresh it at once; it also polls every 5 s.
  */
+/** decodeHash returns a URL hash without its #, as typed when it is not valid percent-encoding. */
+function decodeHash(hash: string): string {
+  try {
+    return decodeURIComponent(hash.slice(1));
+  } catch {
+    return hash.slice(1);
+  }
+}
+
 export function ClusterPage() {
+  const { hash } = useLocation();
+  const focused = decodeHash(hash); // #worker-<id>: an AI evidence link (07.03)
   const cluster = useQuery({
     queryKey: ["cluster"],
     queryFn: api.getClusterStatus,
     refetchInterval: REFRESH_MS,
   });
   const workers = useQuery({ queryKey: ["workers"], queryFn: api.listWorkers, refetchInterval: REFRESH_MS });
+  const loaded = workers.data !== undefined;
+  useEffect(() => {
+    if (loaded && focused) document.getElementById(focused)?.scrollIntoView?.({ block: "center" });
+  }, [loaded, focused]);
   return (
     <section>
       <h1>Workers &amp; Cluster</h1>
@@ -47,7 +64,11 @@ export function ClusterPage() {
           </thead>
           <tbody>
             {workers.data.items.map((w) => (
-              <tr key={w.worker_id}>
+              <tr
+                key={w.worker_id}
+                id={`worker-${w.worker_id}`}
+                aria-current={focused === `worker-${w.worker_id}` ? "true" : undefined}
+              >
                 <td>
                   <code>{w.worker_id}</code>
                 </td>

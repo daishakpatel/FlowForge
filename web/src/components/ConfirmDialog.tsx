@@ -4,13 +4,15 @@ import { ErrorState } from "./ui";
 /**
  * ConfirmDialog asks before an action that changes a run. With reason, it asks for one (required,
  * at most 1000 characters, as RerunRequest.reason). Focus moves in on open and back on close;
- * Escape cancels unless the action is under way.
+ * Escape cancels unless the action is under way. With confirmText, the action stays disabled until
+ * that text is typed (07.03: a high-risk approval).
  */
 export function ConfirmDialog({
   title,
   children,
   confirmLabel,
   reason = false,
+  confirmText,
   pending,
   error,
   onConfirm,
@@ -20,19 +22,23 @@ export function ConfirmDialog({
   children: ReactNode;
   confirmLabel: string;
   reason?: boolean;
+  confirmText?: string;
   pending: boolean;
   error: unknown;
   onConfirm: (reason: string) => void;
   onClose: () => void;
 }) {
   const [text, setText] = useState("");
+  const [typed, setTyped] = useState("");
   const titleId = useId();
   const reasonId = useId();
+  const typedId = useId();
   const reasonBox = useRef<HTMLInputElement>(null);
+  const typedBox = useRef<HTMLInputElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
-    (reasonBox.current ?? cancel.current)?.focus();
+    (reasonBox.current ?? typedBox.current ?? cancel.current)?.focus();
     return () => opener?.focus?.();
   }, []);
 
@@ -68,12 +74,33 @@ export function ConfirmDialog({
               />
             </>
           )}
+          {confirmText !== undefined && (
+            <>
+              <label htmlFor={typedId}>
+                Type <code>{confirmText}</code> to confirm
+              </label>
+              <input
+                id={typedId}
+                ref={typedBox}
+                autoComplete="off"
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+              />
+            </>
+          )}
           {error != null && <ErrorState error={error} />}
           <div className="actions">
             <button type="button" className="secondary" onClick={onClose} disabled={pending} ref={cancel}>
               Cancel
             </button>
-            <button type="submit" disabled={pending || (reason && text.trim() === "")}>
+            <button
+              type="submit"
+              disabled={
+                pending ||
+                (reason && text.trim() === "") ||
+                (confirmText !== undefined && typed !== confirmText)
+              }
+            >
               {pending ? "Working…" : confirmLabel}
             </button>
           </div>
