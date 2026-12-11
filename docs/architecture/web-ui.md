@@ -1,6 +1,6 @@
 # Web dashboard
 
-The FlowForge dashboard (`web/`, task 07.01) is a React 18 single-page app for operators: sign in with an API key, browse workflow definitions, start runs, and watch runs and their tasks change live. Later tasks add the DAG view, logs, the cluster and market-data panels (07.02), and AI reports and approvals (07.03).
+The FlowForge dashboard (`web/`, task 07.01) is a React 18 single-page app for operators: sign in with an API key, browse workflow definitions, start runs, and watch runs and their tasks change live. Task 07.02 added the run's task graph, attempts and logs, the run actions, and the Workers & Cluster and Market Data pages; 07.03 adds AI reports and approvals. How to use each page: [the dashboard guide](../guides/dashboard.md).
 
 ```bash
 make web-install          # npm ci (Node 24, see docs/decisions/versions.md)
@@ -21,16 +21,16 @@ On a machine where port 5432 is taken, start the stack with `FF_DEV_PG_PORT=5543
 | `src/api/client.ts` | The thin fetch wrapper: every call the dashboard makes, typed from the generated schema, and `ApiError`. |
 | `src/auth/` | The session store (`session.ts`), the login page and the `RequireAuth` route guard (`Login.tsx`). |
 | `src/sse/` | The event-stream parser (`parse.ts`), the reconnecting stream (`stream.ts`) and the `useEventStream` hook. |
-| `src/components/` | The signed-in layout and navigation, and the shared states: loading skeleton, empty state, error state, status badge. |
-| `src/pages/` | Definitions (list, detail, start-run dialog), runs (list, detail), settings and the placeholders. |
+| `src/components/` | The signed-in layout and navigation, and the shared states: loading skeleton, empty state, error state, status badge. Since 07.02: `Dag/` (graph model, dagre layout, React Flow view), `LogViewer/` (paged log hook and a virtual list), `AttemptTimeline/`, `Charts/` (SVG stat tiles, bars and candles), `ConfirmDialog` and `Toasts`. |
+| `src/pages/` | Definitions (list, detail, start-run dialog), runs (list), `RunDetail/` (the run page, its task panel and actions, and the dev-only state-diff view), `Cluster/`, `MarketData/`, settings and the AI placeholder. |
 | `src/App.tsx`, `src/main.tsx` | The route tree, and the entry point that wires the client to the session. |
-| `e2e/` | The Playwright smoke flow. |
+| `e2e/` | The Playwright specs: the smoke flow (07.01), `dag`, `cluster` and `marketdata` (07.02), and their shared `helpers.ts`. |
 
 `deploy/docker/Dockerfile.web` builds `web/dist` and serves it from unprivileged nginx, which proxies `/api` to the API (`FF_WEB_API_UPSTREAM`, default `http://api:8080`), so the browser stays on one origin and needs no CORS. The SSE path has proxy buffering off and a one-hour read timeout. The site sends a strict Content-Security-Policy (`default-src 'self'`).
 
 ## State model
 
-- **Server state is TanStack Query's cache, and nothing else.** Pages read through `useQuery` with these keys: `['workflows', cursor]`, `['workflow', id]`, `['runs', filters, cursor]`, `['run', id]` and `['run', id, 'tasks']`, plus `['me', token]` after a reload. Events never patch the cache. They mark the queries they can affect as stale, and TanStack Query refetches the ones on screen. One code path loads data, whether or not the stream is up.
+- **Server state is TanStack Query's cache, and nothing else.** Pages read through `useQuery` with these keys: `['workflows', cursor]`, `['workflow', id]`, `['runs', filters, cursor]`, `['run', id]` and `['run', id, 'tasks']`, plus `['me', token]` after a reload. Since 07.02 also `['run', id, 'attempts', taskId]`, `['run', id, 'logs', attemptId]`, `['cluster']`, `['workers']` and `['marketdata', …]`; keeping attempts and logs under `['run', id]` means a run's events refresh them too. Events never patch the cache. They mark the queries they can affect as stale, and TanStack Query refetches the ones on screen. One code path loads data, whether or not the stream is up.
 - **The session is the only client state**: a Zustand store with the API key and the key's identity (`/api/v1/me`). Ending it also clears the query cache, so the next key used in the tab starts with nothing cached.
 - **Filters and paging state live where a user expects them.** The runs filters (status, definition name, created after and before) are in the URL, so a filtered view can be reloaded and shared. The cursor stack for Next and Previous is component state; the runs list remounts whenever its query changes (the form, the nav link, back and forward), so a filter change always starts again at page 1.
 - Failed queries are retried twice, except 4xx responses, which would fail the same way again.
@@ -73,7 +73,7 @@ The layout keeps one `GET /api/v1/events/stream` open while a session exists.
 - **Resume:** each frame's `id` (the `workflow_events` id) is remembered. A reconnect sends `Last-Event-ID`, so the server replays what was missed.
 - **Backoff:** after a drop or a failed attempt, the n-th retry waits `min(30 s, 1 s · 2^(n−1))`, jittered to between half and all of it. A stream that opened and then dropped starts again at the first step.
 - **Duplicates:** delivery is at least once, so the last 1000 `event_id`s are remembered and repeats are dropped.
-- **Invalidation:** `run.*` and `task.*` events mark `['runs']` stale. The run an event belongs to is `payload.run_id`, falling back to a `run_` `correlation_id` (inside a request, such as a worker report, `correlation_id` is the request id); its `['run', id]` queries go stale, which covers the run and its tasks.
+- **Invalidation:** `run.*` and `task.*` events mark `['runs']` stale. The run an event belongs to is `payload.run_id`, falling back to a `run_` `correlation_id` (inside a request, such as a worker report, `correlation_id` is the request id); its `['run', id]` queries go stale, which covers the run, its tasks, their attempts and logs. `worker.*` and `scheduler.*` events (cluster events, no run) mark `['cluster']` and `['workers']` stale instead.
 - **Gaps:** whenever the stream comes up with no event id to resume from (the first connect, or a drop before any event), the server starts at its newest event, so every active query is refetched once.
 - **Fallback:** after 3 failures in a row the indicator reads "Live updates down: refreshing every 5 s". Every active query is then refetched every 5 s while reconnecting goes on in the background. Once the stream is back, polling stops and everything is refetched once, to cover the gap.
 - **Reset:** the server has no `RESET` event today. If one arrives (`event: reset`), the client refetches everything, and coming back after polling is treated the same way.
@@ -81,15 +81,29 @@ The layout keeps one `GET /api/v1/events/stream` open while a session exists.
 
 The connection indicator in the header shows the state: Connecting, Live, Reconnecting, polling, or Offline.
 
+## Run, cluster and market-data pages (07.02)
+
+- **Task graph.** `buildDag` turns `GET /runs/{id}/tasks?include_superseded=true` into one node per task key. The node shows the newest instance no other instance supersedes (the head), and older instances are kept for the panel's instance picker. Edges come from the head's `depends_on`; one whose dependent does not run `on_success` is drawn dashed and labelled with its condition. dagre lays the graph out left to right, again only when its shape changes, so status updates move nothing. Past 500 tasks only the table is shown.
+- **Task panel** (`?task=<key>` in the URL): facts, the attempts timeline (status, worker, fencing token, duration, error), the log viewer, and the input and result. Log lines and error messages are redacted when they are stored; inputs and results are shown as stored, and the panel says so.
+- **Logs.** `useLogs` reads `GET /attempts/{id}/logs` page by page and keeps the lines in the query cache. While the attempt is RUNNING it polls every 2 s for lines after the last one held (there is no `task.log` event). The viewer is a fixed-row-height virtual list: a 50,000-line log renders about 40 rows. A line the API cut at 8 KiB carries a `truncated` badge.
+- **Run actions** (operator and admin): pause, resume, retry failed tasks, cancel, and rerun one task from its panel. Each is offered only in the states the API accepts it, needs a confirmation (a reason for retry and rerun), sends a fresh `Idempotency-Key` per confirmation, and ends in a toast. The API's own checks decide; a 409 shows its code and request id in the dialog.
+- **Workers & Cluster** reads `/cluster/status` and `/workers`, refetched on every `worker.*` or `scheduler.*` event and every 5 s, so a leader change shows within 5 s even without an event.
+- **Market Data** reads the pipeline, freshness (stalest 10), symbols, one symbol's OHLCV and its quality, every 5 s unless paused. Each panel fails on its own; the pipeline's lag, counters and rates are each null while their source is down. Freshness is graded against the quality check's 5 min staleness limit (warning past half of it).
+- **Bundle:** the run page is its own chunk (route-level `lazy`): React Flow and dagre add about 108 kB gzip to it, and the first load stays near 07.01's 99 kB.
+
 ## Accessibility
 
 Every form field has a label. Errors are announced (`role="alert"`) and linked to their field (`aria-describedby`). Loading states are a polite `role="status"`.
 
 The start-run dialog is modal (`aria-modal`), focuses its input when it opens, closes on Escape, and returns focus to the button that opened it.
 
+Run actions confirm in the same kind of dialog, and their results are announced in a polite live region (the toasts). The task graph has a twin: the task table below it lists the same tasks as buttons, the keyboard way to open a task. Every graph node shows its status as an icon and a word, conditional edges are dashed as well as labelled, and every chart has its numbers as text or a table view.
+
 There is a skip link, the navigation is a labelled `<nav>`, and statuses are text as well as colour. Both colour schemes meet WCAG AA contrast. Motion stops under `prefers-reduced-motion`.
 
 ## Tests
 
 - **Vitest:** the SSE parser and stream run against a fake event-stream server with fake timers: backoff, `Last-Event-ID`, duplicates, the polling fallback, reset and 401. The API client and the YAML view have their own tests. The component tests cover login, the 401 sign-out, role-based actions, start-run validation and the idempotency key, and the runs filters and paging.
+- **Vitest, 07.02:** the graph model (one node per task, superseded instances grouped, conditional edges, layout order), the graph view, the log viewer (cursor paging, polling, truncation marks, filters, a 50,000-line virtual list), the run actions (role gating, the reason, the idempotency key, the toast), the task panel, the cluster page (quorum, Raft nodes, LOST workers) and the market-data page (every panel, a 503 in one panel, pause).
+- **Playwright, 07.02:** `dag.spec` (a six-task run whose failing task retries, ends FAILED as the state-diff view confirms, then Retry failed tasks makes a new instance), `cluster.spec` (the leader shown, and with `FF_WEB_E2E_COMPOSE` the leader kill, shown within 5 s of the API, and a worker kill turning LOST) and `marketdata.spec` (with a processor and `FF_WEB_E2E_MD_PAUSE/RESUME`: lag and freshness move within 10 s). `FF_WEB_E2E_SCREENSHOTS=<dir>` saves the guide's screenshots.
 - **Playwright (`web/e2e/smoke.spec.ts`):** runs only with `FF_WEB_E2E_KEY` set, which `make web-e2e` sets to the dev Compose admin key. It creates a two-task workflow, signs in, starts a run from the dialog, and waits for SUCCEEDED on the run page, which never polls while the stream is live.

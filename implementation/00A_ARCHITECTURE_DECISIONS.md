@@ -595,3 +595,16 @@ Format: Context → Decision → Alternatives considered → Consequences.
   - **The Vite dev proxy flushes an event stream's headers at once.** Node otherwise holds them until the first body byte, which can be the 15 s keep-alive. The API itself and nginx (`Dockerfile.web`) already send them straight away.
 - **Why:** the task requires the dashboard to validate a key and show role-based navigation, and no route returned the caller's identity. The remaining items are the smallest choices that meet the task within the pinned stack.
 - **Impact:** a compatible extension. One new route goes into the ACL table and the route-parity test (`TestACL_EveryRouteHasAnEntry`, `TestMe_*`); no route, schema or table changes otherwise.
+
+### ADR-015 / ADR-017 amendment — 07.02 — 2026-12-11
+- **What:**
+  - **`GET /api/v1/marketdata/quality`** (viewer) runs the 05.09 quality check (`quality.Check` with its default thresholds and all-day trading hours) on one symbol's windows, at most 7 days, the last hour by default; 503 without market data. Recorded in `00E` §9 and the OpenAPI spec. The Market Data page's data-quality panel reads it; no route exposed the check before.
+  - **`Attempt.fencing_token` on `/api/v1`** (optional in the schema). It is a sequence number, not a credential: completing or failing an attempt needs the worker key as well, so showing it to a viewer grants nothing. `/internal/v1` attempts omit it, because the 06.02 redactor masks every key containing `token` and the masked string would break the integer schema.
+  - **Logs are polled, not streamed:** a running attempt's log is read again every 2 s from the last line held (`after_id`), because no `task.log` event exists; finished attempts are read once. The viewer keeps at most 100,000 lines per attempt and says so when it stops.
+  - **Run actions send an `Idempotency-Key`**, one per confirmation. Only start-run honours the header today. A repeated pause or cancel returns the run unchanged; a repeated resume answers INVALID_STATE and a repeated retry or rerun 409, which the dialog shows. The header is there for when the API keeps keys on these routes too.
+  - **Charts are plain SVG and HTML**, not a chart library: stat tiles, bars and an OHLC candle chart, with the dataviz reference palette's first two slots as `--series-1/2` (validated for colour-vision deficiency and contrast in both themes). Every chart has a text or table equivalent.
+  - **The run page is its own chunk** (route-level `lazy`), so React Flow and dagre are not in the first load.
+  - **The state-diff view** (`/debug/state-diff/:runId`) is routed in development builds only; Playwright reads its `data-match`.
+  - **Env-gated end-to-end specs:** the chaos tests (leader and worker kill) need `FF_WEB_E2E_COMPOSE`, and the market-data spec needs a processor plus `FF_WEB_E2E_MD_PAUSE/RESUME`, because Compose runs no processor.
+- **Why:** the task's quality panel and attempt timeline (with fencing tokens) need data no route returned; the rest are the smallest choices that meet the task within the pinned stack.
+- **Impact:** a compatible extension: one new GET route (ACL table and route-parity test), one optional response field. No table, event or existing behaviour changes, except that worker and scheduler events now refresh the dashboard's cluster queries.

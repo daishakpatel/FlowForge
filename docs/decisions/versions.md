@@ -73,6 +73,8 @@ The one place agents record the versions they choose (`00C` §2.6, §10.3). Add 
 | `react-router` | 7.18.7 | 2026-12-11 | 07.01 | MIT. Routing with per-route error boundaries. The newest major (8) requires React 19, so 7.x, the newest line that supports React 18. |
 | `@tanstack/react-query` | 5.108.7 | 2026-12-11 | 07.01 | MIT. All server state; SSE events invalidate its queries. |
 | `zustand` | 5.1.0 | 2026-12-11 | 07.01 | MIT. The session (API key and identity) only. |
+| `@xyflow/react` | 13.1.0 | 2026-12-11 | 07.02 | MIT. The run page's task graph (React Flow): read-only nodes and edges, themed through its CSS variables. Loaded with the run page only (its own chunk). |
+| `@dagrejs/dagre` | 3.1.5 | 2026-12-11 | 07.02 | MIT. Left-to-right layout of the task graph; laid out again only when the graph's shape changes. Ships its own types. |
 | `typescript` | 5.9.3 | 2026-12-11 | 07.01 | Apache-2.0. Strict. 5.x because `typescript-eslint` 8 and `openapi-typescript` 7 do not support TypeScript 7 yet. |
 | `vite`, `@vitejs/plugin-react` | 8.4.2, 6.3.1 | 2026-12-11 | 07.01 | MIT. Build and dev server; the dev and preview servers proxy `/api` to `FF_WEB_API_URL`. |
 | `vitest`, `jsdom` | 5.1.2, 31.2.0 | 2026-12-11 | 07.01 | MIT. Unit and component tests (`make web-test`); no network. |
