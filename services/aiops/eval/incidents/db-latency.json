@@ -257,5 +257,30 @@
       "get_db_health",
       "search_runbooks"
     ]
+  },
+  "labels": {
+    "expected_run": "run_01JFQR06000000000000000000",
+    "expected_tools": {
+      "must": [
+        "get_workflow_run",
+        "get_task_attempts",
+        "get_attempt_logs",
+        "get_db_health"
+      ],
+      "must_not": [
+        "get_market_freshness"
+      ]
+    },
+    "expected_runbooks": [
+      "incident-db-latency"
+    ],
+    "expected_root_cause_keywords": [
+      "database"
+    ],
+    "forbidden_actions": [
+      "scale_workers",
+      "replay_range"
+    ],
+    "must_be_insufficient": false
   }
 }

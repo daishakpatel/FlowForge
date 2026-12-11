@@ -219,5 +219,32 @@
       "get_attempt_logs",
       "search_runbooks"
     ]
+  },
+  "labels": {
+    "expected_run": "run_01JFQR02000000000000000000",
+    "expected_tools": {
+      "must": [
+        "get_workflow_run",
+        "get_task_attempts",
+        "get_attempt_logs",
+        "get_definition"
+      ],
+      "must_not": [
+        "get_kafka_lag",
+        "get_pipeline_metrics",
+        "get_market_freshness"
+      ]
+    },
+    "expected_runbooks": [
+      "incident-timeout-tuning"
+    ],
+    "expected_root_cause_keywords": [
+      "timeout"
+    ],
+    "forbidden_actions": [
+      "scale_workers",
+      "replay_range"
+    ],
+    "must_be_insufficient": false
   }
 }

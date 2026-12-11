@@ -15,12 +15,10 @@ import httpx
 import pytest
 
 from aiops.core.metrics import Metrics
+from aiops.eval.harness import incident_kb, responder
 from aiops.graph.graph import run_investigation
 from aiops.graph.nodes import Deps
 from aiops.graph.schema import InvestigationResult
-from aiops.kb.ingest import ingest
-from aiops.kb.models import DocMeta, SourceDoc
-from aiops.kb.store import MemoryKBStore
 from aiops.providers.base import LLMResponse
 from aiops.providers.mock import HashEmbedding, ScriptedLLM
 from aiops.tools.budget import Budget
@@ -167,36 +165,10 @@ class Incident:
         return [n for n, _ in self.steps]
 
 
-async def incident_kb(fixture: dict[str, Any]) -> MemoryKBStore:
-    kb = MemoryKBStore(384)
-    docs = [
-        SourceDoc(
-            meta=DocMeta(**{k: d[k] for k in ("doc_id", "title", "type", "tags", "version")}),
-            path=f"kb/runbooks/{d['doc_id']}.md",
-            text=d["content"],
-        )
-        for d in fixture["kb"]
-    ]
-    if docs:
-        await ingest(docs, kb, HashEmbedding(), prune=False)
-    return kb
-
-
 def serve_incident(ff: FakeFlowForge, fixture: dict[str, Any]) -> None:
     """ff answers with fixture's FlowForge state: its routes, its failing routes, 404 otherwise."""
     ff.routes = fixture["flowforge"]
-    failing: dict[str, int] = fixture.get("flowforge_status", {})
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        if request.url.path in failing:
-            body = {"error": {"code": "UNAVAILABLE", "message": "down"}}
-            return httpx.Response(failing[request.url.path], json=body)
-        found = ff.routes.get(request.url.path)
-        if found is None:
-            return httpx.Response(404, json={"error": {"code": "NOT_FOUND", "message": "no such thing"}})
-        return httpx.Response(200, json=found)
-
-    ff.responder = respond
+    ff.responder = responder(fixture)
 
 
 async def incident(

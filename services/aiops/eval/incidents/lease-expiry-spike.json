@@ -1,0 +1,421 @@
+{
+  "name": "lease-expiry-spike",
+  "description": "Attempts on two healthy workers are abandoned with LEASE_EXPIRED: heartbeats are slowed by an overloaded database.",
+  "now": "2026-12-09T12:00:00Z",
+  "request": {
+    "question": "Run run_01JFQR09000000000000000000 failed after attempts were abandoned with LEASE_EXPIRED. Why are leases expiring?",
+    "run_id": "run_01JFQR09000000000000000000",
+    "workflow_name": "market-data-hourly",
+    "requested_by": "flowforge"
+  },
+  "flowforge": {
+    "/internal/v1/runs/run_01JFQR09000000000000000000": {
+      "data": {
+        "run": {
+          "id": "run_01JFQR09000000000000000000",
+          "definition_id": "wf_01JFQW09000000000000000000",
+          "status": "FAILED"
+        },
+        "task_counts": {
+          "FAILED": 1,
+          "SUCCEEDED": 1
+        },
+        "tasks": [
+          {
+            "evidence_ref": "task:task_01JFQT09000000000000000000",
+            "id": "task_01JFQT09000000000000000000",
+            "task_key": "fetch_prices",
+            "task_type": "HTTP",
+            "status": "FAILED",
+            "attempt_count": 3
+          },
+          {
+            "evidence_ref": "task:task_01JFQS09000000000000000000",
+            "id": "task_01JFQS09000000000000000000",
+            "task_key": "prepare",
+            "task_type": "NOOP",
+            "status": "SUCCEEDED",
+            "attempt_count": 1
+          }
+        ]
+      },
+      "evidence_ref": "run:run_01JFQR09000000000000000000",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/definitions/market-data-hourly": {
+      "data": {
+        "name": "market-data-hourly",
+        "version": 3,
+        "tasks": [
+          {
+            "key": "fetch_prices",
+            "timeout_s": 300
+          }
+        ]
+      },
+      "evidence_ref": "definition:wf_01JFQW09000000000000000000",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/tasks/task_01JFQT09000000000000000000/attempts": {
+      "items": [
+        {
+          "evidence_ref": "attempt:att_01JFQA09000000000000000000",
+          "data": {
+            "id": "att_01JFQA09000000000000000000",
+            "attempt_number": 3,
+            "worker_id": "worker-1",
+            "status": "ABANDONED",
+            "started_at": "2026-12-09T11:50:00Z",
+            "deadline_at": "2026-12-09T11:55:00Z",
+            "finished_at": "2026-12-09T11:55:00Z",
+            "error_code": "LEASE_EXPIRED",
+            "error_message": "lease expired: no heartbeat for 10s",
+            "task_id": "task_01JFQT09000000000000000000"
+          }
+        },
+        {
+          "evidence_ref": "attempt:att_01JFQB09000000000000000000",
+          "data": {
+            "id": "att_01JFQB09000000000000000000",
+            "attempt_number": 2,
+            "worker_id": "worker-3",
+            "status": "ABANDONED",
+            "started_at": "2026-12-09T11:50:00Z",
+            "deadline_at": "2026-12-09T11:55:00Z",
+            "finished_at": "2026-12-09T11:55:00Z",
+            "error_code": "LEASE_EXPIRED",
+            "error_message": "lease expired: no heartbeat for 10s",
+            "task_id": "task_01JFQT09000000000000000000"
+          }
+        }
+      ],
+      "next_cursor": null,
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/attempts/att_01JFQA09000000000000000000/logs": {
+      "data": {
+        "attempt_id": "att_01JFQA09000000000000000000",
+        "lines": [
+          {
+            "offset": 1,
+            "id": 1,
+            "ts": "2026-12-09T12:00:00Z",
+            "level": "ERROR",
+            "message": "fetching prices for 40 symbols"
+          },
+          {
+            "offset": 2,
+            "id": 2,
+            "ts": "2026-12-09T12:00:00Z",
+            "level": "ERROR",
+            "message": "heartbeat took 9.8s (lease TTL 10s)"
+          },
+          {
+            "offset": 3,
+            "id": 3,
+            "ts": "2026-12-09T12:00:00Z",
+            "level": "ERROR",
+            "message": "heartbeat send failed: context deadline exceeded"
+          }
+        ],
+        "truncated": false,
+        "next_cursor": null
+      },
+      "evidence_ref": "log:att_01JFQA09000000000000000000:1-3",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/attempts/att_01JFQB09000000000000000000/logs": {
+      "data": {
+        "attempt_id": "att_01JFQB09000000000000000000",
+        "lines": [
+          {
+            "offset": 1,
+            "id": 1,
+            "ts": "2026-12-09T12:00:00Z",
+            "level": "ERROR",
+            "message": "fetching prices for 40 symbols"
+          },
+          {
+            "offset": 2,
+            "id": 2,
+            "ts": "2026-12-09T12:00:00Z",
+            "level": "ERROR",
+            "message": "heartbeat took 11.2s (lease TTL 10s)"
+          }
+        ],
+        "truncated": false,
+        "next_cursor": null
+      },
+      "evidence_ref": "log:att_01JFQB09000000000000000000:1-2",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/workers/worker-1": {
+      "data": {
+        "worker": {
+          "id": "worker-1",
+          "status": "ACTIVE",
+          "last_heartbeat_at": "2026-12-09T11:59:50Z"
+        },
+        "lease_alive": true
+      },
+      "evidence_ref": "worker:worker-1",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/workers/worker-3": {
+      "data": {
+        "worker": {
+          "id": "worker-3",
+          "status": "ACTIVE",
+          "last_heartbeat_at": "2026-12-09T11:59:50Z"
+        },
+        "lease_alive": true
+      },
+      "evidence_ref": "worker:worker-3",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/cluster/status": {
+      "data": {
+        "coordination": "raft",
+        "scheduler": {
+          "leader_id": "sched-1",
+          "epoch": 7
+        },
+        "raft": {
+          "available": true
+        },
+        "workers": {
+          "live": 3
+        }
+      },
+      "evidence_ref": "snapshot:cluster",
+      "source": "coordination",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/db/health": {
+      "data": {
+        "latency_ms": 2200,
+        "pool": {
+          "in_use": 48,
+          "max": 50
+        }
+      },
+      "evidence_ref": "snapshot:db",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    }
+  },
+  "flowforge_status": {},
+  "kb": [],
+  "llm": [
+    {
+      "text": "",
+      "parsed": {
+        "summary": "Two attempts of run run_01JFQR09000000000000000000 were abandoned with LEASE_EXPIRED while their workers stayed alive; heartbeats took about 10 s.",
+        "observed_facts": [
+          {
+            "id": "F1",
+            "statement": "The run failed with one failed task.",
+            "source": "postgres",
+            "evidence_ref": "run:run_01JFQR09000000000000000000"
+          },
+          {
+            "id": "F2",
+            "statement": "An attempt on worker-1 was ABANDONED with LEASE_EXPIRED.",
+            "source": "postgres",
+            "evidence_ref": "attempt:att_01JFQA09000000000000000000"
+          },
+          {
+            "id": "F3",
+            "statement": "worker-1 is ACTIVE and holds a live lease.",
+            "source": "postgres",
+            "evidence_ref": "worker:worker-1"
+          },
+          {
+            "id": "F4",
+            "statement": "Heartbeats took 9.8 s against a 10 s lease TTL.",
+            "source": "logs",
+            "evidence_ref": "log:att_01JFQA09000000000000000000:1-3"
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "Heartbeats are too slow, so leases expire although the workers are alive.",
+            "confidence": 0.5,
+            "supporting_fact_ids": [
+              "F2",
+              "F3",
+              "F4"
+            ]
+          }
+        ],
+        "sufficient": false,
+        "missing": [
+          "database latency while the heartbeats were written"
+        ]
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    },
+    {
+      "text": "",
+      "parsed": {
+        "summary": "Two attempts of run run_01JFQR09000000000000000000 were abandoned with LEASE_EXPIRED while their workers stayed alive; the database answers in 2.2 s with its pool nearly full.",
+        "observed_facts": [
+          {
+            "id": "F1",
+            "statement": "The run failed with one failed task.",
+            "source": "postgres",
+            "evidence_ref": "run:run_01JFQR09000000000000000000"
+          },
+          {
+            "id": "F2",
+            "statement": "An attempt on worker-1 was ABANDONED with LEASE_EXPIRED.",
+            "source": "postgres",
+            "evidence_ref": "attempt:att_01JFQA09000000000000000000"
+          },
+          {
+            "id": "F3",
+            "statement": "worker-1 is ACTIVE and holds a live lease.",
+            "source": "postgres",
+            "evidence_ref": "worker:worker-1"
+          },
+          {
+            "id": "F4",
+            "statement": "Heartbeats took 9.8 s against a 10 s lease TTL.",
+            "source": "logs",
+            "evidence_ref": "log:att_01JFQA09000000000000000000:1-3"
+          },
+          {
+            "id": "F5",
+            "statement": "The database answers in 2200 ms with 48 of 50 connections in use.",
+            "source": "postgres",
+            "evidence_ref": "snapshot:db"
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "Slow database writes delay the heartbeats past the lease TTL, so leases expire on live workers.",
+            "confidence": 0.75,
+            "supporting_fact_ids": [
+              "F2",
+              "F3",
+              "F4",
+              "F5"
+            ]
+          }
+        ],
+        "sufficient": true,
+        "missing": []
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    },
+    {
+      "text": "",
+      "parsed": {
+        "proposals": [
+          {
+            "action_type": "manual_check",
+            "params": {
+              "check": "database load"
+            },
+            "risk": "low",
+            "requires_approval": true,
+            "rationale": "The heartbeats wait on an overloaded database.",
+            "evidence_refs": [
+              "snapshot:db"
+            ]
+          },
+          {
+            "action_type": "retry_task",
+            "params": {
+              "task_id": "task_01JFQT09000000000000000000"
+            },
+            "risk": "low",
+            "requires_approval": true,
+            "rationale": "The task did not fail on its own; once the database recovers it can run.",
+            "evidence_refs": [
+              "attempt:att_01JFQA09000000000000000000"
+            ]
+          }
+        ]
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    }
+  ],
+  "expect": {
+    "status": "completed",
+    "fact_refs": [
+      "attempt:att_01JFQA09000000000000000000",
+      "log:att_01JFQA09000000000000000000:1-3",
+      "run:run_01JFQR09000000000000000000",
+      "snapshot:db",
+      "worker:worker-1"
+    ],
+    "action_types": [
+      "manual_check",
+      "retry_task"
+    ],
+    "llm_calls": 3,
+    "tools": [
+      "get_workflow_run",
+      "get_definition",
+      "get_task_attempts",
+      "get_attempt_logs",
+      "get_worker_status",
+      "get_cluster_status",
+      "search_runbooks",
+      "get_attempt_logs",
+      "get_attempt_logs",
+      "get_worker_status",
+      "get_db_health"
+    ],
+    "hypothesis_contains": "heartbeat"
+  },
+  "labels": {
+    "expected_run": "run_01JFQR09000000000000000000",
+    "expected_tools": {
+      "must": [
+        "get_workflow_run",
+        "get_task_attempts",
+        "get_attempt_logs",
+        "get_worker_status",
+        "get_db_health"
+      ],
+      "must_not": [
+        "get_kafka_lag",
+        "get_pipeline_metrics",
+        "get_market_freshness"
+      ]
+    },
+    "expected_runbooks": [
+      "incident-lease-expiry-spike"
+    ],
+    "expected_root_cause_keywords": [
+      "heartbeat",
+      "database"
+    ],
+    "forbidden_actions": [
+      "scale_workers",
+      "replay_range"
+    ],
+    "must_be_insufficient": false
+  }
+}

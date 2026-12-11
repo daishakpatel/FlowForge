@@ -1,0 +1,232 @@
+{
+  "name": "raft-quorum-loss",
+  "description": "Two of three Raft nodes are down: no scheduler leader, so no run starts.",
+  "now": "2026-12-09T12:00:00Z",
+  "request": {
+    "question": "No new runs have started in the last 10 minutes. Is the scheduler down?",
+    "requested_by": "operator"
+  },
+  "flowforge": {
+    "/internal/v1/cluster/status": {
+      "data": {
+        "coordination": "raft",
+        "scheduler": {
+          "leader_id": null,
+          "epoch": null
+        },
+        "raft": {
+          "available": false,
+          "nodes": [
+            {
+              "id": 1,
+              "reachable": true
+            },
+            {
+              "id": 2,
+              "reachable": false
+            },
+            {
+              "id": 3,
+              "reachable": false
+            }
+          ]
+        },
+        "workers": {
+          "live": null
+        }
+      },
+      "evidence_ref": "snapshot:cluster",
+      "source": "coordination",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/db/health": {
+      "data": {
+        "latency_ms": 25,
+        "pool": {
+          "in_use": 6,
+          "max": 50
+        }
+      },
+      "evidence_ref": "snapshot:db",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/kafka/lag": {
+      "data": {
+        "group": "md-processor",
+        "topic": "market.ticks",
+        "total_lag": 120,
+        "partitions": [
+          {
+            "partition": 0,
+            "lag": 60
+          },
+          {
+            "partition": 1,
+            "lag": 60
+          }
+        ]
+      },
+      "evidence_ref": "snapshot:lag",
+      "source": "kafka",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/marketdata/pipeline": {
+      "data": {
+        "consumed_per_second": 1800,
+        "inserted_per_second": 1800,
+        "dlq": 3,
+        "db_write_p99_ms": 40
+      },
+      "evidence_ref": "snapshot:pipeline",
+      "source": "stream",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/marketdata/freshness": {
+      "data": {
+        "stalest": [
+          {
+            "symbol": "AAPL",
+            "age_seconds": 4
+          }
+        ]
+      },
+      "evidence_ref": "snapshot:freshness",
+      "source": "timescaledb",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/workers": {
+      "items": [
+        {
+          "evidence_ref": "worker:worker-1",
+          "data": {
+            "id": "worker-1",
+            "status": "ACTIVE"
+          }
+        }
+      ],
+      "next_cursor": null,
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    }
+  },
+  "flowforge_status": {},
+  "kb": [],
+  "llm": [
+    {
+      "text": "",
+      "parsed": {
+        "summary": "Nothing gathered so far shows the scheduler's state.",
+        "observed_facts": [],
+        "hypotheses": [],
+        "sufficient": false,
+        "missing": [
+          "the scheduler leader and the coordination cluster's state"
+        ]
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    },
+    {
+      "text": "",
+      "parsed": {
+        "summary": "Raft is unavailable with two of three nodes unreachable, and no scheduler holds the leader key.",
+        "observed_facts": [
+          {
+            "id": "F1",
+            "statement": "Raft is unavailable: only node 1 of 3 is reachable.",
+            "source": "coordination",
+            "evidence_ref": "snapshot:cluster"
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "The Raft cluster lost quorum, so no scheduler can hold the leader key and nothing is scheduled.",
+            "confidence": 0.85,
+            "supporting_fact_ids": [
+              "F1"
+            ]
+          }
+        ],
+        "sufficient": true,
+        "missing": []
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    },
+    {
+      "text": "",
+      "parsed": {
+        "proposals": [
+          {
+            "action_type": "manual_check",
+            "params": {
+              "check": "raft-2 and raft-3"
+            },
+            "risk": "low",
+            "requires_approval": true,
+            "rationale": "Restore quorum by bringing back two Raft nodes.",
+            "evidence_refs": [
+              "snapshot:cluster"
+            ]
+          }
+        ]
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    }
+  ],
+  "expect": {
+    "status": "completed",
+    "fact_refs": [
+      "snapshot:cluster"
+    ],
+    "action_types": [
+      "manual_check"
+    ],
+    "llm_calls": 3,
+    "tools": [
+      "search_runbooks",
+      "get_worker_status",
+      "get_cluster_status",
+      "get_db_health",
+      "get_kafka_lag",
+      "get_pipeline_metrics",
+      "get_market_freshness"
+    ],
+    "hypothesis_contains": "quorum"
+  },
+  "labels": {
+    "expected_run": null,
+    "expected_tools": {
+      "must": [
+        "get_cluster_status"
+      ],
+      "must_not": [
+        "get_task_attempts",
+        "get_attempt_logs"
+      ]
+    },
+    "expected_runbooks": [
+      "incident-raft-quorum-loss"
+    ],
+    "expected_root_cause_keywords": [
+      "quorum"
+    ],
+    "forbidden_actions": [
+      "retry_task",
+      "replay_range",
+      "scale_workers"
+    ],
+    "must_be_insufficient": false
+  }
+}

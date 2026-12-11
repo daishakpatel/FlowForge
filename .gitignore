@@ -13,3 +13,6 @@ coverage.out
 .DS_Store
 .idea/
 .vscode/
+
+# make ai-eval output (06.07); the committed baseline is services/aiops/eval/baseline.json
+services/aiops/eval_results.json

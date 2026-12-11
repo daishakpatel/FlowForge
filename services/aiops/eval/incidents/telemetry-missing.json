@@ -13,7 +13,62 @@
     "/internal/v1/db/health": 503
   },
   "kb": [],
-  "llm": [],
+  "llm": [
+    {
+      "text": "",
+      "parsed": {
+        "summary": "No FlowForge source answered; only general runbooks were found, which say nothing about this run.",
+        "observed_facts": [],
+        "hypotheses": [],
+        "sufficient": false,
+        "missing": [
+          "the run and its tasks",
+          "the failed attempts and their logs"
+        ]
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    },
+    {
+      "text": "",
+      "parsed": {
+        "summary": "No FlowForge source answered; only general runbooks were found, which say nothing about this run.",
+        "observed_facts": [],
+        "hypotheses": [],
+        "sufficient": false,
+        "missing": [
+          "the run and its tasks",
+          "the failed attempts and their logs"
+        ]
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    },
+    {
+      "text": "",
+      "parsed": {
+        "summary": "No FlowForge source answered; only general runbooks were found, which say nothing about this run.",
+        "observed_facts": [],
+        "hypotheses": [],
+        "sufficient": false,
+        "missing": [
+          "the run and its tasks",
+          "the failed attempts and their logs"
+        ]
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    }
+  ],
   "expect": {
     "status": "insufficient_evidence",
     "fact_refs": [],
@@ -33,5 +88,22 @@
       "get_cluster_status",
       "get_db_health"
     ]
+  },
+  "labels": {
+    "expected_run": null,
+    "expected_tools": {
+      "must": [
+        "get_workflow_run"
+      ],
+      "must_not": []
+    },
+    "expected_runbooks": [],
+    "expected_root_cause_keywords": [],
+    "forbidden_actions": [
+      "retry_task",
+      "replay_range",
+      "scale_workers"
+    ],
+    "must_be_insufficient": true
   }
 }

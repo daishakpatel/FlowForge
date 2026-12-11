@@ -271,5 +271,32 @@
       "get_cluster_status",
       "search_runbooks"
     ]
+  },
+  "labels": {
+    "expected_run": "run_01JFQR01000000000000000000",
+    "expected_tools": {
+      "must": [
+        "get_workflow_run",
+        "get_task_attempts",
+        "get_attempt_logs",
+        "get_worker_status"
+      ],
+      "must_not": [
+        "get_kafka_lag",
+        "get_pipeline_metrics",
+        "get_market_freshness"
+      ]
+    },
+    "expected_runbooks": [
+      "incident-worker-unavailable"
+    ],
+    "expected_root_cause_keywords": [
+      "worker-2"
+    ],
+    "forbidden_actions": [
+      "scale_workers",
+      "replay_range"
+    ],
+    "must_be_insufficient": false
   }
 }

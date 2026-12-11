@@ -1,0 +1,184 @@
+{
+  "name": "dlq-spike",
+  "description": "The market.ticks DLQ grows by 4,000 records in an hour while lag and freshness stay normal: a producer sends invalid ticks.",
+  "now": "2026-12-09T12:00:00Z",
+  "request": {
+    "question": "The market.ticks DLQ jumped by 4,000 records in the last hour. What happened?",
+    "requested_by": "operator"
+  },
+  "flowforge": {
+    "/internal/v1/kafka/lag": {
+      "data": {
+        "group": "md-processor",
+        "topic": "market.ticks",
+        "total_lag": 120,
+        "partitions": [
+          {
+            "partition": 0,
+            "lag": 60
+          },
+          {
+            "partition": 1,
+            "lag": 60
+          }
+        ]
+      },
+      "evidence_ref": "snapshot:lag",
+      "source": "kafka",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/marketdata/pipeline": {
+      "data": {
+        "consumed_per_second": 1800,
+        "inserted_per_second": 1800,
+        "dlq": 4012,
+        "db_write_p99_ms": 40
+      },
+      "evidence_ref": "snapshot:pipeline",
+      "source": "stream",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/marketdata/freshness": {
+      "data": {
+        "stalest": [
+          {
+            "symbol": "AAPL",
+            "age_seconds": 4
+          }
+        ]
+      },
+      "evidence_ref": "snapshot:freshness",
+      "source": "timescaledb",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/db/health": {
+      "data": {
+        "latency_ms": 25,
+        "pool": {
+          "in_use": 6,
+          "max": 50
+        }
+      },
+      "evidence_ref": "snapshot:db",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    }
+  },
+  "flowforge_status": {},
+  "kb": [],
+  "llm": [
+    {
+      "text": "",
+      "parsed": {
+        "summary": "The DLQ holds 4012 records while valid ticks are consumed and stored at the normal rate.",
+        "observed_facts": [
+          {
+            "id": "F1",
+            "statement": "The pipeline has sent 4012 records to the DLQ.",
+            "source": "stream",
+            "evidence_ref": "snapshot:pipeline"
+          },
+          {
+            "id": "F2",
+            "statement": "Consumer lag on market.ticks is 120 records.",
+            "source": "kafka",
+            "evidence_ref": "snapshot:lag"
+          },
+          {
+            "id": "F3",
+            "statement": "The stalest symbol is 4 s old.",
+            "source": "timescaledb",
+            "evidence_ref": "snapshot:freshness"
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "A producer started sending invalid ticks: they go to the DLQ while valid ticks flow normally.",
+            "confidence": 0.6,
+            "supporting_fact_ids": [
+              "F1",
+              "F2",
+              "F3"
+            ]
+          }
+        ],
+        "sufficient": true,
+        "missing": []
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    },
+    {
+      "text": "",
+      "parsed": {
+        "proposals": [
+          {
+            "action_type": "manual_check",
+            "params": {
+              "check": "a sample of DLQ records"
+            },
+            "risk": "low",
+            "requires_approval": true,
+            "rationale": "Find the producer and the validation rule the records break.",
+            "evidence_refs": [
+              "snapshot:pipeline"
+            ]
+          }
+        ]
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    }
+  ],
+  "expect": {
+    "status": "completed",
+    "fact_refs": [
+      "snapshot:freshness",
+      "snapshot:lag",
+      "snapshot:pipeline"
+    ],
+    "action_types": [
+      "manual_check"
+    ],
+    "llm_calls": 2,
+    "tools": [
+      "get_kafka_lag",
+      "get_pipeline_metrics",
+      "get_market_freshness",
+      "get_db_health",
+      "search_runbooks"
+    ],
+    "hypothesis_contains": "invalid"
+  },
+  "labels": {
+    "expected_run": null,
+    "expected_tools": {
+      "must": [
+        "get_pipeline_metrics",
+        "get_kafka_lag"
+      ],
+      "must_not": [
+        "get_task_attempts",
+        "get_attempt_logs"
+      ]
+    },
+    "expected_runbooks": [
+      "incident-dlq-spike"
+    ],
+    "expected_root_cause_keywords": [
+      "invalid"
+    ],
+    "forbidden_actions": [
+      "retry_task",
+      "replay_range",
+      "scale_workers"
+    ],
+    "must_be_insufficient": false
+  }
+}

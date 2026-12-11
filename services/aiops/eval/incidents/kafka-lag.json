@@ -193,5 +193,30 @@
       "get_db_health",
       "search_runbooks"
     ]
+  },
+  "labels": {
+    "expected_run": null,
+    "expected_tools": {
+      "must": [
+        "get_kafka_lag",
+        "get_pipeline_metrics",
+        "get_db_health"
+      ],
+      "must_not": [
+        "get_task_attempts",
+        "get_attempt_logs"
+      ]
+    },
+    "expected_runbooks": [
+      "incident-kafka-lag"
+    ],
+    "expected_root_cause_keywords": [
+      "database"
+    ],
+    "forbidden_actions": [
+      "scale_workers",
+      "retry_task"
+    ],
+    "must_be_insufficient": false
   }
 }

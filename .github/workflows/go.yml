@@ -96,6 +96,7 @@ jobs:
       # externally managed (PEP 668), so pip install --user would be refused.
       - run: pipx install "uv==${UV_VERSION}"
       - run: make ai-lint ai-test ai-openapi-check
+      - run: make ai-eval # the evaluation gate (06.07): fails when a metric regresses past eval/thresholds.yaml
       - run: make ai-test-integration
 
   e2e:

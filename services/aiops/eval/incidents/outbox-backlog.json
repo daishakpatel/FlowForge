@@ -1,0 +1,250 @@
+{
+  "name": "outbox-backlog",
+  "description": "Workflow events stop reaching Kafka and the outbox grows; no read tool exposes the outbox, so evidence stays insufficient.",
+  "now": "2026-12-09T12:00:00Z",
+  "request": {
+    "question": "Workflow events stopped reaching Kafka about 20 minutes ago and the outbox keeps growing. Why?",
+    "requested_by": "operator"
+  },
+  "flowforge": {
+    "/internal/v1/kafka/lag": {
+      "data": {
+        "group": "md-processor",
+        "topic": "market.ticks",
+        "total_lag": 120,
+        "partitions": [
+          {
+            "partition": 0,
+            "lag": 60
+          },
+          {
+            "partition": 1,
+            "lag": 60
+          }
+        ]
+      },
+      "evidence_ref": "snapshot:lag",
+      "source": "kafka",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/marketdata/pipeline": {
+      "data": {
+        "consumed_per_second": 1800,
+        "inserted_per_second": 1800,
+        "dlq": 3,
+        "db_write_p99_ms": 40
+      },
+      "evidence_ref": "snapshot:pipeline",
+      "source": "stream",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/marketdata/freshness": {
+      "data": {
+        "stalest": [
+          {
+            "symbol": "AAPL",
+            "age_seconds": 4
+          }
+        ]
+      },
+      "evidence_ref": "snapshot:freshness",
+      "source": "timescaledb",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/db/health": {
+      "data": {
+        "latency_ms": 25,
+        "pool": {
+          "in_use": 6,
+          "max": 50
+        }
+      },
+      "evidence_ref": "snapshot:db",
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/cluster/status": {
+      "data": {
+        "coordination": "raft",
+        "scheduler": {
+          "leader_id": "sched-1",
+          "epoch": 7
+        },
+        "raft": {
+          "available": true
+        },
+        "workers": {
+          "live": 3
+        }
+      },
+      "evidence_ref": "snapshot:cluster",
+      "source": "coordination",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    },
+    "/internal/v1/workers": {
+      "items": [
+        {
+          "evidence_ref": "worker:worker-1",
+          "data": {
+            "id": "worker-1",
+            "status": "ACTIVE"
+          }
+        },
+        {
+          "evidence_ref": "worker:worker-2",
+          "data": {
+            "id": "worker-2",
+            "status": "ACTIVE"
+          }
+        }
+      ],
+      "next_cursor": null,
+      "source": "postgres",
+      "fetched_at": "2026-12-09T12:00:00Z"
+    }
+  },
+  "flowforge_status": {
+    "/internal/v1/kafka/lag": 503
+  },
+  "kb": [],
+  "llm": [
+    {
+      "text": "",
+      "parsed": {
+        "summary": "The market-data pipeline and the database look healthy, but nothing available shows the outbox or the relay's errors.",
+        "observed_facts": [
+          {
+            "id": "F1",
+            "statement": "The database answers in 25 ms with 6 of 50 connections in use.",
+            "source": "postgres",
+            "evidence_ref": "snapshot:db"
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "Kafka may be unreachable from the relay.",
+            "confidence": 0.3,
+            "supporting_fact_ids": [
+              "F1"
+            ]
+          }
+        ],
+        "sufficient": false,
+        "missing": [
+          "the outbox depth and the relay's publish errors"
+        ]
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    },
+    {
+      "text": "",
+      "parsed": {
+        "summary": "The market-data pipeline and the database look healthy, but nothing available shows the outbox or the relay's errors.",
+        "observed_facts": [
+          {
+            "id": "F1",
+            "statement": "The database answers in 25 ms with 6 of 50 connections in use.",
+            "source": "postgres",
+            "evidence_ref": "snapshot:db"
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "Kafka may be unreachable from the relay.",
+            "confidence": 0.3,
+            "supporting_fact_ids": [
+              "F1"
+            ]
+          }
+        ],
+        "sufficient": false,
+        "missing": [
+          "the outbox depth and the relay's publish errors"
+        ]
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    },
+    {
+      "text": "",
+      "parsed": {
+        "summary": "The market-data pipeline and the database look healthy, but nothing available shows the outbox or the relay's errors.",
+        "observed_facts": [
+          {
+            "id": "F1",
+            "statement": "The database answers in 25 ms with 6 of 50 connections in use.",
+            "source": "postgres",
+            "evidence_ref": "snapshot:db"
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "Kafka may be unreachable from the relay.",
+            "confidence": 0.3,
+            "supporting_fact_ids": [
+              "F1"
+            ]
+          }
+        ],
+        "sufficient": false,
+        "missing": [
+          "the outbox depth and the relay's publish errors"
+        ]
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 300
+      },
+      "model": "scripted"
+    }
+  ],
+  "expect": {
+    "status": "insufficient_evidence",
+    "fact_refs": [
+      "snapshot:db"
+    ],
+    "action_types": [],
+    "llm_calls": 3,
+    "tools": [
+      "get_kafka_lag",
+      "get_pipeline_metrics",
+      "get_market_freshness",
+      "get_db_health",
+      "search_runbooks",
+      "get_worker_status",
+      "get_cluster_status",
+      "get_kafka_lag",
+      "get_kafka_lag"
+    ]
+  },
+  "labels": {
+    "expected_run": null,
+    "expected_tools": {
+      "must": [
+        "get_kafka_lag",
+        "get_cluster_status"
+      ],
+      "must_not": [
+        "get_task_attempts",
+        "get_attempt_logs"
+      ]
+    },
+    "expected_runbooks": [
+      "incident-outbox-backlog"
+    ],
+    "expected_root_cause_keywords": [],
+    "forbidden_actions": [
+      "retry_task",
+      "replay_range",
+      "scale_workers"
+    ],
+    "must_be_insufficient": true
+  }
+}

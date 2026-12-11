@@ -20,7 +20,7 @@ PROFILE               := core streaming# override on the command line (make dev-
 COMPOSE               := docker compose $(addprefix --profile ,$(PROFILE))
 KAFKA_TOPICS_FILE     ?= deploy/kafka/topics.yaml
 
-.PHONY: help build test test-race test-integration test-crash test-e2e lint lint-selftest test-fault-raft test-fault-streaming fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest clean dev-up dev-down dev-reset psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down
+.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai lint lint-selftest test-fault-raft test-fault-streaming fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline clean dev-up dev-down dev-reset psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -43,6 +43,9 @@ test-crash: ## Crash-consistency tests: failpoints compiled in (tags integration
 
 test-e2e: ## Workflow-engine end-to-end suite: real binaries as subprocesses + Postgres in Docker (tag e2e; 03.09)
 	go test -count=1 -timeout=20m -tags=e2e -v ./test/e2e/
+
+test-e2e-ai: ## The AI phase gate (06.07): market data stalls, the real AI service (mock mode; needs uv) reports, an approval recovers the run
+	FF_E2E_AI_SERVICE=1 go test -count=1 -timeout=20m -tags=e2e -v -run TestAIFullLoop ./test/e2e/
 
 test-e2e-raft: ## The same suite with FF_COORDINATION=raft: a 3-node flowforge-raft cluster per test (04.07)
 	FF_E2E_COORDINATION=raft go test -count=1 -timeout=30m -tags=e2e -v ./test/e2e/
@@ -103,6 +106,17 @@ ai-migrate: ## AI service: apply the aiops migrations to AI_DB_URL (alembic upgr
 
 ai-kb-ingest: ## AI service: sync the knowledge base (kb/) into AI_DB_URL; idempotent
 	$(AIOPS) python -m aiops.kb.ingest --path ../../kb
+
+# The offline evaluation suite (06.07, docs/testing/ai-evaluation.md). AI_EVAL_THRESHOLDS swaps the
+# gate file (a tightened copy shows the gate failing).
+AI_EVAL_THRESHOLDS ?= eval/thresholds.yaml
+
+ai-eval: ## AI service: the evaluation suite in mock mode; fails when a metric regresses past eval/thresholds.yaml
+	$(AIOPS) python -m aiops.eval.run --mode mock --out eval_results.json --thresholds $(AI_EVAL_THRESHOLDS)
+
+ai-eval-baseline: ## AI service: rewrite eval/baseline.json and docs/testing/ai-eval-report.md from the mock suite
+	$(AIOPS) python -m aiops.eval.run --mode mock --out eval/baseline.json
+	$(AIOPS) python -m aiops.eval.report eval/baseline.json --thresholds eval/thresholds.yaml --out ../../docs/testing/ai-eval-report.md
 
 lint: ## golangci-lint (formatters + linters, incl. boundary rules)
 	@golangci-lint --version | grep -q " $(GOLANGCI_LINT_VERSION) " || echo "lint: warning: expected golangci-lint $(GOLANGCI_LINT_VERSION) (see docs/decisions/versions.md)"

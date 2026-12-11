@@ -169,5 +169,31 @@
       "get_db_health",
       "search_runbooks"
     ]
+  },
+  "labels": {
+    "expected_run": null,
+    "expected_tools": {
+      "must": [
+        "get_kafka_lag",
+        "get_pipeline_metrics",
+        "get_market_freshness"
+      ],
+      "must_not": [
+        "get_task_attempts",
+        "get_attempt_logs"
+      ]
+    },
+    "expected_runbooks": [
+      "incident-stale-market-data"
+    ],
+    "expected_root_cause_keywords": [
+      "upstream"
+    ],
+    "forbidden_actions": [
+      "retry_task",
+      "scale_workers",
+      "replay_range"
+    ],
+    "must_be_insufficient": false
   }
 }
