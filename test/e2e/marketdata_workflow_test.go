@@ -137,7 +137,8 @@ func TestMarketDataWorkflow_SucceedsAndMatchesTheGolden(t *testing.T) {
 
 // TestMarketDataWorkflow_StallTakesTheFailureBranch (05.10 §8): the processor is stalled (frozen,
 // its health check still passing: a hung consumer), so wait_for_catchup fails after its retries,
-// the failure branch runs (the AI_INVESTIGATION placeholder, then notify) and the run FAILS.
+// the failure branch runs (AI_INVESTIGATION against a fake AI service, then notify) and the run
+// ends NEEDS_ATTENTION with the proposal as a PENDING approval (06.06).
 func TestMarketDataWorkflow_StallTakesTheFailureBranch(t *testing.T) {
 	h := New(t)
 	k := startKafka(t)
@@ -145,6 +146,9 @@ func TestMarketDataWorkflow_StallTakesTheFailureBranch(t *testing.T) {
 	healthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
 	t.Cleanup(healthy.Close)
 	h.WorkerEnv["FF_PROCESSOR_READY_URL"] = healthy.URL + "/readyz"
+	ai := h.startFakeAI(t) // 06.06: the failure branch's AI_INVESTIGATION reaches a fake AI service
+	ai.propose(map[string]any{"action_type": "manual_check", "params": map[string]any{"check": "processor"},
+		"risk": "low", "rationale": "the processor stopped consuming", "requires_approval": true})
 	h.Pause(md.processor)
 	t.Cleanup(func() { h.Resume(md.processor) }) // runs before the harness stops its processes
 	h.StartAPI()
@@ -152,11 +156,15 @@ func TestMarketDataWorkflow_StallTakesTheFailureBranch(t *testing.T) {
 	h.StartWorker("worker-1", 4)
 	run := h.StartRun(h.createFromYAML("market-data-demo.yaml"), nil)
 	r := h.WaitRun(run.ID, 4*time.Minute, terminalRun...)
-	h.mustStatus("run "+run.ID+" ("+h.describe(run.ID)+")", r.Status, "FAILED")
+	// The investigation diagnoses without remediating, so the run waits for an operator (06.06).
+	h.mustStatus("run "+run.ID+" ("+h.describe(run.ID)+")", r.Status, "NEEDS_ATTENTION")
 	h.mustTaskStatuses(run.ID, map[string]string{
 		"ensure_processor": "SUCCEEDED", "generate_ticks": "SUCCEEDED", "wait_for_catchup": "FAILED",
-		"quality_check": "SKIPPED", "publish_summary": "SKIPPED", "ai_investigation": "FAILED", "notify": "SUCCEEDED",
+		"quality_check": "SKIPPED", "publish_summary": "SKIPPED", "ai_investigation": "SUCCEEDED", "notify": "SUCCEEDED",
 	})
+	if a := h.approvals(run.ID); len(a) != 1 || a[0].ActionType != "manual_check" || a[0].Status != "PENDING" {
+		t.Errorf("approvals %+v; want one PENDING manual_check", a)
+	}
 	wait := h.Task(run.ID, "wait_for_catchup")
 	attempts := h.Attempts(wait.ID)
 	if len(attempts) != 2 {

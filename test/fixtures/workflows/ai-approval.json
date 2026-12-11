@@ -1,0 +1,10 @@
+{
+  "name": "ai-approval", "on_failure": "fail",
+  "tasks": [
+    {"id": "work", "type": "sleep", "config": {"duration_ms": 3000}, "retry": {"max_attempts": 1}},
+    {"id": "investigate", "type": "AI_INVESTIGATION", "depends_on": ["work"], "run_if": "on_failure", "timeout_seconds": 60,
+     "config": {"question": "Why did work fail?", "work": "${tasks.work.status}"},
+     "retry": {"max_attempts": 2, "strategy": "fixed", "initial_delay_ms": 500, "max_delay_ms": 500, "multiplier": 1.0}},
+    {"id": "publish", "type": "echo", "depends_on": ["work"], "config": {"slept": "${tasks.work.result.slept_ms}"}}
+  ]
+}
