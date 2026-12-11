@@ -2,6 +2,9 @@ module github.com/daishakpatel/flowforge
 
 go 1.27.3
 
+// The dashboard (07.01) has no Go, but npm packages under web/node_modules may ship .go files.
+ignore ./web
+
 require (
 	github.com/anishathalye/porcupine v1.3.1
 	github.com/getkin/kin-openapi v0.153.0

@@ -1,0 +1,374 @@
+/* FlowForge dashboard: plain CSS, system fonts, WCAG AA contrast on both themes. */
+:root {
+  color-scheme: light dark;
+  --bg: #f7f7f8;
+  --panel: #ffffff;
+  --text: #1b1c1f;
+  --muted: #5b5f66;
+  --border: #d9dbe0;
+  --accent: #2456c7;
+  --accent-text: #ffffff;
+  --ok: #17663a;
+  --bad: #b3261e;
+  --warn: #8a5a00;
+  --info: #1d4fa8;
+  --focus: #2456c7;
+  font:
+    14px/1.5 system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131416;
+    --panel: #1c1d20;
+    --text: #e8e9ec;
+    --muted: #a3a7ae;
+    --border: #34363b;
+    --accent: #7aa2ff;
+    --accent-text: #0b1020;
+    --ok: #6fd49a;
+    --bad: #ff8a80;
+    --warn: #f2c260;
+    --info: #8fb4ff;
+    --focus: #7aa2ff;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+a {
+  color: var(--accent);
+}
+code,
+pre {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.92em;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.skip {
+  position: absolute;
+  left: -999px;
+}
+.skip:focus {
+  left: 8px;
+  top: 8px;
+  z-index: 10;
+  background: var(--panel);
+  padding: 4px 8px;
+}
+.muted {
+  color: var(--muted);
+}
+.hint {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 6px 14px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+button.secondary {
+  background: transparent;
+  color: var(--accent);
+}
+button.link {
+  background: none;
+  border: none;
+  color: var(--accent);
+  padding: 0;
+  text-decoration: underline;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+textarea {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.shell {
+  display: grid;
+  grid-template: "top top" auto "nav main" 1fr / 200px 1fr;
+  min-height: 100vh;
+}
+.topbar {
+  grid-area: top;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 10px 20px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.brand {
+  font-weight: 700;
+  margin-right: auto;
+}
+.role {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-left: 4px;
+  font-size: 0.85em;
+}
+.sidenav {
+  grid-area: nav;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+}
+.sidenav ul {
+  list-style: none;
+  margin: 0;
+  padding: 12px 0;
+}
+.sidenav a {
+  display: block;
+  padding: 8px 20px;
+  color: var(--text);
+  text-decoration: none;
+}
+.sidenav a.active {
+  font-weight: 700;
+  border-left: 3px solid var(--accent);
+  padding-left: 17px;
+}
+.content {
+  grid-area: main;
+  padding: 20px 28px;
+  min-width: 0;
+}
+
+.conn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9em;
+  color: var(--muted);
+}
+.conn-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.conn-live .conn-dot {
+  background: var(--ok);
+}
+.conn-reconnecting .conn-dot,
+.conn-polling .conn-dot {
+  background: var(--warn);
+}
+.conn-stopped .conn-dot {
+  background: var(--bad);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+th,
+td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+th {
+  font-weight: 600;
+  color: var(--muted);
+}
+.badge {
+  display: inline-block;
+  border-radius: 10px;
+  padding: 0 8px;
+  font-size: 0.85em;
+  font-weight: 600;
+  border: 1px solid currentColor;
+}
+.badge-ok {
+  color: var(--ok);
+}
+.badge-bad {
+  color: var(--bad);
+}
+.badge-warn {
+  color: var(--warn);
+}
+.badge-info {
+  color: var(--info);
+}
+.badge-muted,
+.badge-neutral {
+  color: var(--muted);
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px;
+}
+.login {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+}
+.login-card {
+  width: min(420px, 92vw);
+  display: grid;
+  gap: 8px;
+}
+.form-error {
+  color: var(--bad);
+  margin: 0;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+  margin-bottom: 16px;
+}
+.pager {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.heading-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.crumbs {
+  color: var(--muted);
+  margin: 0;
+}
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+}
+.facts dt {
+  color: var(--muted);
+}
+.facts dd {
+  margin: 0;
+}
+pre.code {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  overflow: auto;
+  max-height: 480px;
+}
+.empty {
+  padding: 32px;
+  text-align: center;
+  color: var(--muted);
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+}
+.empty-title {
+  font-weight: 600;
+  color: var(--text);
+}
+.error-state {
+  padding: 16px;
+  border: 1px solid var(--bad);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.error-title {
+  font-weight: 600;
+  margin-top: 0;
+}
+.error-meta {
+  color: var(--muted);
+}
+.skeleton {
+  display: grid;
+  gap: 8px;
+}
+.skeleton-line {
+  height: 14px;
+  border-radius: 4px;
+  background: var(--border);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.skeleton-line.short {
+  width: 40%;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-line {
+    animation: none;
+  }
+}
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 45%);
+  display: grid;
+  place-items: center;
+  z-index: 20;
+}
+.dialog {
+  width: min(640px, 94vw);
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
