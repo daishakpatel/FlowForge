@@ -1,0 +1,188 @@
+# promtool unit tests (task 08.03): scheduler and Raft leadership, quorum and commit lag. Run:
+# make test-alerts.
+rule_files: [../alerts.yml]
+evaluation_interval: 15s
+
+tests:
+  # A normal failover: the leader dies at 75 s and the new leader's gauge is scraped 30 s later
+  # (two evaluations without a leader, the worst case of a 10-13 s takeover plus a 15 s scrape).
+  # SchedulerNoLeader must not fire.
+  - interval: 15s
+    input_series:
+      - series: 'flowforge_scheduler_is_leader{job="scheduler", instance="scheduler-1:8081"}'
+        values: '1x4 stale'
+      - series: 'flowforge_scheduler_is_leader{job="scheduler", instance="scheduler-2:8081"}'
+        values: '0x6 1x12'
+      - series: 'up{job="scheduler", instance="scheduler-1:8081"}'
+        values: '1x4 0x14'
+      - series: 'up{job="scheduler", instance="scheduler-2:8081"}'
+        values: '1x19'
+    alert_rule_test:
+      - eval_time: 90s # inside the gap
+        alertname: SchedulerNoLeader
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: SchedulerNoLeader
+        exp_alerts: []
+
+  # Every scheduler is down: no leader for over 30 s pages.
+  - interval: 15s
+    input_series:
+      - series: 'flowforge_scheduler_is_leader{job="scheduler", instance="scheduler-1:8081"}'
+        values: '1x4 stale'
+      - series: 'flowforge_scheduler_is_leader{job="scheduler", instance="scheduler-2:8081"}'
+        values: '0x4 stale'
+      - series: 'up{job="scheduler", instance="scheduler-1:8081"}'
+        values: '1x4 0x12'
+      - series: 'up{job="scheduler", instance="scheduler-2:8081"}'
+        values: '1x4 0x12'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: SchedulerNoLeader
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: "No scheduler has led for 30 s: no task is being scheduled"
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/scheduler-failover.md
+
+  # Leadership changes 40 times in 20 minutes: flapping.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_leader_changes_total{job="scheduler", instance="scheduler-1:8081"}'
+        values: '0+1x20'
+      - series: 'flowforge_leader_changes_total{job="scheduler", instance="scheduler-2:8081"}'
+        values: '0+1x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: SchedulerLeaderFlapping
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: Scheduler leadership changed more than 6 times in 30 minutes
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/scheduler-failover.md
+
+  # One failover (the old leader's term ends, the new one's starts) is not flapping.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_leader_changes_total{job="scheduler", instance="scheduler-1:8081"}'
+        values: '0 1x19'
+      - series: 'flowforge_leader_changes_total{job="scheduler", instance="scheduler-2:8081"}'
+        values: '0 0 1x18'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: SchedulerLeaderFlapping
+        exp_alerts: []
+
+  # The Raft leader steps down and no node wins an election: RaftNoLeader pages after 30 s.
+  - interval: 15s
+    input_series:
+      - series: 'flowforge_raft_is_leader{job="raft", instance="raft-1:8083"}'
+        values: '1x4 0x12'
+      - series: 'flowforge_raft_is_leader{job="raft", instance="raft-2:8083"}'
+        values: '0x16'
+      - series: 'flowforge_raft_is_leader{job="raft", instance="raft-3:8083"}'
+        values: '0x16'
+      - series: 'up{job="raft", instance="raft-1:8083"}'
+        values: '1x16'
+      - series: 'up{job="raft", instance="raft-2:8083"}'
+        values: '1x16'
+      - series: 'up{job="raft", instance="raft-3:8083"}'
+        values: '1x16'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RaftNoLeader
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: "The Raft cluster has had no leader for 30 s: leases and scheduler leadership are frozen"
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/raft-quorum-loss.md
+      - eval_time: 2m
+        alertname: RaftQuorumLost
+        exp_alerts: []
+
+  # The Raft leader is killed and another node leads at the next scrape: no alert. One node of
+  # three down keeps the quorum.
+  - interval: 15s
+    input_series:
+      - series: 'flowforge_raft_is_leader{job="raft", instance="raft-1:8083"}'
+        values: '1x4 stale'
+      - series: 'flowforge_raft_is_leader{job="raft", instance="raft-2:8083"}'
+        values: '0x5 1x10'
+      - series: 'flowforge_raft_is_leader{job="raft", instance="raft-3:8083"}'
+        values: '0x16'
+      - series: 'up{job="raft", instance="raft-1:8083"}'
+        values: '1x4 0x11'
+      - series: 'up{job="raft", instance="raft-2:8083"}'
+        values: '1x16'
+      - series: 'up{job="raft", instance="raft-3:8083"}'
+        values: '1x16'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: RaftNoLeader
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: RaftQuorumLost
+        exp_alerts: []
+
+  # Local coordination (no Raft job scraped): the Raft alerts stay quiet.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="api", instance="flowforge-api:8080"}'
+        values: '1x16'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: RaftNoLeader
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: RaftQuorumLost
+        exp_alerts: []
+
+  # Two of three Raft nodes down: quorum lost pages after 30 s.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="raft", instance="raft-1:8083"}'
+        values: '1x16'
+      - series: 'up{job="raft", instance="raft-2:8083"}'
+        values: '1x4 0x12'
+      - series: 'up{job="raft", instance="raft-3:8083"}'
+        values: '1x4 0x12'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RaftQuorumLost
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: "Fewer than a majority of Raft nodes are up: the cluster cannot commit"
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/raft-quorum-loss.md
+
+  # raft-3 stops applying while the cluster keeps committing: commit lag after 2 min over 1000.
+  - interval: 15s
+    input_series:
+      - series: 'flowforge_raft_commit_index{job="raft", instance="raft-1:8083"}'
+        values: '1000+100x30'
+      - series: 'flowforge_raft_applied_index{job="raft", instance="raft-1:8083"}'
+        values: '1000+100x30'
+      - series: 'flowforge_raft_applied_index{job="raft", instance="raft-3:8083"}'
+        values: '1000x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RaftCommitLag
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: A Raft node's applied index is more than 1000 entries behind the cluster's commit index
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/raft-commit-lag.md
+
+  # A follower 50 entries behind under load is normal.
+  - interval: 15s
+    input_series:
+      - series: 'flowforge_raft_commit_index{job="raft", instance="raft-1:8083"}'
+        values: '1000+100x30'
+      - series: 'flowforge_raft_applied_index{job="raft", instance="raft-1:8083"}'
+        values: '1000+100x30'
+      - series: 'flowforge_raft_applied_index{job="raft", instance="raft-3:8083"}'
+        values: '950+100x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RaftCommitLag
+        exp_alerts: []

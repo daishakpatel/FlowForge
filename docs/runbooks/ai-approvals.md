@@ -3,6 +3,10 @@
 A run is `NEEDS_ATTENTION` after an `AI_INVESTIGATION` task succeeded on its failure (task 06.06,
 [ai-approvals.md](../architecture/ai-approvals.md)).
 
+Alert (08.03): **ApprovalsPendingTooLong** (ticket: an approval request has waited over 2 hours
+for a decision; `flowforge_approvals_oldest_pending_age_seconds`). See
+[`alerting.md`](../architecture/alerting.md).
+
 ## 1. Read the report
 
 ```sh

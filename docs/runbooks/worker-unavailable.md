@@ -2,6 +2,8 @@
 
 This is the initial version (task 04.07); task 09.05 expands it. It covers a worker that died, hung or lost its network while running tasks. In `FF_COORDINATION=raft` its liveness is a Raft lease renewed by its heartbeats through the API; in `local` mode it is `worker_observations.last_seen_at`. How recovery works: [`recovery.md`](../architecture/recovery.md) and [`leadership-and-fencing.md`](../architecture/leadership-and-fencing.md#worker-liveness-in-raft-mode).
 
+Alert (08.03): **WorkerLeaseExpirySpike** (ticket: 3 or more worker leases expired in 10 minutes); one lost worker alone raises nothing, recovery handles it. See [`alerting.md`](../architecture/alerting.md).
+
 ## Symptoms
 
 - `GET /api/v1/workers` lists the worker as `LOST`, or `GET /api/v1/cluster/status` shows fewer `workers.alive` than expected.

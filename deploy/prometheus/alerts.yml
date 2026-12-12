@@ -1,0 +1,187 @@
+# FlowForge alert rules (task 08.03, NFR-OBS-05). Symptoms only, each with a runbook; two
+# severities: page (act now, users are affected) and ticket (degraded, act this week). The
+# thresholds and for-durations, and why, are in docs/architecture/alerting.md. Every alert has
+# promtool tests in tests/ (make test-alerts) and only uses catalogued metrics
+# (internal/obs/dashboards TestAlertRules).
+groups:
+  - name: flowforge-availability
+    rules:
+      - alert: ServiceDown
+        expr: sum by (job) (up{job!="aiops"}) == 0
+        for: 1m
+        labels: {severity: page}
+        annotations:
+          summary: "Every {{ $labels.job }} target has been down for 1 minute"
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/service-down.md
+      - alert: InstanceDown
+        expr: up{job!="aiops"} == 0 unless on (job) (sum by (job) (up{job!="aiops"}) == 0)
+        for: 2m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.job }} target {{ $labels.instance }} has been down for 2 minutes"
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/service-down.md
+      - alert: AIServiceDown
+        expr: sum(up{job="aiops"}) == 0
+        for: 2m
+        labels: {severity: ticket}
+        annotations:
+          summary: "The AI service has been down for 2 minutes: AI investigations fail and are retried"
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/ai-service-down.md
+
+  - name: flowforge-coordination
+    rules:
+      # A failover takes 6-8 s with Compose's 6 s lease and 10-13 s with the defaults (04.08);
+      # the new leader is seen at its next scrape (15 s). 30 s is two evaluations past that.
+      - alert: SchedulerNoLeader
+        expr: (sum(flowforge_scheduler_is_leader) or vector(0)) < 1 and on () count(up{job="scheduler"}) > 0
+        for: 30s
+        labels: {severity: page}
+        annotations:
+          summary: "No scheduler has led for 30 s: no task is being scheduled"
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/scheduler-failover.md
+      - alert: SchedulerLeaderFlapping
+        expr: sum(increase(flowforge_leader_changes_total{job="scheduler"}[30m])) > 6
+        for: 1m
+        labels: {severity: ticket}
+        annotations:
+          summary: Scheduler leadership changed more than 6 times in 30 minutes
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/scheduler-failover.md
+      # Raft elects in at most 3.25 s (04.08); 30 s covers that plus a scrape.
+      - alert: RaftNoLeader
+        expr: (sum(flowforge_raft_is_leader) or vector(0)) < 1 and on () count(up{job="raft"}) > 0
+        for: 30s
+        labels: {severity: page}
+        annotations:
+          summary: "The Raft cluster has had no leader for 30 s: leases and scheduler leadership are frozen"
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/raft-quorum-loss.md
+      - alert: RaftQuorumLost
+        expr: (count(up{job="raft"} == 1) or vector(0)) < floor(count(up{job="raft"}) / 2) + 1
+        for: 30s
+        labels: {severity: page}
+        annotations:
+          summary: "Fewer than a majority of Raft nodes are up: the cluster cannot commit"
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/raft-quorum-loss.md
+      - alert: RaftCommitLag
+        expr: max(flowforge_raft_commit_index) - min(flowforge_raft_applied_index) > 1000
+        for: 2m
+        labels: {severity: ticket}
+        annotations:
+          summary: A Raft node's applied index is more than 1000 entries behind the cluster's commit index
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/raft-commit-lag.md
+
+  - name: flowforge-workload
+    rules:
+      - alert: WorkerLeaseExpirySpike
+        expr: sum(increase(flowforge_worker_lease_expired_total[10m])) >= 3
+        labels: {severity: ticket}
+        annotations:
+          summary: 3 or more worker leases expired in 10 minutes
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/worker-unavailable.md
+      # At least 20 attempts in the window, so one failing run alone does not set it off.
+      - alert: TaskFailureRateHigh
+        expr: |
+          sum(rate(flowforge_worker_task_outcomes_total{outcome="failed"}[15m]))
+            / sum(rate(flowforge_worker_task_outcomes_total{outcome=~"succeeded|failed"}[15m])) > 0.25
+          and on () sum(increase(flowforge_worker_task_outcomes_total{outcome=~"succeeded|failed"}[15m])) >= 20
+        for: 5m
+        labels: {severity: ticket}
+        annotations:
+          summary: More than 25% of task attempts failed over 15 minutes
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/task-failures.md
+      - alert: ApprovalsPendingTooLong
+        expr: max(flowforge_approvals_oldest_pending_age_seconds) > 7200
+        for: 5m
+        labels: {severity: ticket}
+        annotations:
+          summary: An approval request has waited over 2 hours for a decision
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/ai-approvals.md
+
+  - name: flowforge-pipeline
+    rules:
+      # Growing over a short and a long window, so a burst that drains does not alert.
+      - alert: OutboxBacklogGrowing
+        expr: |
+          max(flowforge_outbox_backlog) > 100
+          and on () max(delta(flowforge_outbox_backlog[10m])) > 0
+          and on () max(delta(flowforge_outbox_backlog[1h])) > 0
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: The event outbox backlog is over 100 and has grown over both 10 minutes and 1 hour
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/outbox-backlog.md
+      - alert: OutboxOldestAgeHigh
+        expr: max(flowforge_outbox_oldest_age_seconds) > 300
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: The oldest unpublished event is over 5 minutes old
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/outbox-backlog.md
+      - alert: KafkaConsumerLagGrowing
+        expr: |
+          sum(flowforge_stream_lag) > 10000
+          and on () delta(sum(flowforge_stream_lag)[15m:1m]) > 0
+          and on () delta(sum(flowforge_stream_lag)[1h:5m]) > 0
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: Processor consumer lag is over 10000 and has grown over both 15 minutes and 1 hour
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/stream-lag.md
+      # The processor drops its freshness series when it cannot read TimescaleDB: a missing series
+      # while the processor answers is as stale as an old one.
+      - alert: MarketDataStale
+        expr: |
+          max(flowforge_stream_freshness_seconds{symbol="all"}) > 120
+          or (absent(flowforge_stream_freshness_seconds{symbol="all"}) and on () max(up{job="processor"}) == 1)
+        for: 2m
+        labels: {severity: page}
+        annotations:
+          summary: The newest market-data tick is over 2 minutes old
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/market-data-stale.md
+      - alert: StreamBackpressureSustained
+        expr: max(flowforge_stream_backpressure_active) == 1
+        for: 5m
+        labels: {severity: ticket}
+        annotations:
+          summary: The stream processor has been under backpressure for 5 minutes
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/stream-lag.md
+      - alert: DLQRateHigh
+        expr: |
+          sum(rate(flowforge_stream_dlq_events_total[10m])) > 0.1
+          and on () sum(rate(flowforge_stream_dlq_events_total[10m]))
+            > 0.01 * (sum(rate(flowforge_stream_ticks_inserted_total[10m])) or vector(0))
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: Over 1% of market-data events, and over 6 a minute, go to the dead-letter topic
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/stream-dlq.md
+
+  - name: flowforge-database
+    rules:
+      # The exporters keep up == 1 while their database is down; pg_up is the database itself.
+      - alert: DatabaseDown
+        expr: pg_up{job=~"postgres|timescaledb"} == 0
+        for: 1m
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.job }} has not answered its exporter for 1 minute"
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/database.md
+      - alert: DBLatencyHigh
+        expr: histogram_quantile(0.99, sum by (job, le) (rate(flowforge_db_query_duration_seconds_bucket[5m]))) > 0.5
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.job }} Postgres p99 statement latency is over 500 ms"
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/database.md
+      # Waiting alone can be a short burst; a mostly busy pool alone is fine. Both together is
+      # requests queueing for connections.
+      - alert: DBPoolExhausted
+        expr: |
+          sum by (job, instance) (rate(flowforge_db_pool_empty_acquire_wait_seconds_total[5m])) > 0.5
+          and on (job, instance)
+            sum by (job, instance) (flowforge_db_pool_acquired_connections)
+              >= 0.8 * sum by (job, instance) (flowforge_db_pool_max_connections)
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.job }} {{ $labels.instance }} is waiting for database connections: its pool is over 80% in use"
+          runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/database.md

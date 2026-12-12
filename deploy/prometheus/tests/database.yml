@@ -1,0 +1,106 @@
+# promtool unit tests (task 08.03): Postgres statement latency and pool exhaustion, from the
+# services' own metrics (flowforge_db_*). Run: make test-alerts.
+rule_files: [../alerts.yml]
+evaluation_interval: 15s
+
+tests:
+  # Postgres stops: its exporter still answers (up 1) but reports pg_up 0.
+  - interval: 15s
+    input_series:
+      - series: 'pg_up{job="postgres", instance="postgres-exporter:9187"}'
+        values: '1x4 0x12'
+      - series: 'pg_up{job="timescaledb", instance="timescaledb-exporter:9187"}'
+        values: '1x16'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: DatabaseDown
+        exp_alerts:
+          - exp_labels: {severity: page, job: postgres, instance: "postgres-exporter:9187"}
+            exp_annotations:
+              summary: postgres has not answered its exporter for 1 minute
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/database.md
+
+  # A 30 s blip is under the 1 minute hold: no page.
+  - interval: 15s
+    input_series:
+      - series: 'pg_up{job="postgres", instance="postgres-exporter:9187"}'
+        values: '1x4 0 0 1x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: DatabaseDown
+        exp_alerts: []
+
+  # Almost every statement takes 0.5-1 s: p99 over 500 ms for 10 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_db_query_duration_seconds_bucket{job="api", instance="flowforge-api:8080", le="0.1"}'
+        values: '0+1x30'
+      - series: 'flowforge_db_query_duration_seconds_bucket{job="api", instance="flowforge-api:8080", le="0.5"}'
+        values: '0+2x30'
+      - series: 'flowforge_db_query_duration_seconds_bucket{job="api", instance="flowforge-api:8080", le="1"}'
+        values: '0+100x30'
+      - series: 'flowforge_db_query_duration_seconds_bucket{job="api", instance="flowforge-api:8080", le="+Inf"}'
+        values: '0+100x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: DBLatencyHigh
+        exp_alerts:
+          - exp_labels: {job: api, severity: ticket}
+            exp_annotations:
+              summary: api Postgres p99 statement latency is over 500 ms
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/database.md
+
+  # Statements finish under 100 ms: no alert.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_db_query_duration_seconds_bucket{job="api", instance="flowforge-api:8080", le="0.1"}'
+        values: '0+100x30'
+      - series: 'flowforge_db_query_duration_seconds_bucket{job="api", instance="flowforge-api:8080", le="0.5"}'
+        values: '0+100x30'
+      - series: 'flowforge_db_query_duration_seconds_bucket{job="api", instance="flowforge-api:8080", le="1"}'
+        values: '0+100x30'
+      - series: 'flowforge_db_query_duration_seconds_bucket{job="api", instance="flowforge-api:8080", le="+Inf"}'
+        values: '0+100x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: DBLatencyHigh
+        exp_alerts: []
+
+  # Every connection in use and callers waiting a second per second: the pool is exhausted.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_db_pool_acquired_connections{job="api", instance="flowforge-api:8080"}'
+        values: '10x20'
+      - series: 'flowforge_db_pool_max_connections{job="api", instance="flowforge-api:8080"}'
+        values: '10x20'
+      - series: 'flowforge_db_pool_empty_acquire_wait_seconds_total{job="api", instance="flowforge-api:8080"}'
+        values: '0+60x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: DBPoolExhausted
+        exp_alerts:
+          - exp_labels: {job: api, instance: "flowforge-api:8080", severity: page}
+            exp_annotations:
+              summary: "api flowforge-api:8080 is waiting for database connections: its pool is over 80% in use"
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/database.md
+
+  # A full pool nobody waits on, and a scheduler (another instance) whose waits come with a
+  # mostly idle pool: neither alerts.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_db_pool_acquired_connections{job="api", instance="flowforge-api:8080"}'
+        values: '10x20'
+      - series: 'flowforge_db_pool_max_connections{job="api", instance="flowforge-api:8080"}'
+        values: '10x20'
+      - series: 'flowforge_db_pool_empty_acquire_wait_seconds_total{job="api", instance="flowforge-api:8080"}'
+        values: '0x20'
+      - series: 'flowforge_db_pool_acquired_connections{job="scheduler", instance="scheduler-1:8081"}'
+        values: '2x20'
+      - series: 'flowforge_db_pool_max_connections{job="scheduler", instance="scheduler-1:8081"}'
+        values: '10x20'
+      - series: 'flowforge_db_pool_empty_acquire_wait_seconds_total{job="scheduler", instance="scheduler-1:8081"}'
+        values: '0+60x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: DBPoolExhausted
+        exp_alerts: []

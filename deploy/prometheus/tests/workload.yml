@@ -1,0 +1,91 @@
+# promtool unit tests (task 08.03): worker lease expiries, task failure rate, approvals backlog.
+# Run: make test-alerts.
+rule_files: [../alerts.yml]
+evaluation_interval: 15s
+
+tests:
+  # Four workers lost within a few minutes: a lease-expiry spike.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_worker_lease_expired_total{job="scheduler", instance="scheduler-1:8081"}'
+        values: '0 0 1 2 3 4x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: WorkerLeaseExpirySpike
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: 3 or more worker leases expired in 10 minutes
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/worker-unavailable.md
+
+  # One worker crash is handled by recovery: no alert.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_worker_lease_expired_total{job="scheduler", instance="scheduler-1:8081"}'
+        values: '0 0 1x12'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: WorkerLeaseExpirySpike
+        exp_alerts: []
+
+  # 40% of 150 attempts in 15 minutes fail.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_worker_task_outcomes_total{job="worker", instance="worker-1:8082", outcome="succeeded"}'
+        values: '0+6x30'
+      - series: 'flowforge_worker_task_outcomes_total{job="worker", instance="worker-1:8082", outcome="failed"}'
+        values: '0+4x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: TaskFailureRateHigh
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: More than 25% of task attempts failed over 15 minutes
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/task-failures.md
+
+  # 14% failing is under the threshold.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_worker_task_outcomes_total{job="worker", instance="worker-1:8082", outcome="succeeded"}'
+        values: '0+6x30'
+      - series: 'flowforge_worker_task_outcomes_total{job="worker", instance="worker-1:8082", outcome="failed"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: TaskFailureRateHigh
+        exp_alerts: []
+
+  # Every attempt fails, but there are too few (one every 2 minutes) to judge a rate.
+  - interval: 2m
+    input_series:
+      - series: 'flowforge_worker_task_outcomes_total{job="worker", instance="worker-1:8082", outcome="failed"}'
+        values: '0+1x15'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: TaskFailureRateHigh
+        exp_alerts: []
+
+  # The oldest approval request passes 2 hours and stays undecided.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_approvals_oldest_pending_age_seconds{job="api", instance="flowforge-api:8080"}'
+        values: '6600+60x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ApprovalsPendingTooLong
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: An approval request has waited over 2 hours for a decision
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/ai-approvals.md
+
+  # A request decided within the hour: no alert.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_approvals_oldest_pending_age_seconds{job="api", instance="flowforge-api:8080"}'
+        values: '0+60x10 0x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ApprovalsPendingTooLong
+        exp_alerts: []

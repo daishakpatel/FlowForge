@@ -2,6 +2,8 @@
 
 This is the initial version (task 04.07); task 09.05 expands it. It covers `FF_COORDINATION=raft`: several schedulers, one leader elected through the Raft KV, every decision fenced by an epoch in Postgres. How it works: [`leadership-and-fencing.md`](../architecture/leadership-and-fencing.md). The commands assume the Compose demo (`make failover-up`, API on `127.0.0.1:8080`).
 
+Alerts (08.03): **SchedulerNoLeader** (page: no scheduler has led for 30 s) and **SchedulerLeaderFlapping** (ticket: more than 6 leadership changes in 30 minutes); see [`alerting.md`](../architecture/alerting.md).
+
 ```bash
 KEY=ff_devcompose27_ZGV2LW9ubHktY29tcG9zZS1hZG1pbi1rZXktMDQuMDc   # the Compose demo's dev-only admin key
 status() { curl -fsS -H "Authorization: Bearer $KEY" http://127.0.0.1:8080/api/v1/cluster/status; }

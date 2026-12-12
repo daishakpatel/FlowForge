@@ -1,0 +1,39 @@
+# Alertmanager for the Compose stack (task 08.03, profile observability). Routes by severity to a
+# local webhook sink (alert-sink) that only logs what it receives: `docker compose logs -f
+# alert-sink`. A real deployment replaces the two webhook receivers with a pager and a ticket queue.
+# Rules: deploy/prometheus/alerts.yml; catalogue and rationale: docs/architecture/alerting.md.
+route:
+  receiver: ticket
+  group_by: [alertname, job]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+  routes:
+    # Compose has no processor or producer service, so their scrape targets are always down
+    # there (docs/architecture/observability.md). Drop that one known condition, nothing else.
+    - matchers: ['alertname="ServiceDown"', 'job=~"processor|producer"']
+      receiver: dropped
+    - matchers: ['severity="page"']
+      receiver: page
+      repeat_interval: 30m
+    - matchers: ['severity="ticket"']
+      receiver: ticket
+
+receivers:
+  - name: page
+    webhook_configs:
+      - url: http://alert-sink:8080/page
+        send_resolved: true
+  - name: ticket
+    webhook_configs:
+      - url: http://alert-sink:8080/ticket
+        send_resolved: true
+  - name: dropped
+
+# Without a Raft quorum or leader, scheduler leadership stops too (master spec §6.2): page for the
+# cause, not for its consequences.
+inhibit_rules:
+  - source_matchers: ['alertname="RaftQuorumLost"']
+    target_matchers: ['alertname="RaftNoLeader"']
+  - source_matchers: ['alertname=~"RaftQuorumLost|RaftNoLeader"']
+    target_matchers: ['alertname="SchedulerNoLeader"']

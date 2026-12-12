@@ -1,0 +1,200 @@
+# promtool unit tests (task 08.03): the event outbox, Kafka consumer lag, market-data freshness,
+# backpressure and dead letters. Run: make test-alerts.
+rule_files: [../alerts.yml]
+evaluation_interval: 15s
+
+tests:
+  # The outbox backlog grows by 20 a minute for half an hour: growing over both windows.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_outbox_backlog{job="scheduler", instance="scheduler-1:8081"}'
+        values: '0+20x90'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: OutboxBacklogGrowing
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: The event outbox backlog is over 100 and has grown over both 10 minutes and 1 hour
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/outbox-backlog.md
+
+  # A large backlog that is draining, and a small one that grows: neither alerts.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_outbox_backlog{job="scheduler", instance="scheduler-1:8081"}'
+        values: '5000-20x90'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: OutboxBacklogGrowing
+        exp_alerts: []
+  # Grew for an hour, draining for the last 10 minutes: recovering, so it resolves.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_outbox_backlog{job="scheduler", instance="scheduler-1:8081"}'
+        values: '0+20x60 1180-20x15'
+    alert_rule_test:
+      - eval_time: 72m
+        alertname: OutboxBacklogGrowing
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_outbox_backlog{job="scheduler", instance="scheduler-1:8081"}'
+        values: '0+1x90'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: OutboxBacklogGrowing
+        exp_alerts: []
+
+  # Nothing is published: the oldest event ages past 5 minutes, and stays there 5 more.
+  - interval: 15s
+    input_series:
+      - series: 'flowforge_outbox_oldest_age_seconds{job="scheduler", instance="scheduler-1:8081"}'
+        values: '0+15x60'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: OutboxOldestAgeHigh
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: The oldest unpublished event is over 5 minutes old
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/outbox-backlog.md
+
+  # Events wait at most a few seconds: no alert.
+  - interval: 15s
+    input_series:
+      - series: 'flowforge_outbox_oldest_age_seconds{job="scheduler", instance="scheduler-1:8081"}'
+        values: '3x60'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: OutboxOldestAgeHigh
+        exp_alerts: []
+
+  # Two partitions' lag grows by 200 a minute each: over 10000 and growing on both windows.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_stream_lag{job="processor", instance="processor:8085", partition="0"}'
+        values: '0+200x90'
+      - series: 'flowforge_stream_lag{job="processor", instance="processor:8085", partition="1"}'
+        values: '0+200x90'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: KafkaConsumerLagGrowing
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: Processor consumer lag is over 10000 and has grown over both 15 minutes and 1 hour
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/stream-lag.md
+
+  # High lag that the processor is working off: no alert.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_stream_lag{job="processor", instance="processor:8085", partition="0"}'
+        values: '30000-100x90'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: KafkaConsumerLagGrowing
+        exp_alerts: []
+
+  # No new tick for over 2 minutes, for 2 minutes more: market data is stale.
+  - interval: 15s
+    input_series:
+      - series: 'flowforge_stream_freshness_seconds{job="processor", instance="processor:8085", symbol="all"}'
+        values: '2x4 2+15x40'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: MarketDataStale
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: The newest market-data tick is over 2 minutes old
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/market-data-stale.md
+
+  # TimescaleDB is down: the processor answers but has dropped its freshness series.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="processor", instance="processor:8085"}'
+        values: '1x40'
+      - series: 'flowforge_stream_freshness_seconds{job="processor", instance="processor:8085", symbol="all"}'
+        values: '2x4'
+    alert_rule_test: # the series counts as present for 5 minutes after its last sample (1m), then 2m hold
+      - eval_time: 9m
+        alertname: MarketDataStale
+        exp_alerts:
+          - exp_labels: {severity: page, symbol: all}
+            exp_annotations:
+              summary: The newest market-data tick is over 2 minutes old
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/market-data-stale.md
+
+  # No processor at all (none deployed, or down: ServiceDown's case): no freshness alert.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="processor", instance="processor:8085"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: MarketDataStale
+        exp_alerts: []
+
+  # Ticks keep arriving; one symbol's freshness alone is not the overall signal.
+  - interval: 15s
+    input_series:
+      - series: 'flowforge_stream_freshness_seconds{job="processor", instance="processor:8085", symbol="all"}'
+        values: '2x40'
+      - series: 'flowforge_stream_freshness_seconds{job="processor", instance="processor:8085", symbol="AAPL"}'
+        values: '600x40'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: MarketDataStale
+        exp_alerts: []
+
+  # Backpressure on for 6 minutes straight.
+  - interval: 15s
+    input_series:
+      - series: 'flowforge_stream_backpressure_active{job="processor", instance="processor:8085"}'
+        values: '0 1x40'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: StreamBackpressureSustained
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: The stream processor has been under backpressure for 5 minutes
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/stream-lag.md
+
+  # Short bursts of backpressure (2.5 minutes each) are the mechanism working: no alert.
+  - interval: 15s
+    input_series:
+      - series: 'flowforge_stream_backpressure_active{job="processor", instance="processor:8085"}'
+        values: '1x9 0 1x9 0 1x9 0 1x9'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: StreamBackpressureSustained
+        exp_alerts: []
+
+  # 0.2 dead letters a second against 10 inserted ticks a second: 2%.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_stream_dlq_events_total{job="processor", instance="processor:8085", reason="invalid"}'
+        values: '0+12x40'
+      - series: 'flowforge_stream_ticks_inserted_total{job="processor", instance="processor:8085"}'
+        values: '0+600x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: DLQRateHigh
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: Over 1% of market-data events, and over 6 a minute, go to the dead-letter topic
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/stream-dlq.md
+
+  # The same dead-letter rate against 100 ticks a second (0.2%): no alert.
+  - interval: 1m
+    input_series:
+      - series: 'flowforge_stream_dlq_events_total{job="processor", instance="processor:8085", reason="invalid"}'
+        values: '0+12x40'
+      - series: 'flowforge_stream_ticks_inserted_total{job="processor", instance="processor:8085"}'
+        values: '0+6000x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: DLQRateHigh
+        exp_alerts: []

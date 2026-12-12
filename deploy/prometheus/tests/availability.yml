@@ -1,0 +1,84 @@
+# promtool unit tests (task 08.03): ServiceDown, InstanceDown, AIServiceDown. Each alert fires in
+# one case and stays quiet in another. Run: make test-alerts.
+rule_files: [../alerts.yml]
+evaluation_interval: 15s
+
+tests:
+  # The only API target goes down at 75 s: ServiceDown (page) after 1 min; InstanceDown stays
+  # quiet because the whole job is down.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="api", instance="flowforge-api:8080"}'
+        values: '1x4 0x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels: {job: api, severity: page}
+            exp_annotations:
+              summary: Every api target has been down for 1 minute
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/service-down.md
+      - eval_time: 4m
+        alertname: InstanceDown
+        exp_alerts: []
+
+  # One of three schedulers goes down: InstanceDown (ticket) after 2 min; ServiceDown stays quiet.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="scheduler", instance="scheduler-1:8081"}'
+        values: '1x20'
+      - series: 'up{job="scheduler", instance="scheduler-2:8081"}'
+        values: '1x4 0x16'
+      - series: 'up{job="scheduler", instance="scheduler-3:8081"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: InstanceDown
+        exp_alerts:
+          - exp_labels: {job: scheduler, instance: "scheduler-2:8081", severity: ticket}
+            exp_annotations:
+              summary: scheduler target scheduler-2:8081 has been down for 2 minutes
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/service-down.md
+      - eval_time: 4m
+        alertname: ServiceDown
+        exp_alerts: []
+
+  # A down target that recovers within the for-duration raises nothing.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="api", instance="flowforge-api:8080"}'
+        values: '1x4 0x2 1x14'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ServiceDown
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: InstanceDown
+        exp_alerts: []
+
+  # The AI service is down for over 2 min: AIServiceDown (ticket), not ServiceDown.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="aiops", instance="ai-ops:8000"}'
+        values: '1x4 0x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AIServiceDown
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: "The AI service has been down for 2 minutes: AI investigations fail and are retried"
+              runbook_url: https://github.com/daishakpatel/flowforge/blob/main/docs/runbooks/ai-service-down.md
+      - eval_time: 4m
+        alertname: ServiceDown
+        exp_alerts: []
+
+  # The AI service restarts within 2 min: no alert.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="aiops", instance="ai-ops:8000"}'
+        values: '1x4 0x4 1x12'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AIServiceDown
+        exp_alerts: []

@@ -4,10 +4,15 @@
 # no service for them; see docs/architecture/observability.md).
 global:
   scrape_interval: 15s
-  evaluation_interval: 30s
+  evaluation_interval: 15s # 08.03: alert for-durations are tuned in 15 s steps (alerting.md)
 
 rule_files:
   - /etc/prometheus/recording.yml
+  - /etc/prometheus/alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs: [{targets: ["alertmanager:9093"]}]
 
 scrape_configs:
   - job_name: api

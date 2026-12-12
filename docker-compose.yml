@@ -308,6 +308,24 @@ services:
       - "127.0.0.1:${FF_DEV_PROMETHEUS_PORT:-9090}:9090"
     restart: unless-stopped
 
+  # Alertmanager (task 08.03): routes Prometheus's alerts by severity to alert-sink, which only
+  # logs them (`docker compose logs -f alert-sink`). Rules: deploy/prometheus/alerts.yml.
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    profiles: [observability]
+    volumes:
+      - ./deploy/alertmanager:/etc/alertmanager:ro
+    ports:
+      - "127.0.0.1:${FF_DEV_ALERTMANAGER_PORT:-9093}:9093"
+    restart: unless-stopped
+
+  alert-sink:
+    image: mendhak/http-https-echo:43 # logs each webhook it receives; the demo's pager
+    profiles: [observability]
+    environment:
+      LOG_IGNORE_PATH: /health
+    restart: unless-stopped
+
   grafana:
     image: grafana/grafana:13.3.3
     profiles: [observability]

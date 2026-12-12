@@ -2,6 +2,8 @@
 
 This is the initial version (task 04.06); task 09.05 expands it. It covers the local 3-node Compose cluster, whose layout and commands are in [`raft-operations.md`](../architecture/raft-operations.md). The degraded behavior follows master spec §6.2.
 
+Alerts (08.03): **RaftQuorumLost** (page: fewer than a majority of Raft nodes up for 30 s) and **RaftNoLeader** (page: no Raft leader for 30 s); see [`alerting.md`](../architecture/alerting.md).
+
 ## Symptoms
 
 - `flowforge-raft health` prints `NOT_READY` on the surviving nodes, and the Compose healthchecks turn unhealthy.
