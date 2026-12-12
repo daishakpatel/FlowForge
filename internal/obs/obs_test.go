@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -137,6 +138,43 @@ func TestRegistry_RejectsConventionViolations(t *testing.T) {
 		if err := register(); !errors.Is(err, ErrInvalidMetric) {
 			t.Errorf("%s: err = %v, want ErrInvalidMetric", name, err)
 		}
+	}
+}
+
+// TestRegistry_FuncMetrics (08.03): GaugeFunc and CounterFunc read their value at scrape time,
+// are listed by Names and follow the naming rules.
+func TestRegistry_FuncMetrics(t *testing.T) {
+	t.Parallel()
+	reg := NewRegistry()
+	v := 1.0
+	if err := reg.GaugeFunc(prometheus.GaugeOpts{Name: "flowforge_fn_value", Help: "h"}, func() float64 { return v }); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.CounterFunc(prometheus.CounterOpts{Name: "flowforge_fn_events_total", Help: "h"}, func() float64 { return 2 * v }); err != nil {
+		t.Fatal(err)
+	}
+	v = 3
+	fams, err := reg.reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]float64{}
+	for _, f := range fams {
+		for _, m := range f.GetMetric() {
+			got[f.GetName()] = m.GetGauge().GetValue() + m.GetCounter().GetValue()
+		}
+	}
+	if got["flowforge_fn_value"] != 3 || got["flowforge_fn_events_total"] != 6 {
+		t.Errorf("scraped %v, want the values at scrape time (3 and 6)", got)
+	}
+	if names := reg.Names(); !slices.Contains(names, "flowforge_fn_value") || !slices.Contains(names, "flowforge_fn_events_total") {
+		t.Errorf("Names() = %v, want both func metrics", names)
+	}
+	if err := reg.CounterFunc(prometheus.CounterOpts{Name: "flowforge_fn_events", Help: "h"}, func() float64 { return 0 }); !errors.Is(err, ErrInvalidMetric) {
+		t.Errorf("counter func without _total: %v, want ErrInvalidMetric", err)
+	}
+	if err := reg.GaugeFunc(prometheus.GaugeOpts{Name: "flowforge_fn_total", Help: "h"}, func() float64 { return 0 }); !errors.Is(err, ErrInvalidMetric) {
+		t.Errorf("gauge func with _total: %v, want ErrInvalidMetric", err)
 	}
 }
 

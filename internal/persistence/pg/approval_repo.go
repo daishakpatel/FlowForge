@@ -162,6 +162,15 @@ func (r *ApprovalRepo) Expire(ctx context.Context, q persistence.Querier, now ti
 	return approvalViews(rows), nil
 }
 
+// PendingStats implements persistence.ApprovalRepo.
+func (r *ApprovalRepo) PendingStats(ctx context.Context, q persistence.Querier, now time.Time) (int, time.Duration, error) {
+	row, err := sqlcgen.New(q).PendingApprovalStats(ctx, timestamptz(now))
+	if err != nil {
+		return 0, 0, fmt.Errorf("pending approval stats: %w", err)
+	}
+	return int(row.Pending), time.Duration(max(row.OldestAgeSeconds, 0) * float64(time.Second)), nil
+}
+
 // Finish implements persistence.ApprovalRepo.
 func (r *ApprovalRepo) Finish(ctx context.Context, q persistence.Querier, id, status string, result json.RawMessage, now time.Time) (persistence.ApprovalView, bool, error) {
 	row, err := sqlcgen.New(q).FinishApproval(ctx, sqlcgen.FinishApprovalParams{

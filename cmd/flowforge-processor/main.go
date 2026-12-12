@@ -78,12 +78,19 @@ func process(ctx context.Context, lookup func(string) (string, bool), stderr io.
 	}
 	// The DB write limiter is the persist workers; the pool keeps three connections more for the
 	// aggregator, /readyz and the freshness gauges.
-	pool, err := pg.NewPool(ctx, cfg.MDDSN, func(c *pgxpool.Config) { c.MaxConns = max(c.MaxConns, int32(cfg.PersistWorkers)+3) }) // #nosec G115 -- validated small positive
+	reg := obs.NewRegistry()
+	dbm, err := pg.NewDBMetrics(reg)
+	if err != nil {
+		return err
+	}
+	pool, err := pg.NewPool(ctx, cfg.MDDSN, func(c *pgxpool.Config) { c.MaxConns = max(c.MaxConns, int32(cfg.PersistWorkers)+3) }, dbm.Option()) // #nosec G115 -- validated small positive
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	reg := obs.NewRegistry()
+	if err := dbm.Watch(reg, pool); err != nil {
+		return err
+	}
 	stopTracing, err := tracing.Start(ctx, tracing.Config{Endpoint: cfg.OTLPEndpoint, SampleRatio: cfg.SampleRatio(), Service: "flowforge-processor", Version: version.Version()}, reg)
 	if err != nil {
 		return err
@@ -179,7 +186,7 @@ func runStages(ctx context.Context, clk clock.Clock, p *processor.Pipeline, cons
 			logger.Warn("final aggregator cycle cut short; the dirty windows wait for the next start", "err", cerr)
 		}
 	}
-	logger.Info("stopped", "err", err)
+	logger.Info("stopped", logging.Err(err))
 	return err
 }
 

@@ -135,6 +135,7 @@ Not read through `internal/config`:
 - `FF_DEV_PG_PORT`, `FF_DEV_MD_PORT`: Compose host ports ([development guide](development.md)).
 - `FF_DEV_JAEGER_PORT`: Jaeger's host port (default `16686`, Compose profile `observability`; [tracing](architecture/tracing.md)).
 - `FF_DEV_PROMETHEUS_PORT`, `FF_DEV_GRAFANA_PORT`, `FF_DEV_GRAFANA_PASSWORD`: Prometheus's and Grafana's host ports (defaults `9090`, `3000`) and Grafana's admin password (default `admin`; dev only), Compose profile `observability` ([observability](architecture/observability.md)).
+- `FF_DEV_ALERTMANAGER_PORT`: Alertmanager's host port (default `9093`), Compose profile `observability`; its notifications go to the `alert-sink` container's log ([alerting](architecture/alerting.md)).
 - `FF_DEV_AI_OTLP_ENDPOINT`: where the AI service in Compose sends spans (unset: none; `make trace-up` sets `http://jaeger:4318`).
 - `FF_TEST_PG_DSN`, `FF_TEST_MD_DSN`, `FF_TEST_REQUIRE_DOCKER`: read by `internal/testutil`, the one package besides `internal/config` and `cmd/**` that the lint rule lets read the environment (`00A` amendment of 01.02).
 - `FF_FAILPOINTS`: read by `internal/testutil/failpoint` in test builds with the tag `failpoint` only; `name=error|panic` items arm crash-consistency failpoints ([recovery](architecture/recovery.md)). Production builds ignore it.

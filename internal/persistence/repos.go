@@ -504,6 +504,9 @@ type ApprovalRepo interface {
 	// Reclaim claims an APPROVED request decided before cutoff for execution again (decided_at
 	// becomes now); false when it is not APPROVED or was decided since.
 	Reclaim(ctx context.Context, q Querier, id string, cutoff, now time.Time) (ApprovalView, bool, error)
+	// PendingStats returns how many requests await a decision at now (unexpired) and how long
+	// the oldest has waited, on the database's clock (0 when none) (08.03).
+	PendingStats(ctx context.Context, q Querier, now time.Time) (int, time.Duration, error)
 	// Expire moves up to limit PENDING requests past their expiry at now to EXPIRED.
 	Expire(ctx context.Context, q Querier, now time.Time, limit int) ([]ApprovalView, error)
 	// Finish moves an APPROVED request to status (EXECUTED or FAILED) with result; false when

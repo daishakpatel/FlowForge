@@ -75,6 +75,15 @@ UPDATE approval_requests SET decided_at = @now::timestamptz
 WHERE id = @id AND status = 'APPROVED' AND decided_at < @cutoff::timestamptz
 RETURNING *;
 
+-- name: PendingApprovalStats :one
+-- How many requests await a decision at @now (unexpired, even if no read has swept them yet) and
+-- how long the oldest has waited in seconds (0 when none); 08.03's approvals backlog gauges.
+-- expires_at is on the service's clock, so it filters with @now; requested_at is the database's,
+-- so the age is now() - requested_at (it does not depend on the TTL in force today).
+SELECT count(*)::bigint AS pending,
+  COALESCE(EXTRACT(EPOCH FROM now() - min(requested_at)), 0)::float8 AS oldest_age_seconds
+FROM approval_requests WHERE status = 'PENDING' AND expires_at > @now::timestamptz;
+
 -- name: ExpireApprovals :many
 -- PENDING rows past their expiry at @now become EXPIRED (lazily, when approvals are read or
 -- decided); at most @lim per call.

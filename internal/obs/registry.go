@@ -65,6 +65,27 @@ func (r *Registry) Histogram(opts prometheus.HistogramOpts, labels ...string) (*
 	return register(r, prometheus.NewHistogramVec(opts, labels))
 }
 
+// GaugeFunc registers an unlabelled gauge whose value fn returns at each scrape (08.03: values
+// another library already keeps, such as a connection pool's statistics). fn must be cheap and
+// safe to call from the scraping goroutine. Naming rules are Gauge's.
+func (r *Registry) GaugeFunc(opts prometheus.GaugeOpts, fn func() float64) error {
+	if err := check(opts.Namespace, opts.Subsystem, opts.Name, false, nil); err != nil {
+		return err
+	}
+	_, err := register(r, prometheus.NewGaugeFunc(opts, fn))
+	return err
+}
+
+// CounterFunc is GaugeFunc for a counter: fn returns a value that never decreases, and the name
+// ends in _total.
+func (r *Registry) CounterFunc(opts prometheus.CounterOpts, fn func() float64) error {
+	if err := check(opts.Namespace, opts.Subsystem, opts.Name, true, nil); err != nil {
+		return err
+	}
+	_, err := register(r, prometheus.NewCounterFunc(opts, fn))
+	return err
+}
+
 func check(namespace, subsystem, name string, counter bool, labels []string) error {
 	fq := prometheus.BuildFQName(namespace, subsystem, name)
 	if err := checkName(fq, counter); err != nil {

@@ -78,11 +78,19 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 	if err := checkSchema(ctx, cfg.PGDSN); err != nil {
 		return err
 	}
-	pool, err := pg.NewPool(ctx, cfg.PGDSN)
+	reg := obs.NewRegistry()
+	dbm, err := pg.NewDBMetrics(reg)
+	if err != nil {
+		return err
+	}
+	pool, err := pg.NewPool(ctx, cfg.PGDSN, dbm.Option())
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
+	if err := dbm.Watch(reg, pool); err != nil {
+		return err
+	}
 
 	keys := pg.APIKeyRepo{}
 	generated, err := auth.Bootstrap(ctx, pool, keys, crand.Reader, cfg.Env, cfg.AdminBootstrapKey)
@@ -108,7 +116,6 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 	//nolint:gosec // G404: jitter for transaction retries needs no cryptographic randomness
 	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0))
 	txm := pg.NewTxManager(pool, clock.Real{}, rng)
-	reg := obs.NewRegistry()
 	stopTracing, err := tracing.Start(ctx, tracing.Config{Endpoint: cfg.OTLPEndpoint, SampleRatio: cfg.SampleRatio(), Service: "flowforge-api", Version: version.Version()}, reg)
 	if err != nil {
 		return err
@@ -139,6 +146,10 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 	// Task 06.06: AI reports become approval requests when their task completes (the worker API's
 	// result hook) and approved ones run through the executor's allow-list.
 	decisions, err := approvals.NewDecisions(reg)
+	if err != nil {
+		return err
+	}
+	backlog, err := approvals.NewBacklog(reg)
 	if err != nil {
 		return err
 	}
@@ -199,6 +210,7 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		wg.Go(func() { _ = waker.Run(ctx) })
 		wg.Go(func() { _ = eventsWaker.Run(ctx) })
 		wg.Go(func() { finishInvestigations(ctx, approvalSvc, logger) })
+		wg.Go(func() { watchApprovals(ctx, approvalSvc, backlog, logger) })
 		wg.Wait()
 	}()
 	go func() {
@@ -271,6 +283,23 @@ func finishInvestigations(ctx context.Context, svc *approvals.Service, logger *s
 			if err := svc.FinishPending(ctx); err != nil && ctx.Err() == nil {
 				logger.WarnContext(ctx, "finishing AI investigations failed", "error", err)
 			}
+		}
+	}
+}
+
+// watchApprovals refreshes the approval backlog gauges every 15 s, the scrape interval (08.03,
+// ApprovalsPendingTooLong). A failed read is logged and the gauges keep their last values.
+func watchApprovals(ctx context.Context, svc *approvals.Service, b *approvals.Backlog, logger *slog.Logger) {
+	tick := time.NewTicker(15 * time.Second)
+	defer tick.Stop()
+	for {
+		if err := svc.ObserveBacklog(ctx, b); err != nil && ctx.Err() == nil {
+			logger.WarnContext(ctx, "reading the approval backlog failed", logging.Err(err))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
 		}
 	}
 }

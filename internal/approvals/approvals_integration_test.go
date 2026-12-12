@@ -431,6 +431,50 @@ func TestDecisions_AreCountedOnceByStatus(t *testing.T) {
 	}
 }
 
+// TestBacklog_PendingCountAndOldestAge (08.03, ApprovalsPendingTooLong): the gauges show the
+// undecided, unexpired requests and how long the oldest has waited; decided and expired ones
+// (even before a read sweeps them) drop out.
+func TestBacklog_PendingCountAndOldestAge(t *testing.T) {
+	e := newEnv(t)
+	b, err := approvals.NewBacklog(obs.NewRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	observe := func(wantN, wantAge float64) {
+		t.Helper()
+		if err := e.svc.ObserveBacklog(t.Context(), b); err != nil {
+			t.Fatal(err)
+		}
+		// The age is on the database's clock: allow the seconds this test itself takes.
+		if n, age := promtest.ToFloat64(b.Pending), promtest.ToFloat64(b.OldestAge); n != wantN || age < wantAge || age > wantAge+30 {
+			t.Errorf("pending %v, oldest age %v s; want %v, %v", n, age, wantN, wantAge)
+		}
+	}
+	observe(0, 0)
+	run, tasks := e.failedRun(t)
+	e.store(t, aiTask("task_ai", run.ID), report("inv1", retry(tasks["a"].ID), manual))
+	// The requests were made 10 minutes ago, and the TTL has since changed: the age is still
+	// 10 minutes (it is not worked back from today's TTL).
+	if _, err := e.pool.Exec(t.Context(), `UPDATE approval_requests SET requested_at = requested_at - interval '10 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.TTL = 48 * time.Hour
+	e.clock.Advance(10 * time.Minute)
+	observe(2, 600)
+	e.svc.TTL = 0
+	rows := byInvestigation(t, e, "inv1")
+	if _, err := e.svc.Reject(t.Context(), rows[0].ID, "key_op", "not now"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Reject(t.Context(), rows[1].ID, "key_op", "not now"); err != nil {
+		t.Fatal(err)
+	}
+	observe(0, 0)
+	e.store(t, aiTask("task_ai2", run.ID), report("inv2", manual))
+	e.clock.Advance(approvals.DefaultTTL + time.Minute) // past expiry, not yet swept
+	observe(0, 0)
+}
+
 func TestApprove_ReplayRange(t *testing.T) {
 	e := newEnv(t)
 	run, _ := e.failedRun(t)

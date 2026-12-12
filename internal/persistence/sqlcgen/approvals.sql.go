@@ -445,6 +445,28 @@ func (q *Queries) ListUnfinishedInvestigations(ctx context.Context, lim int32) (
 	return items, nil
 }
 
+const pendingApprovalStats = `-- name: PendingApprovalStats :one
+SELECT count(*)::bigint AS pending,
+  COALESCE(EXTRACT(EPOCH FROM now() - min(requested_at)), 0)::float8 AS oldest_age_seconds
+FROM approval_requests WHERE status = 'PENDING' AND expires_at > $1::timestamptz
+`
+
+type PendingApprovalStatsRow struct {
+	Pending          int64
+	OldestAgeSeconds float64
+}
+
+// How many requests await a decision at @now (unexpired, even if no read has swept them yet) and
+// how long the oldest has waited in seconds (0 when none); 08.03's approvals backlog gauges.
+// expires_at is on the service's clock, so it filters with @now; requested_at is the database's,
+// so the age is now() - requested_at (it does not depend on the TTL in force today).
+func (q *Queries) PendingApprovalStats(ctx context.Context, now pgtype.Timestamptz) (PendingApprovalStatsRow, error) {
+	row := q.db.QueryRow(ctx, pendingApprovalStats, now)
+	var i PendingApprovalStatsRow
+	err := row.Scan(&i.Pending, &i.OldestAgeSeconds)
+	return i, err
+}
+
 const reclaimApproval = `-- name: ReclaimApproval :one
 UPDATE approval_requests SET decided_at = $1::timestamptz
 WHERE id = $2 AND status = 'APPROVED' AND decided_at < $3::timestamptz

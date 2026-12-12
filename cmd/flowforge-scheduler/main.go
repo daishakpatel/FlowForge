@@ -85,13 +85,19 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 	// A scheduler frozen inside a transaction keeps AssertEpoch's share lock, which a new leader's
 	// fence activation waits for: Postgres ends such a session after 10 s (04.07). Scheduler
 	// transactions are short; none spans a network call (the outbox publishes outside its transactions).
-	pool, err := pg.NewPool(ctx, cfg.PGDSN, pg.SessionParam("idle_in_transaction_session_timeout", "10s"))
+	reg := obs.NewRegistry()
+	dbm, err := pg.NewDBMetrics(reg)
+	if err != nil {
+		return err
+	}
+	pool, err := pg.NewPool(ctx, cfg.PGDSN, pg.SessionParam("idle_in_transaction_session_timeout", "10s"), dbm.Option())
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-
-	reg := obs.NewRegistry()
+	if err := dbm.Watch(reg, pool); err != nil {
+		return err
+	}
 	stopTracing, err := tracing.Start(ctx, tracing.Config{Endpoint: cfg.OTLPEndpoint, SampleRatio: cfg.SampleRatio(), Service: "flowforge-scheduler", Version: version.Version()}, reg)
 	if err != nil {
 		return err

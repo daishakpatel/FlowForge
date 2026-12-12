@@ -147,7 +147,7 @@ func boards() []board {
 				q(rate("flowforge_stream_batch_failures_total", "stage"), "failed at {{stage}}")),
 			ts("Database write p95", "s", q(p95("flowforge_stream_db_write_seconds", ""), "p95")),
 		}},
-		{"outbox-db.json", "ff-outbox-db", "FlowForge / Outbox and databases", "The event outbox, and Postgres and TimescaleDB through their exporters.", []string{"api", "scheduler", "postgres", "timescaledb"}, false, []panel{
+		{"outbox-db.json", "ff-outbox-db", "FlowForge / Outbox and databases", "The event outbox, the services' database pools and queries, and Postgres and TimescaleDB through their exporters.", []string{"api", "scheduler", "processor", "postgres", "timescaledb"}, false, []panel{
 			ts("Outbox backlog and oldest event", "none",
 				q(`max(flowforge_outbox_backlog{$sel})`, "backlog"),
 				q(`max(flowforge_outbox_oldest_age_seconds{$sel})`, "oldest (s)")),
@@ -156,6 +156,11 @@ func boards() []board {
 				q(`sum(rate(flowforge_outbox_publish_failures_total{$sel}[$__rate_interval]))`, "failures"),
 				q(`sum(rate(flowforge_outbox_dead_letters_total{$sel}[$__rate_interval]))`, "dead letters"),
 				q(`sum(rate(flowforge_audit_write_failures_total{$sel}[$__rate_interval]))`, "audit write failures")),
+			ts("Query p95 by service", "s", q(p95("flowforge_db_query_duration_seconds", "job"), "{{job}}")), // 08.03
+			ts("Pool connections in use and limit", "none",
+				q(`sum by (job) (flowforge_db_pool_acquired_connections{$sel})`, "{{job}} in use"),
+				q(`sum by (job) (flowforge_db_pool_max_connections{$sel})`, "{{job}} limit")),
+			ts("Time spent waiting for a connection", "s", q(rate("flowforge_db_pool_empty_acquire_wait_seconds_total", "job"), "{{job}}")),
 			ts("Database up", "none", q(`pg_up{$sel}`, "{{job}}")),
 			ts("Connections", "none", q(`sum by (job, datname) (pg_stat_database_numbackends{$sel})`, "{{job}} {{datname}}")),
 			ts("Commits", "ops", q(`sum by (job, datname) (rate(pg_stat_database_xact_commit{$sel}[$__rate_interval]))`, "{{job}} {{datname}}")),
@@ -165,6 +170,9 @@ func boards() []board {
 			ts("Investigations by outcome", "ops", q(`sum by (outcome) (flowforge:ai_investigations:rate1h{$sel})`, "{{outcome}}")),
 			ts("Investigation duration p95", "s", q(p95("flowforge_ai_investigation_duration_seconds", ""), "p95")),
 			ts("Approvals by status", "ops", q(rate("flowforge_approvals_total", "status"), "{{status}}")),
+			ts("Approvals awaiting a decision", "none", // 08.03
+				q(`max(flowforge_approvals_pending{$sel})`, "pending"),
+				q(`max(flowforge_approvals_oldest_pending_age_seconds{$sel})`, "oldest (s)")),
 			ts("Tool calls by tool and outcome", "ops", q(rate("flowforge_ai_tool_calls_total", "tool, outcome"), "{{tool}} {{outcome}}")),
 			ts("Tool call p95 by tool", "s", q(p95("flowforge_ai_tool_call_duration_seconds", "tool"), "{{tool}}")),
 			ts("Provider calls by provider and outcome", "ops", q(rate("flowforge_ai_provider_calls_total", "provider, outcome"), "{{provider}} {{outcome}}")),
