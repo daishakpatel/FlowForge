@@ -1,0 +1,282 @@
+# The metrics catalogue (task 08.02): every flowforge_* metric FlowForge exports, the single
+# source that code, dashboards and alert rules are checked against (00E §11 is its prose form).
+#   make test-metrics      scrapes every service in an e2e run and checks it against this file
+#   make test             (internal/obs/dashboards) checks that every metric a dashboard or recording rule uses is here
+forbidden_labels: [run_id, task_id, attempt_id, event_id, worker_id, investigation_id, approval_id, user, key, message, error, query, path, url]
+default_label_cap: 64
+label_caps:
+  symbol: 51 # 50 symbols, plus "all" (00E §11.1)
+# Exporter and client-runtime metrics the dashboards use (kafka-exporter, postgres-exporter, Prometheus).
+external_metrics: [up, kafka_brokers, kafka_consumergroup_lag, kafka_topic_partition_current_offset, pg_up, pg_stat_database_numbackends, pg_stat_database_xact_commit, pg_database_size_bytes, process_resident_memory_bytes]
+metrics:
+  - name: flowforge_ai_http_request_duration_seconds
+    type: histogram
+    labels: [route]
+    services: [aiops]
+  - name: flowforge_ai_http_requests_total
+    type: counter
+    labels: [method, route, status]
+    services: [aiops]
+  - name: flowforge_ai_investigation_duration_seconds
+    type: histogram
+    services: [aiops]
+  - name: flowforge_ai_investigations_total
+    type: counter
+    labels: [outcome]
+    services: [aiops]
+  - name: flowforge_ai_llm_tokens_total
+    type: counter
+    labels: [kind]
+    services: [aiops]
+  - name: flowforge_ai_provider_calls_total
+    type: counter
+    labels: [outcome, provider]
+    services: [aiops]
+  - name: flowforge_ai_retrieval_results
+    type: histogram
+    services: [aiops]
+  - name: flowforge_ai_tool_call_duration_seconds
+    type: histogram
+    labels: [tool]
+    services: [aiops]
+  - name: flowforge_ai_tool_calls_total
+    type: counter
+    labels: [outcome, tool]
+    services: [aiops]
+  - name: flowforge_approvals_total
+    type: counter
+    labels: [status]
+    services: [api]
+    seen_when: an approval request is decided, expires or is executed
+  - name: flowforge_audit_write_failures_total
+    type: counter
+    services: [api]
+  - name: flowforge_cron_fires_total
+    type: counter
+    labels: [outcome]
+    services: [scheduler]
+    seen_when: a cron trigger is due
+  - name: flowforge_grpc_request_duration_seconds
+    type: histogram
+    labels: [method]
+    services: [api]
+  - name: flowforge_grpc_requests_total
+    type: counter
+    labels: [code, method]
+    services: [api]
+  - name: flowforge_http_request_duration_seconds
+    type: histogram
+    labels: [method, route]
+    services: [api]
+  - name: flowforge_http_requests_total
+    type: counter
+    labels: [code, method, route]
+    services: [api]
+  - name: flowforge_leader_changes_total
+    type: counter
+    services: [scheduler]
+  - name: flowforge_loop_errors_total
+    type: counter
+    labels: [loop]
+    services: [scheduler]
+    seen_when: a leader loop iteration fails
+  - name: flowforge_otel_dropped_spans_total
+    type: counter
+    services: [api, processor, scheduler, worker]
+  - name: flowforge_outbox_backlog
+    type: gauge
+    services: [scheduler]
+  - name: flowforge_outbox_dead_letters_total
+    type: counter
+    services: [scheduler]
+  - name: flowforge_outbox_oldest_age_seconds
+    type: gauge
+    services: [scheduler]
+  - name: flowforge_outbox_publish_failures_total
+    type: counter
+    services: [scheduler]
+  - name: flowforge_outbox_publish_lag_seconds
+    type: histogram
+    services: [scheduler]
+  - name: flowforge_producer_events_total
+    type: counter
+    labels: [result]
+    services: [producer, worker]
+  - name: flowforge_producer_publish_latency_seconds
+    type: histogram
+    services: [producer, worker]
+  - name: flowforge_raft_applied_index
+    type: gauge
+    services: [raft]
+  - name: flowforge_raft_apply_duration_seconds
+    type: histogram
+    services: [raft]
+  - name: flowforge_raft_commit_index
+    type: gauge
+    services: [raft]
+  - name: flowforge_raft_is_leader
+    type: gauge
+    services: [raft]
+  - name: flowforge_raft_leader_changes_total
+    type: counter
+    services: [raft]
+  - name: flowforge_raft_leases_swept_total
+    type: counter
+    labels: [outcome]
+    services: [raft]
+    seen_when: the Raft leader sweeps an expired lease
+  - name: flowforge_raft_peer_unreachable
+    type: gauge
+    labels: [peer]
+    services: [raft]
+  - name: flowforge_raft_proposals_pending
+    type: gauge
+    services: [raft]
+  - name: flowforge_raft_read_index_duration_seconds
+    type: histogram
+    services: [raft]
+  - name: flowforge_raft_request_duration_seconds
+    type: histogram
+    labels: [method]
+    services: [raft]
+  - name: flowforge_raft_requests_total
+    type: counter
+    labels: [code, method]
+    services: [raft]
+  - name: flowforge_raft_snapshot_total
+    type: counter
+    services: [raft]
+  - name: flowforge_raft_term
+    type: gauge
+    services: [raft]
+  - name: flowforge_raft_write_duration_seconds
+    type: histogram
+    services: [raft]
+  - name: flowforge_retention_deleted_rows_total
+    type: counter
+    labels: [kind]
+    services: [scheduler]
+  - name: flowforge_scheduler_epoch
+    type: gauge
+    services: [scheduler]
+  - name: flowforge_scheduler_is_leader
+    type: gauge
+    services: [scheduler]
+  - name: flowforge_scheduler_queue_depth
+    type: gauge
+    labels: [queue]
+    services: [scheduler]
+    seen_when: tasks are QUEUED when the leader ticks
+  - name: flowforge_scheduler_tick_duration_seconds
+    type: histogram
+    services: [scheduler]
+  - name: flowforge_stale_attempt_rejections_total
+    type: counter
+    services: [api]
+  - name: flowforge_stream_aggregate_events_total
+    type: counter
+    labels: [result]
+    services: [processor]
+  - name: flowforge_stream_aggregates_total
+    type: counter
+    labels: [result]
+    services: [processor]
+  - name: flowforge_stream_aggregator_cycles_total
+    type: counter
+    labels: [result]
+    services: [processor]
+  - name: flowforge_stream_backpressure_active
+    type: gauge
+    services: [processor]
+  - name: flowforge_stream_backpressure_pauses_total
+    type: counter
+    services: [processor]
+  - name: flowforge_stream_batch_failures_total
+    type: counter
+    labels: [stage]
+    services: [processor]
+  - name: flowforge_stream_cascade_windows_total
+    type: counter
+    services: [processor]
+  - name: flowforge_stream_commits_total
+    type: counter
+    labels: [result]
+    services: [processor]
+  - name: flowforge_stream_db_write_seconds
+    type: histogram
+    services: [processor]
+  - name: flowforge_stream_dirty_windows
+    type: gauge
+    services: [processor]
+  - name: flowforge_stream_dlq_events_total
+    type: counter
+    labels: [reason]
+    services: [processor]
+  - name: flowforge_stream_duplicates_total
+    type: counter
+    services: [processor]
+  - name: flowforge_stream_freshness_seconds
+    type: gauge
+    labels: [symbol]
+    services: [processor]
+  - name: flowforge_stream_lag
+    type: gauge
+    labels: [partition]
+    services: [processor]
+  - name: flowforge_stream_late_events_total
+    type: counter
+    labels: [disposition]
+    services: [processor]
+  - name: flowforge_stream_queued_batches
+    type: gauge
+    services: [processor]
+  - name: flowforge_stream_recompute_seconds
+    type: histogram
+    services: [processor]
+  - name: flowforge_stream_ticks_inserted_total
+    type: counter
+    services: [processor]
+  - name: flowforge_stream_windows_marked_total
+    type: counter
+    services: [processor]
+  - name: flowforge_task_duration_seconds
+    type: histogram
+    labels: [task_type]
+    services: [worker]
+    seen_when: a task handler runs
+  - name: flowforge_tasks_retried_total
+    type: counter
+    services: [scheduler]
+  - name: flowforge_tasks_total
+    type: counter
+    labels: [status]
+    services: [scheduler]
+  - name: flowforge_worker_active_tasks
+    type: gauge
+    services: [worker]
+  - name: flowforge_worker_lease_expired_total
+    type: counter
+    services: [scheduler]
+  - name: flowforge_worker_lease_renewal_failures_total
+    type: counter
+    services: [api, worker]
+  - name: flowforge_worker_log_lines_dropped_total
+    type: counter
+    services: [worker]
+  - name: flowforge_worker_task_outcomes_total
+    type: counter
+    labels: [outcome]
+    services: [worker]
+  - name: flowforge_workers_registered
+    type: gauge
+    services: [scheduler]
+  - name: flowforge_workflow_duration_seconds
+    type: histogram
+    services: [scheduler]
+  - name: flowforge_workflows_completed_total
+    type: counter
+    labels: [status]
+    services: [scheduler]
+  - name: flowforge_workflows_started_total
+    type: counter
+    services: [scheduler]
