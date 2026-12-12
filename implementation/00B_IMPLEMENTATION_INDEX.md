@@ -550,7 +550,7 @@ Tick when the task's completion report exists and all acceptance criteria are me
 
 **Phase 08 — Observability**
 
-- [ ] `08.01` OpenTelemetry tracing across API, workers, Kafka, processor and AI service — `phase-08-observability/08.01_distributed_tracing.md`
+- [x] `08.01` OpenTelemetry tracing across API, workers, Kafka, processor and AI service — `phase-08-observability/08.01_distributed_tracing.md`
 - [ ] `08.02` Grafana dashboards as code and metrics catalogue audit — `phase-08-observability/08.02_grafana_dashboards_metrics_audit.md`
 - [ ] `08.03` Prometheus alert rules, structured-log audit and observability gate — `phase-08-observability/08.03_alert_rules_logs_audit.md`
 

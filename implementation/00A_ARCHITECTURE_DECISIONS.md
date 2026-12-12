@@ -619,3 +619,17 @@ Format: Context → Decision → Alternatives considered → Consequences.
   - **`axe-core`** is a new dev dependency, for the accessibility check in the page tests.
 - **Why:** the task's manual investigation, evidence links and mode badge each need data or a route that did not exist; these are the smallest additions that provide them.
 - **Impact:** two new routes (ACL table, route-parity and contract tests), a compatible status enum extension and one optional result field. No table changes; the `FinishInvestigation` query is new. A report written by the `AI_INVESTIGATION` task is stored exactly as before.
+
+### ADR-018 amendment — 08.01 — 2026-12-11
+- **What:**
+  - **A run's trace is stored:** migration `0007_trace_context.sql` adds `workflow_runs.trace_context`, the W3C traceparent of the request that created the run. The claim query returns it, and the lease's existing `Task.traceparent` carries it to the worker, which continues the trace (`worker.execute`). Events keep the envelope's existing `trace`, which the relay copies to the Kafka header.
+  - **The scheduler links, and its events carry the run's trace:** a scheduler pass is not part of any run, so `scheduler.tick` links to each run's trace instead of being a child of one; the events the pass records for a run carry that run's traceparent, so their `kafka.publish` spans land in the run's trace.
+  - **Compose exports straight to Jaeger:** Jaeger v2 all-in-one (`jaegertracing/jaeger:2.23.0`, profile `observability`) takes OTLP itself (it is an OpenTelemetry Collector build), so no separate Collector container runs in development. `OTEL_EXPORTER_OTLP_ENDPOINT` keeps the Collector default for other deployments.
+  - **`FF_OTEL_SAMPLER`** (a ratio, new `ratio` validation rule): parent-based; unset keeps every trace outside prod and 10% in prod. The AI service uses the SDK's standard `OTEL_*` variables instead, and OTLP over HTTP (port 4318), which keeps `grpcio` out of its image.
+  - **Not traced:** the worker's `PollTask`, `Heartbeat`, `Register` and `Deregister` RPCs (a trace per long poll), idle scheduler passes, queries outside a trace, and model providers (a trace id is not sent to a third party). `kafka.consume` is not emitted: `processor.batch` covers consumption.
+  - **Dropped spans** are counted when an export fails; the exporter does not retry, and spans the full queue drops are not counted.
+  - **`github.com/go-openapi/jsonpointer` moves to v1.0.0**, required by `grpc-gateway/v2` (via the OTLP gRPC exporter); kin-openapi's tests and `make openapi-check` pass with it.
+  - **Tests:** the cross-service check runs on the e2e harness against an OTLP receiver inside the test (`test/e2e/tracing_test.go`) rather than on a nightly Compose job; `make trace-demo` checks a Compose run's trace in Jaeger. Compose runs no market-data processor, so `flowforge-processor` spans are covered by a unit test only.
+  - The task cites ADR-019; the observability stack is ADR-018.
+- **Why:** each hop already had a place for a traceparent (the envelope, the lease, the Kafka header) except the run itself, whose creating request ends long before its tasks run.
+- **Impact:** one additive, nullable column (runs created before it have no trace). New span-producing code paths are no-ops without a provider. No API or event contract changes.
