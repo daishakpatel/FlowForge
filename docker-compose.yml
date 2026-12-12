@@ -167,6 +167,8 @@ services:
       FF_AI_BOOTSTRAP_KEY: ${FF_AI_READ_KEY:-ff_aidevcompose_ZGV2LW9ubHktY29tcG9zZS1haS1yZWFkb25seS0wNjI}
       # The API's operator proxy to ai-ops (07.03, POST /api/v1/investigations); the schedulers ignore it. Dev only.
       FF_AI_TOKEN: ${FF_AI_TOKEN:-dev-only-ai-key}
+      # Traces go to Jaeger (profile observability, 08.01); without it they are counted as dropped.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
     ports:
       - "127.0.0.1:8080:8080"
     depends_on: &control-plane-deps
@@ -233,6 +235,7 @@ services:
       FF_WORKER_CAPACITY: "4"
       FF_API_GRPC_TARGET: flowforge-api:9090
       FF_AI_TOKEN: ${FF_AI_TOKEN:-dev-only-ai-key} # dev only; ai-ops accepts the same value (FF_AI_SERVICE_KEY)
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317 # 08.01
     volumes:
       - workerbootstrap:/bootstrap:ro
     depends_on:
@@ -260,6 +263,9 @@ services:
       AI_FLOWFORGE_TOKEN: ${FF_AI_READ_KEY:-ff_aidevcompose_ZGV2LW9ubHktY29tcG9zZS1haS1yZWFkb25seS0wNjI} # dev-only; flowforge-api seeds it (FF_AI_BOOTSTRAP_KEY)
       FF_AI_SERVICE_KEY: ${FF_AI_TOKEN:-dev-only-ai-key} # dev only; the worker sends FF_AI_TOKEN
       AI_KB_PATH: /srv/flowforge/kb # the corpus and the documents its sources.yaml links (06.03)
+      # 08.01: OTLP over HTTP (the Go services use gRPC, 4317). Off unless set (make trace-up sets it):
+      # this exporter retries and logs every batch when no collector runs, unlike the Go one.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${FF_DEV_AI_OTLP_ENDPOINT:-}
     # Migrate, sync the knowledge base (idempotent: unchanged chunks are skipped), then serve. A failed
     # sync is logged and the service serves the knowledge base it already has.
     command: ["sh", "-c", "alembic upgrade head && { python -m aiops.kb.ingest --path /srv/flowforge/kb || echo 'knowledge base sync failed; serving the stored one' >&2; } && exec uvicorn --factory aiops.api.main:build --host 0.0.0.0 --port 8000"]
@@ -272,6 +278,16 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+  # Traces (task 08.01): Jaeger v2 all-in-one takes OTLP directly (it is an OTel Collector build) and
+  # keeps traces in memory. UI and query API on 127.0.0.1:${FF_DEV_JAEGER_PORT:-16686}.
+  # Run with: docker compose --profile full --profile observability up -d --build
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: [observability]
+    ports:
+      - "127.0.0.1:${FF_DEV_JAEGER_PORT:-16686}:16686"
+    restart: unless-stopped
 
 volumes:
   pgdata:

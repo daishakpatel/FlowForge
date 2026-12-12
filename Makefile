@@ -20,7 +20,7 @@ PROFILE               := core streaming# override on the command line (make dev-
 COMPOSE               := docker compose $(addprefix --profile ,$(PROFILE))
 KAFKA_TOPICS_FILE     ?= deploy/kafka/topics.yaml
 
-.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai test-e2e-ui lint lint-selftest test-fault-raft test-fault-streaming fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline web-install web-lint web-test web-build web-dev web-api web-api-check web-e2e clean dev-up dev-down dev-reset psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down
+.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai test-e2e-ui lint lint-selftest test-fault-raft test-fault-streaming fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline web-install web-lint web-test web-build web-dev web-api web-api-check web-e2e clean dev-up dev-down dev-reset psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down trace-up trace-demo
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -263,3 +263,9 @@ failover-up: ## Build and start the Raft-coordinated control plane (3 schedulers
 
 failover-down: ## Stop and remove the failover demo's containers (volumes are kept)
 	$(FAILOVER_COMPOSE) down
+
+trace-up: ## The full Compose stack with Jaeger (task 08.01); the UI is on 127.0.0.1:16686
+	FF_DEV_AI_OTLP_ENDPOINT=http://jaeger:4318 docker compose --profile full --profile observability up -d --build
+
+trace-demo: ## One run, one trace: runs a failing workflow and its AI investigation, prints the Jaeger URL (needs make trace-up)
+	scripts/dev/trace-demo.sh
