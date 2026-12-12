@@ -39,10 +39,11 @@ func (h *Harness) startAIService(python string) *Proc {
 	if err != nil {
 		h.t.Fatal(err)
 	}
+	h.aiToken = h.apiKey("e2e-ai", "ai-readonly")
 	p := h.startCommand("ai-ops", python,
 		[]string{"-m", "uvicorn", "--factory", "aiops.api.main:build", "--host", host, "--port", port}, addr,
 		map[string]string{
-			"AI_MODE": "mock", "AI_FLOWFORGE_URL": h.APIURL, "AI_FLOWFORGE_TOKEN": h.apiKey("e2e-ai", "ai-readonly"),
+			"AI_MODE": "mock", "AI_FLOWFORGE_URL": h.APIURL, "AI_FLOWFORGE_TOKEN": h.aiToken,
 			"FF_AI_SERVICE_KEY": aiServiceKey, "AI_LOG_LEVEL": "info",
 		})
 	if h.WorkerEnv == nil {

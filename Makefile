@@ -20,7 +20,7 @@ PROFILE               := core streaming# override on the command line (make dev-
 COMPOSE               := docker compose $(addprefix --profile ,$(PROFILE))
 KAFKA_TOPICS_FILE     ?= deploy/kafka/topics.yaml
 
-.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai test-e2e-ui lint lint-selftest test-fault-raft test-fault-streaming fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline web-install web-lint web-test web-build web-dev web-api web-api-check web-e2e clean dev-up dev-down dev-reset psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down trace-up trace-demo dashboards test-metrics metrics-check obs-smoke
+.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai test-e2e-ui lint lint-selftest test-fault-raft test-fault-streaming fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline web-install web-lint web-test web-build web-dev web-api web-api-check web-e2e clean dev-up dev-down dev-reset psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down trace-up trace-demo dashboards test-metrics metrics-check obs-smoke test-alerts alert-failover-check log-audit observability-check
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -281,3 +281,23 @@ metrics-check: ## Check running services against the catalogue: make metrics-che
 
 obs-smoke: ## Prometheus and Grafana scenario check (08.02): a workload, then the 9 dashboards, every query and the key series (needs make trace-up)
 	scripts/dev/obs-smoke.sh
+
+# Alert rules (task 08.03, docs/architecture/alerting.md): checked and unit-tested with the pinned
+# Prometheus and Alertmanager images, the versions Compose runs.
+PROM_TOOLS_IMAGE := prom/prometheus:v3.17.0
+AM_TOOLS_IMAGE := prom/alertmanager:v0.35.1
+ALERT_TESTS := $(patsubst deploy/prometheus/%,%,$(wildcard deploy/prometheus/tests/*.yml))
+
+test-alerts: ## Alert rules (08.03): promtool check config and the firing and quiet unit tests in deploy/prometheus/tests, amtool check of Alertmanager's routing
+	docker run --rm --entrypoint promtool -v "$(CURDIR)/deploy/prometheus:/etc/prometheus:ro" $(PROM_TOOLS_IMAGE) check config /etc/prometheus/prometheus.yml
+	docker run --rm --entrypoint promtool -v "$(CURDIR)/deploy/prometheus:/etc/prometheus:ro" -w /etc/prometheus $(PROM_TOOLS_IMAGE) test rules $(ALERT_TESTS)
+	docker run --rm --entrypoint amtool -v "$(CURDIR)/deploy/alertmanager:/etc/alertmanager:ro" $(AM_TOOLS_IMAGE) check-config /etc/alertmanager/alertmanager.yml
+
+alert-failover-check: ## The leadership alert's chaos check (08.03): stop the scheduler leader (no alert), then every scheduler (SchedulerNoLeader pages alert-sink) (needs make trace-up)
+	scripts/dev/alert-failover-check.sh
+
+log-audit: ## The log audit (08.03): the whole platform logs JSON; every line valid against schemas/logs/log-line.schema.json, no seeded secret, real trace ids (needs uv)
+	FF_E2E_AI_SERVICE=1 go test -count=1 -timeout=20m -tags=e2e -v -run TestLogAudit ./test/e2e/
+
+observability-check: test-alerts test-metrics log-audit ## Every observability gate (08.x): catalogue, dashboard and alert-rule checks, promtool tests, the metrics audit and the log audit (needs uv)
+	go test -count=1 ./internal/obs/... ./internal/logging/...

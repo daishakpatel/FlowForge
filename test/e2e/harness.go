@@ -51,6 +51,7 @@ type Harness struct {
 	DB        *pgxpool.Pool
 	AdminKey  string // the bootstrap admin key
 	workerKey string // a worker-role key, created at the first StartAPI
+	aiToken   string // the AI service's ai-readonly key, created by startAIService (08.03: the log audit seeds it)
 	APIURL    string // http://127.0.0.1:port, stable across API restarts
 	apiGRPC   string
 	logDir    string
@@ -93,16 +94,23 @@ type Proc struct {
 // starts too), so the whole suite runs in either mode (make test-e2e, make test-e2e-raft).
 func New(t *testing.T) *Harness {
 	t.Helper()
-	return newHarness(t, os.Getenv("FF_E2E_COORDINATION"))
+	return newHarness(t, os.Getenv("FF_E2E_COORDINATION"), nil)
 }
 
 // NewRaft is New in raft mode, for the tests that need Raft whatever the suite's mode.
 func NewRaft(t *testing.T) *Harness {
 	t.Helper()
-	return newHarness(t, "raft")
+	return newHarness(t, "raft", nil)
 }
 
-func newHarness(t *testing.T, mode string) *Harness {
+// NewRaftEnv is NewRaft with env as h.Env from the first process on, the Raft nodes included
+// (08.03: the log audit runs every process with JSON logs).
+func NewRaftEnv(t *testing.T, env map[string]string) *Harness {
+	t.Helper()
+	return newHarness(t, "raft", env)
+}
+
+func newHarness(t *testing.T, mode string, env map[string]string) *Harness {
 	t.Helper()
 	if mode == "" {
 		mode = "local"
@@ -132,7 +140,7 @@ func newHarness(t *testing.T, mode string) *Harness {
 		t.Fatal(err)
 	}
 	h := &Harness{t: t, pg: c, DSN: dsn, DB: pool, AdminKey: key.Token, logDir: logDir(t),
-		http: &http.Client{Timeout: 30 * time.Second}, coordination: mode}
+		http: &http.Client{Timeout: 30 * time.Second}, coordination: mode, Env: env}
 	t.Cleanup(h.stopAll)
 	if mode == "raft" {
 		h.StartRaft()
@@ -158,10 +166,10 @@ func (h *Harness) StartRaft() {
 	for i, n := range nodes {
 		name := fmt.Sprintf("raft-%d", i+1)
 		p := &Proc{Name: name, bin: "flowforge-raft", httpAddr: n.http, logPath: filepath.Join(h.logDir, name+".log"),
-			env: common(map[string]string{
+			env: common(merge(map[string]string{
 				"FF_RAFT_NODE_ID": fmt.Sprint(i + 1), "FF_RAFT_PEERS": strings.Join(peers, ","), "FF_RAFT_DATA_DIR": h.t.TempDir(),
 				"FF_RAFT_CLIENT_ADDR": n.client, "FF_RAFT_PEER_ADDR": n.peer, "FF_RAFT_HTTP_ADDR": n.http,
-			})}
+			}, h.Env))}
 		h.mu.Lock()
 		h.procs = append(h.procs, p)
 		h.mu.Unlock()

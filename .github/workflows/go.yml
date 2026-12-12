@@ -139,7 +139,7 @@ jobs:
   # static checks (no drift, catalogue metrics only) run in make test.
   metrics-audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 30 # above go test -timeout=20m, so a hang dumps goroutines and logs upload
+    timeout-minutes: 55 # two go test -timeout=20m runs (test-metrics, log-audit) plus setup: a hang dumps goroutines and logs upload
     env:
       FF_E2E_LOG_DIR: ${{ github.workspace }}/e2e-logs
       UV_VERSION: "0.12.19" # docs/decisions/versions.md
@@ -148,9 +148,10 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      - run: docker run --rm --entrypoint promtool -v "$PWD/deploy/prometheus:/etc/prometheus:ro" prom/prometheus:v3.17.0 check config /etc/prometheus/prometheus.yml
+      - run: make test-alerts # 08.03: promtool check config, the alert unit tests, amtool
       - run: pipx install "uv==${UV_VERSION}"
       - run: make test-metrics
+      - run: make log-audit # 08.03
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

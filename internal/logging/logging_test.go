@@ -59,6 +59,17 @@ func TestRedaction_SensitiveKeys(t *testing.T) {
 	}
 }
 
+// A nil error adds no field: "err" is a string when present (schemas/logs/log-line.schema.json,
+// 08.03), never null.
+func TestErr_NilAddsNoField(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	newJSON(&buf).Info("stopped", Err(nil))
+	if strings.Contains(buf.String(), `"err"`) {
+		t.Fatalf("a nil error was logged: %s", buf.String())
+	}
+}
+
 func TestRedaction_SecretShapedValuesAndMessage(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer

@@ -3,6 +3,9 @@ ai.investigation, ai.node.* and ai.tool.* spans share the worker's trace id, Flo
 /internal/v1 is called with it, and span attributes stay ids and enums."""
 
 import contextlib
+import io
+import json
+import logging
 from typing import Any
 
 import httpx
@@ -14,6 +17,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from aiops.api.app import create_app
 from aiops.api.investigations import InvestigationRunner
 from aiops.core.config import Settings
+from aiops.core.logging import configure_logging
 from aiops.core.metrics import Metrics
 from aiops.db.store import MemoryInvestigationStore
 from aiops.obs import tracing
@@ -92,3 +96,27 @@ def test_a_failed_span_keeps_the_error_type_only() -> None:
     (s,) = EXPORTER.get_finished_spans()
     assert not s.events, "a stack trace and message were recorded"
     assert s.status.description == "ValueError"
+
+
+async def test_each_request_logs_one_json_line_with_its_request_and_trace_ids() -> None:
+    """08.03: the AI service's request lines join the run's trace in the logs (trace_id), carry
+    the route pattern and never the query string."""
+    out = io.StringIO()
+    configure_logging("info", stream=out)
+    app = create_app(Settings.load({"FF_AI_SERVICE_KEY": KEY}), store=MemoryInvestigationStore(), metrics=Metrics())
+    tracing.setup(app, "test", env={})
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://aiops.test") as http:
+        headers = {"Authorization": f"Bearer {KEY}", "traceparent": PARENT, "X-Request-ID": "req_audit1"}
+        await http.get("/ai/v1/investigations/inv_missing?password=FAKE-query-secret", headers=headers)
+    lines = [json.loads(line) for line in out.getvalue().splitlines()]
+    reqs = [r for r in lines if r["msg"] == "http request"]
+    assert len(reqs) == 1, lines
+    (rec,) = reqs
+    assert rec["route"] == "/ai/v1/investigations/{investigation_id}"
+    assert rec["method"] == "GET"
+    assert rec["status"] == 404
+    assert rec["request_id"] == "req_audit1"
+    assert rec["trace_id"] == TRACE
+    assert len(rec["span_id"]) == 16
+    assert "FAKE-query-secret" not in out.getvalue()
+    logging.getLogger("aiops").handlers.clear()

@@ -115,17 +115,23 @@ def create_app(
         token = request_id_var.set(rid[:64])
         start = time.perf_counter()
         try:
-            response = await call_next(request)
-        except Exception:  # noqa: BLE001 - the boundary: anything unhandled becomes a 500 envelope
-            # E.g. the database is down: log it once here, answer the 00E §4 envelope.
-            _log.exception("unhandled error")
-            response = _envelope(500, "internal error")
+            try:
+                response = await call_next(request)
+            except Exception:  # noqa: BLE001 - the boundary: anything unhandled becomes a 500 envelope
+                # E.g. the database is down: log it once here, answer the 00E §4 envelope.
+                _log.exception("unhandled error")
+                response = _envelope(500, "internal error")
+            route = getattr(request.scope.get("route"), "path", "unmatched")
+            method = request.method if request.method in _METHODS else "other"
+            elapsed = time.perf_counter() - start
+            m.http_requests.labels(method=method, route=route, status=str(response.status_code)).inc()
+            m.http_duration.labels(route=route).observe(elapsed)
+            # 08.03: one JSON line per request, like the Go API's: the route pattern, never the
+            # raw path or query (they may carry ids or secrets).
+            fields = {"method": method, "route": route, "status": response.status_code}
+            _log.info("http request", extra=fields | {"duration_ms": round(elapsed * 1000, 1)})
         finally:
             request_id_var.reset(token)
-        route = getattr(request.scope.get("route"), "path", "unmatched")
-        method = request.method if request.method in _METHODS else "other"
-        m.http_requests.labels(method=method, route=route, status=str(response.status_code)).inc()
-        m.http_duration.labels(route=route).observe(time.perf_counter() - start)
         response.headers["X-Request-ID"] = rid[:64]
         return response
 

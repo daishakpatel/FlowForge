@@ -12,6 +12,8 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import IO, Any
 
+from opentelemetry import trace
+
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 # Attributes every LogRecord has; anything else came from extra= and is logged as a field.
@@ -30,6 +32,9 @@ class JSONFormatter(logging.Formatter):
             "logger": record.name,
             "request_id": request_id_var.get(),
         }
+        ctx = trace.get_current_span().get_span_context()
+        if ctx.is_valid:  # 08.03: the line joins the run's trace (00E §11 log fields)
+            out["trace_id"], out["span_id"] = format(ctx.trace_id, "032x"), format(ctx.span_id, "016x")
         out.update({k: v for k, v in vars(record).items() if k not in _STANDARD})
         if record.exc_info:
             out["exc"] = self.formatException(record.exc_info)
@@ -44,4 +49,19 @@ def configure_logging(level: str, stream: IO[str] | None = None) -> logging.Logg
     logger.handlers[:] = [handler]
     logger.setLevel(level.upper())
     logger.propagate = False
+    # uvicorn's own lines in the same JSON (08.03: every line is JSON). Its access line is off: it
+    # carries the raw path and query; the middleware's "http request" line replaces it.
+    for name in ("uvicorn", "uvicorn.error"):
+        uv = logging.getLogger(name)
+        uv.handlers[:] = [handler]
+        uv.setLevel(level.upper())
+        uv.propagate = False
+    # Any other library's warnings (e.g. the OTLP exporter retrying) too, instead of Python's
+    # plain-text fallback; the root keeps its WARNING level. Replaces this function's own earlier one.
+    root = logging.getLogger()
+    root.handlers[:] = [h for h in root.handlers if not isinstance(h.formatter, JSONFormatter)] + [handler]
+    access = logging.getLogger("uvicorn.access")
+    access.handlers.clear()
+    access.propagate = False
+    access.disabled = True
     return logger

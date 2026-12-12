@@ -12,7 +12,7 @@ import pytest
 from prometheus_client import generate_latest
 
 from aiops.core.errors import ProviderError
-from aiops.core.logging import configure_logging, request_id_var
+from aiops.core.logging import JSONFormatter, configure_logging, request_id_var
 from aiops.core.metrics import Metrics
 from aiops.providers.base import LLMResponse
 from aiops.providers.counted import counted
@@ -42,6 +42,36 @@ def test_logs_without_a_request_carry_none() -> None:
     out = io.StringIO()
     configure_logging("info", stream=out).warning("startup")
     assert json.loads(out.getvalue())["request_id"] is None
+    logging.getLogger("aiops").handlers.clear()
+
+
+def test_uvicorn_lines_are_json_and_its_access_log_is_off() -> None:
+    """08.03: every line the process writes is JSON. uvicorn's own lines go through the same
+    formatter; its access line (raw path and query) is replaced by the service's own request line."""
+    out = io.StringIO()
+    configure_logging("info", stream=out)
+    logging.getLogger("uvicorn.error").info("Started server process [%d]", 42)
+    access = logging.getLogger("uvicorn.access")
+    access.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:1", "GET", "/x?password=p", "1.1", 200)
+    lines = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert [r["msg"] for r in lines] == ["Started server process [42]"]
+    assert lines[0]["service"] == "aiops"
+    assert lines[0]["logger"] == "uvicorn.error"
+    logging.getLogger("aiops").handlers.clear()
+
+
+def test_library_warnings_are_json_too() -> None:
+    """08.03: a library's warning (the OTLP exporter's retries) is a JSON line, not Python's
+    plain-text fallback."""
+    out = io.StringIO()
+    configure_logging("info", stream=out)
+    logging.getLogger("opentelemetry.exporter.otlp.proto.http").warning("Transient error %s, retrying", "reset")
+    logging.getLogger("some.library").info("below the root's WARNING: dropped")
+    (rec,) = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert rec["msg"] == "Transient error reset, retrying"
+    assert rec["logger"] == "opentelemetry.exporter.otlp.proto.http"
+    configure_logging("info", stream=io.StringIO())  # again: still one JSON handler on the root
+    assert sum(isinstance(h.formatter, JSONFormatter) for h in logging.getLogger().handlers) == 1
     logging.getLogger("aiops").handlers.clear()
 
 

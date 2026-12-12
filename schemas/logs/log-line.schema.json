@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flowforge.dev/schemas/logs/log-line.schema.json",
+  "title": "FlowForge log line",
+  "description": "One JSON log line of any FlowForge process (00E §11, task 08.03): the Go services (internal/logging, FF_LOG_FORMAT=json) and the AI service (aiops.core.logging). Checked by internal/obs/logaudit: make log-audit, scripts/ci/check-logs.",
+  "type": "object",
+  "required": ["ts", "level", "msg", "service"],
+  "properties": {
+    "ts": {"type": "string", "format": "date-time"},
+    "level": {"enum": ["DEBUG", "INFO", "WARN", "ERROR", "debug", "info", "warning", "error", "critical"]},
+    "msg": {"type": "string", "minLength": 1},
+    "service": {"type": "string", "pattern": "^(flowforge-[a-z]+|aiops)$"},
+    "version": {"type": "string"},
+    "request_id": {"type": ["string", "null"]},
+    "trace_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "span_id": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "run_id": {"type": "string", "minLength": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "attempt_id": {"type": "string", "minLength": 1},
+    "worker_id": {"type": "string", "minLength": 1},
+    "err": {"type": "string"}
+  },
+  "dependentRequired": {
+    "trace_id": ["span_id"],
+    "span_id": ["trace_id"]
+  },
+  "dependentSchemas": {
+    "method": {
+      "description": "A request line (HTTP or gRPC) is correlated: a request id or the trace it ran in.",
+      "anyOf": [
+        {"required": ["request_id"], "properties": {"request_id": {"type": "string", "minLength": 1}}},
+        {"required": ["trace_id"]}
+      ]
+    }
+  }
+}

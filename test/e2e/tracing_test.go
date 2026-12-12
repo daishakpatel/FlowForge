@@ -5,7 +5,10 @@ package e2e
 import (
 	"context"
 	"encoding/hex"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -14,6 +17,7 @@ import (
 
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 )
 
 // collector is an OTLP trace receiver in the test: the binaries export to it as they would to
@@ -26,6 +30,7 @@ type collector struct {
 
 type gotSpan struct {
 	service, name, traceID string
+	spanID                 string   // 08.03: the log audit matches log lines' span ids
 	links                  []string // linked trace ids
 	attrs                  map[string]string
 }
@@ -42,7 +47,8 @@ func (c *collector) Export(_ context.Context, req *coltracepb.ExportTraceService
 		}
 		for _, ss := range rs.GetScopeSpans() {
 			for _, s := range ss.GetSpans() {
-				g := gotSpan{service: service, name: s.GetName(), traceID: hex.EncodeToString(s.GetTraceId()), attrs: map[string]string{}}
+				g := gotSpan{service: service, name: s.GetName(), traceID: hex.EncodeToString(s.GetTraceId()),
+					spanID: hex.EncodeToString(s.GetSpanId()), attrs: map[string]string{}}
 				for _, l := range s.GetLinks() {
 					g.links = append(g.links, hex.EncodeToString(l.GetTraceId()))
 				}
@@ -77,6 +83,32 @@ func startCollector(t *testing.T) (endpoint string, c *collector) {
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
 	return "http://" + lis.Addr().String(), c
+}
+
+// ServeHTTP is OTLP/HTTP with protobuf bodies, the protocol of the AI service's exporter (08.03).
+func (c *collector) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(r.Body)
+	req := &coltracepb.ExportTraceServiceRequest{}
+	if err == nil {
+		err = proto.Unmarshal(body, req)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	resp, _ := c.Export(r.Context(), req)
+	out, _ := proto.Marshal(resp)
+	w.Header().Set("Content-Type", "application/x-protobuf")
+	_, _ = w.Write(out)
+}
+
+// httpEndpoint serves c over OTLP/HTTP too and returns the URL for OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+// (the AI service; the Go exporters set their gRPC endpoint explicitly and ignore it).
+func (c *collector) httpEndpoint(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(c)
+	t.Cleanup(srv.Close)
+	return srv.URL + "/v1/traces"
 }
 
 // TestTracing_OneRunIsOneTrace (08.01 §8): the run's trace, stored at creation, holds the API's

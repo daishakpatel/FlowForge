@@ -9,3 +9,9 @@ import "embed"
 //
 //go:embed events/*.schema.json
 var Events embed.FS
+
+// LogLine is logs/log-line.schema.json, the JSON log line every process writes (task 08.03); used
+// through internal/obs/logaudit.
+//
+//go:embed logs/log-line.schema.json
+var LogLine []byte

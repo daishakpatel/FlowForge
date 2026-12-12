@@ -63,8 +63,14 @@ func New(cfg Config) *slog.Logger {
 	return l
 }
 
-// Err returns the canonical "err" attribute. Its text is redacted like any other value.
-func Err(err error) slog.Attr { return slog.Any(KeyError, err) }
+// Err returns the canonical "err" attribute. Its text is redacted like any other value. A nil
+// error adds nothing (slog drops the empty Attr): "err" is never null (08.03 log-line schema).
+func Err(err error) slog.Attr {
+	if err == nil {
+		return slog.Attr{}
+	}
+	return slog.Any(KeyError, err)
+}
 
 // replaceAttr renames the timestamp and redacts every other attribute, including the message.
 func replaceAttr(groups []string, a slog.Attr) slog.Attr {
