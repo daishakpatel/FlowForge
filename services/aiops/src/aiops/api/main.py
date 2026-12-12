@@ -23,6 +23,7 @@ from aiops.core.logging import configure_logging
 from aiops.core.metrics import Metrics
 from aiops.db.store import InvestigationStore, MemoryInvestigationStore, PGInvestigationStore, check_embedding_dimension
 from aiops.kb.store import KBStore, MemoryKBStore, PGKBStore
+from aiops.obs import tracing
 from aiops.providers.factory import build_providers
 from aiops.tools.client import FlowForgeClient
 
@@ -50,6 +51,7 @@ def build() -> FastAPI:
     runner = InvestigationRunner(store, deps, metrics, mode=settings.mode)
     app = create_app(settings, store=store, metrics=metrics, pool=pool, kb=kb, embedder=embedder, runner=runner)
     app.state.llm, app.state.embedder = llm, embedder
+    provider = tracing.setup(app, app.version)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -66,6 +68,8 @@ def build() -> FastAPI:
                 await client.aclose()
             if pool is not None:
                 await pool.close()
+            if provider is not None:
+                provider.shutdown()  # flushes the last spans
 
     app.router.lifespan_context = lifespan
     return app

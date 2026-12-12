@@ -37,6 +37,7 @@ from aiops.graph.nodes import (
 )
 from aiops.graph.schema import InvestigationResult
 from aiops.graph.state import InvestigationState
+from aiops.obs import tracing
 
 NODES = (
     "parse_request",
@@ -86,7 +87,8 @@ def investigation_graph(deps: Deps, on_step: StepSink | None = None) -> Compiled
         async def run(state: InvestigationState) -> InvestigationState:
             started, t0, calls_before = datetime.now(UTC), time.perf_counter(), len(deps.calls)
             digest = _inputs_hash(state)
-            out = await fn(state)
+            with tracing.span(f"ai.node.{name}"):
+                out = await fn(state)
             if on_step is not None:
                 detail = {
                     "inputs_hash": digest,
@@ -141,5 +143,6 @@ async def run_investigation(
     failures are part of the result; only a bug raises."""
     graph = investigation_graph(deps, on_step)
     state: InvestigationState = {"investigation_id": investigation_id, "request": request}
-    final = await graph.ainvoke(state, {"recursion_limit": RECURSION_LIMIT})
+    with tracing.span("ai.investigation", attributes={"ai.investigation_id": investigation_id}):
+        final = await graph.ainvoke(state, {"recursion_limit": RECURSION_LIMIT})
     return InvestigationResult.model_validate(final["report"])

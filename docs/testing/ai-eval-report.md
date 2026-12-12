@@ -62,10 +62,10 @@ The first three documents the investigation's runbook search returned, where the
 
 | Incident | Top 3 |
 |---|---|
-| `bad-config` | `ref-state-machines`, `arch-run-control`, `arch-templating-and-rerun` |
-| `db-deadlock` | `arch-cron`, `incident-scheduler-failover` |
+| `bad-config` | `ref-state-machines`, `arch-run-control`, `arch-scheduler` |
+| `db-deadlock` | `arch-tracing`, `arch-cron` |
 | `db-latency` | `db-latency`, `arch-run-control`, `ref-state-machines` |
-| `dlq-spike` | `arch-stream-backpressure`, `runbook-market-data-replay`, `arch-market-data-generator` |
+| `dlq-spike` | `arch-stream-backpressure`, `arch-market-data-generator`, `runbook-market-data-replay` |
 | `raft-quorum-loss` | `arch-stream-backpressure`, `arch-raft-storage`, `incident-outbox-backlog` |
-| `rate-limit` | `arch-cron`, `ref-state-machines`, `arch-ai-service` |
+| `rate-limit` | `arch-tracing`, `arch-cron`, `arch-ai-service` |
 | `worker-lost` | `arch-handlers`, `worker-unavailable`, `runbook-worker-unavailable` |

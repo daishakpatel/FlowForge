@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from aiops.core.config import Settings
 from aiops.core.errors import AiopsError, ConfigError
+from aiops.obs import tracing
 
 ErrorCode = Literal[
     "invalid_argument", "unauthorized", "not_found", "rate_limited", "unavailable", "timeout", "bad_response"
@@ -124,6 +125,7 @@ class FlowForgeClient:
             transport=transport,
             follow_redirects=False,
         )
+        tracing.instrument_client(self._http)  # FlowForge's /internal/v1 continues the run's trace (08.01)
         self._max_attempts = max(1, max_attempts)
         self._max_backoff_s = max_backoff_s
         self._sleep = sleep

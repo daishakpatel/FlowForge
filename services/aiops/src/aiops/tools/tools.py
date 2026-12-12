@@ -37,6 +37,7 @@ from aiops.core.metrics import Metrics
 from aiops.kb.models import DocType, KBFilter, Tag
 from aiops.kb.retriever import PgVectorRetriever
 from aiops.kb.store import KBStore
+from aiops.obs import tracing
 from aiops.providers.base import EmbeddingProvider
 from aiops.tools.budget import Budget
 from aiops.tools.client import Facts, FlowForgeClient, FlowForgeError
@@ -266,10 +267,12 @@ class Toolbox:
     async def call(self, name: str, args: Mapping[str, Any], *, node: str) -> ToolResult:
         """Runs tool name for graph node; never raises (see the module docstring)."""
         start = time.perf_counter()
-        result = await self._call(name, args, node)
-        if self.metrics is not None:
-            tool = name if name in SPECS else "unknown"
+        tool = name if name in SPECS else "unknown"
+        with tracing.span(f"ai.tool.{tool}", attributes={"ai.node": node}) as span:
+            result = await self._call(name, args, node)
             outcome = "ok" if result.ok else (result.error.code if result.error else "internal")
+            span.set_attribute("ai.tool.outcome", outcome)  # an enum: never arguments or results (08.01)
+        if self.metrics is not None:
             self.metrics.tool_calls.labels(tool=tool, outcome=outcome).inc()
             self.metrics.tool_duration.labels(tool=tool).observe(time.perf_counter() - start)
         return result
