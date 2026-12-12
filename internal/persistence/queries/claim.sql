@@ -3,8 +3,9 @@
 -- name: ClaimQueuedTasks :many
 -- Locks up to lim claimable tasks for the calling transaction; concurrent pollers skip locked
 -- rows, so each task goes to at most one of them. Tasks of paused or cancel-requested runs are
--- never claimable. The caller moves each task QUEUED → RUNNING in the same transaction.
-SELECT t.* FROM workflow_tasks t
+-- never claimable. The caller moves each task QUEUED → RUNNING in the same transaction. The
+-- run's trace_context goes to the worker in the lease (08.01).
+SELECT sqlc.embed(t), r.trace_context FROM workflow_tasks t
 JOIN workflow_runs r ON r.id = t.run_id
 WHERE t.status = 'QUEUED'
   AND t.task_type = ANY(@task_types::text[])

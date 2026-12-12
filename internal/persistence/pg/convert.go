@@ -75,6 +75,7 @@ func runView(r sqlcgen.WorkflowRun) persistence.RunView {
 		ParentRunID: r.ParentRunID.String, DeadlineAt: timePtr(r.DeadlineAt),
 		CancelRequested: r.CancelRequested, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt.Time,
 		StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), Version: r.Version,
+		TraceContext: r.TraceContext.String,
 	}
 	if r.LeaderEpoch.Valid {
 		v.LeaderEpoch = &r.LeaderEpoch.Int64

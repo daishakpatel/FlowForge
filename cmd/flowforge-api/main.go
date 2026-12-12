@@ -39,6 +39,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/ids"
 	"github.com/daishakpatel/flowforge/internal/logging"
 	"github.com/daishakpatel/flowforge/internal/obs"
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 	"github.com/daishakpatel/flowforge/internal/persistence/migrate"
 	"github.com/daishakpatel/flowforge/internal/persistence/pg"
 	"github.com/daishakpatel/flowforge/internal/version"
@@ -108,6 +109,11 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0))
 	txm := pg.NewTxManager(pool, clock.Real{}, rng)
 	reg := obs.NewRegistry()
+	stopTracing, err := tracing.Start(ctx, tracing.Config{Endpoint: cfg.OTLPEndpoint, SampleRatio: cfg.SampleRatio(), Service: "flowforge-api", Version: version.Version()}, reg)
+	if err != nil {
+		return err
+	}
+	defer stopTracing() // flushes the last spans (08.01)
 	leases, cluster, closeCoordination, err := newCoordination(cfg, reg, pool)
 	if err != nil {
 		return err
@@ -298,6 +304,7 @@ func newWorkerServer(reg *obs.Registry, authn auth.Authenticator, gen ids.Genera
 	srv := grpc.NewServer(
 		grpc.MaxRecvMsgSize(maxGRPCMessage), grpc.MaxSendMsgSize(maxGRPCMessage),
 		grpc.ChainUnaryInterceptor(ic.Unary), grpc.ChainStreamInterceptor(ic.Stream),
+		tracing.GRPCServerOption(), // continues the worker's attempt trace (08.01)
 	)
 	workerv1.RegisterWorkerServiceServer(srv, svc)
 	return srv, waker, nil

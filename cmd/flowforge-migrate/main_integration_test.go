@@ -24,9 +24,9 @@ func TestRun_UpAndStatus(t *testing.T) {
 		want []string
 	}{
 		{[]string{"--db", "flowforge", "status"}, []string{"pending", "0001_core.sql"}},
-		{[]string{"--db", "flowforge", "up"}, []string{"flowforge: schema at version 6"}},
-		{[]string{"up"}, []string{"flowforge: schema at version 6"}}, // default --db, second run is a no-op
-		{[]string{"--db", "flowforge", "status"}, []string{"VERSION", "applied", "0006_ai_approvals.sql"}},
+		{[]string{"--db", "flowforge", "up"}, []string{"flowforge: schema at version 7"}},
+		{[]string{"up"}, []string{"flowforge: schema at version 7"}}, // default --db, second run is a no-op
+		{[]string{"--db", "flowforge", "status"}, []string{"VERSION", "applied", "0007_trace_context.sql"}},
 		{[]string{"--db", "marketdata", "up"}, []string{"marketdata: schema at version 7"}}, // 05.02's four, 05.04's raw column, 05.05's dirty set, 05.10's tick batches
 		{[]string{"--db", "marketdata", "status"}, []string{"0001_ticks.sql", "0006_dirty_windows.sql", "applied"}},
 	} {

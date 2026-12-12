@@ -663,3 +663,24 @@ func TestRegister_RecordsWorkerRegistered(t *testing.T) {
 		t.Fatalf("worker.registered events = %d, want 2", n)
 	}
 }
+
+// TestClaim_EventsCarryTheRunsTrace (08.01): the events a claim records (task.started,
+// task.attempt.started) are in the run's trace, though PollTask itself is not traced.
+func TestClaim_EventsCarryTheRunsTrace(t *testing.T) {
+	e := newEnv(t)
+	const tp = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+	runID, _ := e.queue(t, 1, "a", "q1")
+	if _, err := e.pool.Exec(t.Context(), `UPDATE workflow_runs SET trace_context = $1 WHERE id = $2`, tp, runID); err != nil {
+		t.Fatal(err)
+	}
+	e.register(t, "w-trace", []string{"a"}, []string{"q1"}, 1)
+	if got := e.poll(t, "w-trace", 1, 0); len(got) != 1 || got[0].GetTraceparent() != tp {
+		t.Fatalf("lease %v, want one task with the run's traceparent", got)
+	}
+	for _, typ := range []string{"task.started", "task.attempt.started"} {
+		if got := e.scalar(t, `SELECT coalesce(envelope->>'trace', '') FROM outbox WHERE envelope->>'event_type' = $1
+			AND envelope->'payload'->>'run_id' = $2`, typ, runID); got != tp {
+			t.Errorf("%s trace = %q, want the run's %q", typ, got, tp)
+		}
+	}
+}

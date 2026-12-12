@@ -23,6 +23,7 @@ package config
 import (
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 )
 
@@ -35,6 +36,19 @@ type Common struct {
 	LogLevel     string `env:"FF_LOG_LEVEL" default:"info" validate:"oneof=debug info warn error"`
 	LogFormat    string `env:"FF_LOG_FORMAT" default:"json" validate:"oneof=json text"`
 	OTLPEndpoint string `env:"OTEL_EXPORTER_OTLP_ENDPOINT" default:"http://otel-collector:4317" validate:"url"`
+	OTelSampler  string `env:"FF_OTEL_SAMPLER" validate:"ratio"` // "": 1.0, or 0.1 when FF_ENV=prod (08.01)
+}
+
+// SampleRatio is the share of new traces kept (parent-based: a sampled caller's trace is always
+// continued): FF_OTEL_SAMPLER, else every trace outside prod and one in ten in prod (08.01).
+func (c Common) SampleRatio() float64 {
+	if r, err := strconv.ParseFloat(c.OTelSampler, 64); err == nil {
+		return r
+	}
+	if c.Env == EnvProd {
+		return 0.1
+	}
+	return 1
 }
 
 // redacted maps each variable name of cfg to its value for startup logging. Set secrets show

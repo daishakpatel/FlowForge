@@ -38,6 +38,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/ids"
 	"github.com/daishakpatel/flowforge/internal/logging"
 	"github.com/daishakpatel/flowforge/internal/obs"
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 	"github.com/daishakpatel/flowforge/internal/outbox"
 	"github.com/daishakpatel/flowforge/internal/persistence"
 	"github.com/daishakpatel/flowforge/internal/persistence/migrate"
@@ -91,6 +92,11 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 	defer pool.Close()
 
 	reg := obs.NewRegistry()
+	stopTracing, err := tracing.Start(ctx, tracing.Config{Endpoint: cfg.OTLPEndpoint, SampleRatio: cfg.SampleRatio(), Service: "flowforge-scheduler", Version: version.Version()}, reg)
+	if err != nil {
+		return err
+	}
+	defer stopTracing() // flushes the last spans (08.01)
 	metrics, err := scheduler.NewMetrics(reg)
 	if err != nil {
 		return err

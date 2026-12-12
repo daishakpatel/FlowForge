@@ -12,7 +12,7 @@ import (
 )
 
 const getRun = `-- name: GetRun :one
-SELECT id, definition_id, status, input, idempotency_key, trigger_id, parent_run_id, deadline_at, cancel_requested, created_by, created_at, started_at, completed_at, leader_epoch, version FROM workflow_runs
+SELECT id, definition_id, status, input, idempotency_key, trigger_id, parent_run_id, deadline_at, cancel_requested, created_by, created_at, started_at, completed_at, leader_epoch, version, trace_context FROM workflow_runs
 WHERE id = $1
 LIMIT 1
 `
@@ -36,12 +36,13 @@ func (q *Queries) GetRun(ctx context.Context, id string) (WorkflowRun, error) {
 		&i.CompletedAt,
 		&i.LeaderEpoch,
 		&i.Version,
+		&i.TraceContext,
 	)
 	return i, err
 }
 
 const getRunByIdempotencyKey = `-- name: GetRunByIdempotencyKey :one
-SELECT id, definition_id, status, input, idempotency_key, trigger_id, parent_run_id, deadline_at, cancel_requested, created_by, created_at, started_at, completed_at, leader_epoch, version FROM workflow_runs
+SELECT id, definition_id, status, input, idempotency_key, trigger_id, parent_run_id, deadline_at, cancel_requested, created_by, created_at, started_at, completed_at, leader_epoch, version, trace_context FROM workflow_runs
 WHERE idempotency_key = $1
 LIMIT 1
 `
@@ -66,6 +67,7 @@ func (q *Queries) GetRunByIdempotencyKey(ctx context.Context, idempotencyKey pgt
 		&i.CompletedAt,
 		&i.LeaderEpoch,
 		&i.Version,
+		&i.TraceContext,
 	)
 	return i, err
 }
@@ -73,12 +75,12 @@ func (q *Queries) GetRunByIdempotencyKey(ctx context.Context, idempotencyKey pgt
 const insertRun = `-- name: InsertRun :one
 
 INSERT INTO workflow_runs (id, definition_id, status, input, idempotency_key, trigger_id,
-                           parent_run_id, deadline_at, created_by)
+                           parent_run_id, deadline_at, created_by, trace_context)
 VALUES ($1, $2, 'CREATED', $3, $4, $5,
         $6,
         CASE WHEN $7::int > 0 THEN now() + make_interval(secs => $7::int) END,
-        $8)
-RETURNING id, definition_id, status, input, idempotency_key, trigger_id, parent_run_id, deadline_at, cancel_requested, created_by, created_at, started_at, completed_at, leader_epoch, version
+        $8, $9)
+RETURNING id, definition_id, status, input, idempotency_key, trigger_id, parent_run_id, deadline_at, cancel_requested, created_by, created_at, started_at, completed_at, leader_epoch, version, trace_context
 `
 
 type InsertRunParams struct {
@@ -90,6 +92,7 @@ type InsertRunParams struct {
 	ParentRunID    pgtype.Text
 	TimeoutSeconds int32
 	CreatedBy      string
+	TraceContext   pgtype.Text
 }
 
 // Workflow runs (00E §2). Status changes only through TransitionRun (ADR-020).
@@ -104,6 +107,7 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (WorkflowR
 		arg.ParentRunID,
 		arg.TimeoutSeconds,
 		arg.CreatedBy,
+		arg.TraceContext,
 	)
 	var i WorkflowRun
 	err := row.Scan(
@@ -122,12 +126,13 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (WorkflowR
 		&i.CompletedAt,
 		&i.LeaderEpoch,
 		&i.Version,
+		&i.TraceContext,
 	)
 	return i, err
 }
 
 const listRuns = `-- name: ListRuns :many
-SELECT r.id, r.definition_id, r.status, r.input, r.idempotency_key, r.trigger_id, r.parent_run_id, r.deadline_at, r.cancel_requested, r.created_by, r.created_at, r.started_at, r.completed_at, r.leader_epoch, r.version FROM workflow_runs r
+SELECT r.id, r.definition_id, r.status, r.input, r.idempotency_key, r.trigger_id, r.parent_run_id, r.deadline_at, r.cancel_requested, r.created_by, r.created_at, r.started_at, r.completed_at, r.leader_epoch, r.version, r.trace_context FROM workflow_runs r
 JOIN workflow_definitions d ON d.id = r.definition_id
 WHERE ($1::text IS NULL OR r.status = $1::text)
   AND ($2::text IS NULL OR d.name = $2::text)
@@ -184,6 +189,7 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]WorkflowR
 			&i.CompletedAt,
 			&i.LeaderEpoch,
 			&i.Version,
+			&i.TraceContext,
 		); err != nil {
 			return nil, err
 		}
@@ -205,7 +211,7 @@ UPDATE workflow_runs SET
   leader_epoch = COALESCE($3::bigint, leader_epoch),
   deadline_at  = COALESCE($4::timestamptz, deadline_at)
 WHERE id = $5 AND status = $6::text AND version = $7
-RETURNING id, definition_id, status, input, idempotency_key, trigger_id, parent_run_id, deadline_at, cancel_requested, created_by, created_at, started_at, completed_at, leader_epoch, version
+RETURNING id, definition_id, status, input, idempotency_key, trigger_id, parent_run_id, deadline_at, cancel_requested, created_by, created_at, started_at, completed_at, leader_epoch, version, trace_context
 `
 
 type TransitionRunParams struct {
@@ -249,6 +255,7 @@ func (q *Queries) TransitionRun(ctx context.Context, arg TransitionRunParams) (W
 		&i.CompletedAt,
 		&i.LeaderEpoch,
 		&i.Version,
+		&i.TraceContext,
 	)
 	return i, err
 }

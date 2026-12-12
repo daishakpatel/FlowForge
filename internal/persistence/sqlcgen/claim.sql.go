@@ -13,7 +13,7 @@ import (
 
 const claimQueuedTasks = `-- name: ClaimQueuedTasks :many
 
-SELECT t.id, t.run_id, t.task_key, t.task_type, t.queue_name, t.status, t.depends_on, t.run_if, t.run_if_expr, t.config, t.input, t.result, t.retry_policy, t.timeout_seconds, t.attempt_count, t.available_at, t.supersedes_task_id, t.created_at, t.updated_at, t.version FROM workflow_tasks t
+SELECT t.id, t.run_id, t.task_key, t.task_type, t.queue_name, t.status, t.depends_on, t.run_if, t.run_if_expr, t.config, t.input, t.result, t.retry_policy, t.timeout_seconds, t.attempt_count, t.available_at, t.supersedes_task_id, t.created_at, t.updated_at, t.version, r.trace_context FROM workflow_tasks t
 JOIN workflow_runs r ON r.id = t.run_id
 WHERE t.status = 'QUEUED'
   AND t.task_type = ANY($1::text[])
@@ -33,11 +33,17 @@ type ClaimQueuedTasksParams struct {
 	Lim       int32
 }
 
+type ClaimQueuedTasksRow struct {
+	WorkflowTask WorkflowTask
+	TraceContext pgtype.Text
+}
+
 // Worker claim and attempt heartbeats (task 03.01, ADR-004). Times are the API clock (ADR-021).
 // Locks up to lim claimable tasks for the calling transaction; concurrent pollers skip locked
 // rows, so each task goes to at most one of them. Tasks of paused or cancel-requested runs are
-// never claimable. The caller moves each task QUEUED → RUNNING in the same transaction.
-func (q *Queries) ClaimQueuedTasks(ctx context.Context, arg ClaimQueuedTasksParams) ([]WorkflowTask, error) {
+// never claimable. The caller moves each task QUEUED → RUNNING in the same transaction. The
+// run's trace_context goes to the worker in the lease (08.01).
+func (q *Queries) ClaimQueuedTasks(ctx context.Context, arg ClaimQueuedTasksParams) ([]ClaimQueuedTasksRow, error) {
 	rows, err := q.db.Query(ctx, claimQueuedTasks,
 		arg.TaskTypes,
 		arg.Queues,
@@ -48,30 +54,31 @@ func (q *Queries) ClaimQueuedTasks(ctx context.Context, arg ClaimQueuedTasksPara
 		return nil, err
 	}
 	defer rows.Close()
-	var items []WorkflowTask
+	var items []ClaimQueuedTasksRow
 	for rows.Next() {
-		var i WorkflowTask
+		var i ClaimQueuedTasksRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.RunID,
-			&i.TaskKey,
-			&i.TaskType,
-			&i.QueueName,
-			&i.Status,
-			&i.DependsOn,
-			&i.RunIf,
-			&i.RunIfExpr,
-			&i.Config,
-			&i.Input,
-			&i.Result,
-			&i.RetryPolicy,
-			&i.TimeoutSeconds,
-			&i.AttemptCount,
-			&i.AvailableAt,
-			&i.SupersedesTaskID,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Version,
+			&i.WorkflowTask.ID,
+			&i.WorkflowTask.RunID,
+			&i.WorkflowTask.TaskKey,
+			&i.WorkflowTask.TaskType,
+			&i.WorkflowTask.QueueName,
+			&i.WorkflowTask.Status,
+			&i.WorkflowTask.DependsOn,
+			&i.WorkflowTask.RunIf,
+			&i.WorkflowTask.RunIfExpr,
+			&i.WorkflowTask.Config,
+			&i.WorkflowTask.Input,
+			&i.WorkflowTask.Result,
+			&i.WorkflowTask.RetryPolicy,
+			&i.WorkflowTask.TimeoutSeconds,
+			&i.WorkflowTask.AttemptCount,
+			&i.WorkflowTask.AvailableAt,
+			&i.WorkflowTask.SupersedesTaskID,
+			&i.WorkflowTask.CreatedAt,
+			&i.WorkflowTask.UpdatedAt,
+			&i.WorkflowTask.Version,
+			&i.TraceContext,
 		); err != nil {
 			return nil, err
 		}

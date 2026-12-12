@@ -12,6 +12,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 )
 
 // Dial opens the connection to flowforge-api's WorkerService (FF_API_GRPC_TARGET). It is
@@ -22,6 +24,7 @@ func Dial(target, token string) (*grpc.ClientConn, error) {
 	return grpc.NewClient(target,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithPerRPCCredentials(bearer(token)),
+		tracing.GRPCDialOption(), // sends the attempt's traceparent (08.01)
 		grpc.WithConnectParams(grpc.ConnectParams{
 			Backoff:           backoff.Config{BaseDelay: 100 * time.Millisecond, Multiplier: 1.6, Jitter: 0.2, MaxDelay: 5 * time.Second},
 			MinConnectTimeout: 5 * time.Second,

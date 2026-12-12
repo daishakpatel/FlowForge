@@ -10,6 +10,9 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/daishakpatel/flowforge/internal/events/kafkapub"
 	"github.com/daishakpatel/flowforge/internal/kafka"
@@ -101,6 +104,23 @@ func TestPublisher_PublishesEnvelopesKeyedByRunWithTheirTrace(t *testing.T) {
 	tp, _ := kafka.Header(r, kafka.HeaderTraceparent)
 	if r.Topic != "flowforge.task-events" || string(r.Key) != "run_1" || string(r.Value) != string(envelope("evt_1", "run_1", "k")) || id != "evt_1" || tp != trace {
 		t.Errorf("record topic %s key %s event_id %s traceparent %q; want the row's topic, run_1, evt_1 and the stored trace", r.Topic, r.Key, id, tp)
+	}
+}
+
+// TestPublisher_SpansEachPublishInItsEventsTrace (08.01): not parallel, the provider is global.
+func TestPublisher_SpansEachPublishInItsEventsTrace(t *testing.T) {
+	exp := tracetest.NewInMemoryExporter()
+	prev := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp)))
+	t.Cleanup(func() { otel.SetTracerProvider(prev) })
+
+	f := &fakeProducer{}
+	if err := newPublisher(t, f).Publish(t.Context(), []outbox.Message{msg("evt_1", "run_1")}); err != nil {
+		t.Fatal(err)
+	}
+	spans := exp.GetSpans()
+	if len(spans) != 1 || spans[0].Name != "kafka.publish" || spans[0].SpanContext.TraceID().String() != "0af7651916cd43dd8448eb211c80319c" {
+		t.Fatalf("spans %v; want one kafka.publish in the event's trace", spans)
 	}
 }
 

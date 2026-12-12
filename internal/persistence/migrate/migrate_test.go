@@ -29,8 +29,8 @@ func TestMigrations_VerbatimFrom00E(t *testing.T) {
 
 	header := regexp.MustCompile(`(?m)^-- (000\d_[a-z_]+\.sql)\n`)
 	locs := header.FindAllStringSubmatchIndex(block, -1)
-	if len(locs) != 6 { // 0006 (task 06.06): AI proposals as approval requests
-		t.Fatalf("found %d migration sections in 00E §2, want 6", len(locs))
+	if len(locs) != 7 { // 0007 (task 08.01): workflow_runs.trace_context
+		t.Fatalf("found %d migration sections in 00E §2, want 7", len(locs))
 	}
 	for i, loc := range locs {
 		name := block[loc[2]:loc[3]]
@@ -54,8 +54,8 @@ func TestMigrations_VerbatimFrom00E(t *testing.T) {
 
 func TestLatest(t *testing.T) {
 	t.Parallel()
-	if v, err := migrate.Latest(migrate.Flowforge); err != nil || v != 6 {
-		t.Errorf("Latest(flowforge) = %d, %v; want 6 (06.06)", v, err)
+	if v, err := migrate.Latest(migrate.Flowforge); err != nil || v != 7 {
+		t.Errorf("Latest(flowforge) = %d, %v; want 7 (08.01)", v, err)
 	}
 	if v, err := migrate.Latest(migrate.Marketdata); err != nil || v != 7 {
 		t.Errorf("Latest(marketdata) = %d, %v; want 7 (05.02, 05.04, 05.05, 05.10)", v, err)

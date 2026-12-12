@@ -179,6 +179,7 @@ type WorkflowRun struct {
 	CompletedAt     pgtype.Timestamptz
 	LeaderEpoch     pgtype.Int8
 	Version         int64
+	TraceContext    pgtype.Text
 }
 
 type WorkflowTask struct {

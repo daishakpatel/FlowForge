@@ -34,7 +34,8 @@ type RunView struct {
 	StartedAt       *time.Time
 	CompletedAt     *time.Time
 	LeaderEpoch     *int64
-	Version         int64 // pass to RunTransitionParams.Version
+	Version         int64  // pass to RunTransitionParams.Version
+	TraceContext    string // W3C traceparent of the request that created the run; "" untraced (08.01)
 }
 
 // TaskView is a stored task row. Nil pointers and empty strings are NULL columns.
@@ -59,6 +60,7 @@ type TaskView struct {
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	Version          int64
+	Traceparent      string // the run's trace_context; set by TaskRepo.ClaimQueued only (08.01)
 }
 
 // State returns the view the pure statemachine rules (EvaluateReadiness, DeriveRunStatus) take.

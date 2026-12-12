@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/daishakpatel/flowforge/internal/config"
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 )
 
 // PoolOption adjusts a pool's configuration before NewPool connects.
@@ -28,6 +29,7 @@ func NewPool(ctx context.Context, dsn config.Secret, opts ...PoolOption) (*pgxpo
 	if err != nil {
 		return nil, fmt.Errorf("parse postgres dsn: %w", err)
 	}
+	cfg.ConnConfig.Tracer = tracing.PGTracer{} // spans queries made inside a trace (08.01)
 	for _, o := range opts {
 		o(cfg)
 	}

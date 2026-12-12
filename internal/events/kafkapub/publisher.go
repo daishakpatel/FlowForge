@@ -15,8 +15,11 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/daishakpatel/flowforge/internal/kafka"
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 	"github.com/daishakpatel/flowforge/internal/outbox"
 	"github.com/daishakpatel/flowforge/pkg/events"
 )
@@ -81,8 +84,15 @@ func (pub *Publisher) Publish(ctx context.Context, msgs []outbox.Message) error 
 	}
 	var errs []error
 	if len(recs) > 0 {
+		spans := publishSpans(ctx, recs)
 		errs = pub.p.ProduceEach(ctx, recs...)
 		pub.shedRefused(ctx, recs, errs)
+		for i, span := range spans {
+			if span != nil {
+				tracing.Fail(span, errs[i])
+				span.End()
+			}
+		}
 	}
 	failed := map[string]bool{}
 	for i, m := range msgs { // in order: a key's first failure holds back the rest of the key
@@ -100,6 +110,20 @@ func (pub *Publisher) Publish(ctx context.Context, msgs []outbox.Message) error 
 		return &outbox.Results{Errs: res}
 	}
 	return nil
+}
+
+// publishSpans starts a kafka.publish span for each record that carries its event's
+// traceparent, as a child of that event's trace (08.01): the relay's own work belongs to no run.
+func publishSpans(ctx context.Context, recs []*kgo.Record) []trace.Span {
+	spans := make([]trace.Span, len(recs))
+	for i, r := range recs {
+		if tp, ok := kafka.Header(r, kafka.HeaderTraceparent); ok {
+			_, spans[i] = tracing.Tracer().Start(tracing.WithTraceparent(ctx, tp), "kafka.publish",
+				trace.WithSpanKind(trace.SpanKindProducer), trace.WithAttributes(
+					attribute.String("messaging.system", "kafka"), attribute.String("messaging.destination.name", r.Topic)))
+		}
+	}
+	return spans
 }
 
 // shedRefused sends the dead letters the broker refused as too large (its limit may be below the

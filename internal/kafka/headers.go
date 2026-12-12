@@ -4,10 +4,11 @@ import (
 	"context"
 
 	"github.com/twmb/franz-go/pkg/kgo"
+
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 )
 
-// HeaderTraceparent carries the W3C trace context of the operation that produced a record. Task
-// 08.01 replaces the context value below with OpenTelemetry's propagator; the header name stays.
+// HeaderTraceparent carries the W3C trace context of the operation that produced a record.
 const HeaderTraceparent = "traceparent"
 
 type traceKey struct{}
@@ -17,10 +18,13 @@ func WithTraceparent(ctx context.Context, traceparent string) context.Context {
 	return context.WithValue(ctx, traceKey{}, traceparent)
 }
 
-// TraceparentFrom returns the traceparent ctx carries, or "".
+// TraceparentFrom returns the traceparent ctx carries (WithTraceparent), else that of ctx's
+// OpenTelemetry span (08.01), or "".
 func TraceparentFrom(ctx context.Context) string {
-	tp, _ := ctx.Value(traceKey{}).(string)
-	return tp
+	if tp, _ := ctx.Value(traceKey{}).(string); tp != "" {
+		return tp
+	}
+	return tracing.Traceparent(ctx)
 }
 
 // InjectTrace sets r's traceparent header from ctx, unless ctx has none or r already has one (a
@@ -36,10 +40,11 @@ func InjectTrace(ctx context.Context, r *kgo.Record) {
 	SetHeader(r, HeaderTraceparent, tp)
 }
 
-// ExtractTrace returns ctx carrying r's traceparent header, if r has one.
+// ExtractTrace returns ctx carrying r's traceparent header, if r has one, both as the value
+// TraceparentFrom reads and as the remote parent of the next span started from ctx.
 func ExtractTrace(ctx context.Context, r *kgo.Record) context.Context {
 	if tp, ok := Header(r, HeaderTraceparent); ok && tp != "" {
-		return WithTraceparent(ctx, tp)
+		return WithTraceparent(tracing.WithTraceparent(ctx, tp), tp)
 	}
 	return ctx
 }

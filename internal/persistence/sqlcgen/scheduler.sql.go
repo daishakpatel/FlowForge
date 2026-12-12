@@ -181,7 +181,7 @@ func (q *Queries) ListHeadTasks(ctx context.Context, arg ListHeadTasksParams) ([
 }
 
 const lockRun = `-- name: LockRun :one
-SELECT id, definition_id, status, input, idempotency_key, trigger_id, parent_run_id, deadline_at, cancel_requested, created_by, created_at, started_at, completed_at, leader_epoch, version FROM workflow_runs
+SELECT id, definition_id, status, input, idempotency_key, trigger_id, parent_run_id, deadline_at, cancel_requested, created_by, created_at, started_at, completed_at, leader_epoch, version, trace_context FROM workflow_runs
 WHERE id = $1
 LIMIT 1
 FOR NO KEY UPDATE
@@ -208,6 +208,7 @@ func (q *Queries) LockRun(ctx context.Context, id string) (WorkflowRun, error) {
 		&i.CompletedAt,
 		&i.LeaderEpoch,
 		&i.Version,
+		&i.TraceContext,
 	)
 	return i, err
 }

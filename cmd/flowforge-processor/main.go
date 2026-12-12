@@ -29,6 +29,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/kafka"
 	"github.com/daishakpatel/flowforge/internal/logging"
 	"github.com/daishakpatel/flowforge/internal/obs"
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 	"github.com/daishakpatel/flowforge/internal/persistence/migrate"
 	"github.com/daishakpatel/flowforge/internal/persistence/pg"
 	"github.com/daishakpatel/flowforge/internal/stream/aggregator"
@@ -83,6 +84,11 @@ func process(ctx context.Context, lookup func(string) (string, bool), stderr io.
 	}
 	defer pool.Close()
 	reg := obs.NewRegistry()
+	stopTracing, err := tracing.Start(ctx, tracing.Config{Endpoint: cfg.OTLPEndpoint, SampleRatio: cfg.SampleRatio(), Service: "flowforge-processor", Version: version.Version()}, reg)
+	if err != nil {
+		return err
+	}
+	defer stopTracing() // flushes the last spans (08.01)
 	metrics, err := processor.NewMetrics(reg)
 	if err != nil {
 		return err

@@ -10,9 +10,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/daishakpatel/flowforge/internal/clock"
 	"github.com/daishakpatel/flowforge/internal/logging"
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 	"github.com/daishakpatel/flowforge/internal/persistence"
 	"github.com/daishakpatel/flowforge/internal/workflow/model"
 	"github.com/daishakpatel/flowforge/internal/workflow/statemachine"
@@ -79,6 +82,11 @@ func (l *DecisionLoop) Once(ctx context.Context, gate Gate) error {
 	ids, err := l.page(ctx)
 	if err != nil {
 		return fmt.Errorf("list active runs: %w", err)
+	}
+	if len(ids) > 0 { // one span per pass over runs, linked to each run's trace (08.01); idle passes make none
+		var span trace.Span
+		ctx, span = tracing.Tracer().Start(ctx, "scheduler.tick", trace.WithAttributes(attribute.Int("runs", len(ids))))
+		defer span.End()
 	}
 	done := gate.Done()
 	for _, id := range ids {

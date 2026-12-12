@@ -203,6 +203,9 @@ ALTER TABLE approval_requests                        -- task 06.06: AI proposals
 CREATE INDEX approval_requests_status_idx ON approval_requests (status, requested_at DESC, id DESC);
 CREATE INDEX approval_requests_run_idx ON approval_requests (run_id);
 CREATE INDEX investigations_run_idx ON investigations (run_id, created_at DESC);
+
+-- 0007_trace_context.sql
+ALTER TABLE workflow_runs ADD COLUMN trace_context text;   -- task 08.01: W3C traceparent of the creating request
 ```
 
 Indexing/retention: `workflow_events`, `task_logs`, `outbox` (published) are pruned by a leader-run retention job (task 03.07) — defaults 30 d / 14 d / 3 d.
@@ -368,7 +371,10 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `AI_*` (Python: `AI_LLM_PROVIDER=mock|…`, `AI_EMBED_PROVIDER`, `AI_FLOWFORGE_URL`, `AI_FLOWFORGE_TOKEN`, `AI_PROM_URL`, `AI_DB_URL`; added by 06.01: `AI_MODE=mock|live`, `AI_EMBED_DIM`, `AI_LLM_MODEL`, `AI_EMBED_MODEL`, `AI_OPENAI_BASE_URL`, `AI_OPENAI_API_KEY`, `AI_MAX_TOKENS`, `AI_MAX_TOOL_CALLS`, `AI_TIMEOUT_S`, `AI_LOG_LEVEL`; added by 06.03: `AI_KB_PATH`, the knowledge-base corpus directory) | `AI_MODE=mock` | ai-ops |
 | `FF_AI_SERVICE_KEY` (06.01) | — (unset: every `/ai/v1` call is 401) | ai-ops; the bearer key callers present, i.e. the worker's `FF_AI_TOKEN` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://otel-collector:4317` | all |
+| `FF_OTEL_SAMPLER` (08.01) | unset: `1` (every new trace), or `0.1` when `FF_ENV=prod` (a number from 0 to 1; parent-based, so a sampled caller's trace is always continued; `0` keeps none) | all Go services |
 | `FF_DEV_PG_PORT` / `FF_DEV_MD_PORT` | `5432` / `5433` | `docker-compose.yml` host ports (local dev only) |
+| `FF_DEV_JAEGER_PORT` (08.01) | `16686` | `docker-compose.yml`: Jaeger's UI and query API host port, profile `observability` (local dev only) |
+| `FF_DEV_AI_OTLP_ENDPOINT` (08.01) | unset | `docker-compose.yml`: the AI service's OTLP/HTTP endpoint; `make trace-up` sets `http://jaeger:4318` (local dev only) |
 | `FF_TEST_PG_DSN` / `FF_TEST_MD_DSN` | unset (start containers) | `internal/testutil`: admin DSN (URL form) of an existing server (tests only) |
 | `FF_FAILPOINTS` | unset (test builds with tag `failpoint` only: `name=error|panic,…`) | crash-consistency tests (03.04) |
 | `FF_TEST_REQUIRE_DOCKER` | unset (skip without Docker) | `internal/testutil`: fail instead of skip when containers can't start (tests only; CI sets it) |
@@ -494,6 +500,8 @@ Metric names (prefix per component; labels low-cardinality only: `queue`, `task_
 - `metrics/catalogue.yaml` (task 08.02) is generated from this section and is the machine-checked source after that task.
 
 Logs: JSON, fields `ts, level, msg, service, version, request_id, run_id, task_id, attempt_id, worker_id, trace_id, span_id, err`. Spans: `http.<route>`, `scheduler.tick`, `worker.execute`, `kafka.publish`, `kafka.consume`, `processor.batch`, `ai.investigation`, `ai.tool.<name>`.
+
+Tracing (task 08.01; `docs/architecture/tracing.md`): W3C `traceparent` on every hop. A run's trace starts at the request that created it and is stored in `workflow_runs.trace_context`; the worker continues it from the lease (`Task.traceparent`), the AI service from the HTTP header, the relay from the event envelope's `trace` (also the Kafka header), the processor from the tick records' header. Added span names: `db.<sqlc query name>` (queries inside a trace only), `worker.v1.WorkerService/<Method>` (gRPC; `PollTask`, `Heartbeat`, `Register`, `Deregister` are not traced), `ai.node.<name>`. `scheduler.tick` is not in any run's trace: it links to the trace of each run it processed, and only a pass that found runs makes one. `kafka.consume` is not emitted: the processor's `processor.batch` (one per batch, parented on its first traced record, linked to the others, never one per tick) covers consumption, and the other consumers are CLIs. Span attributes are ids, enums, route patterns and counts only: no payloads, results, prompts, log text, keys or prices; error messages are cut to 200 characters. Service names: `flowforge-api`, `flowforge-scheduler`, `flowforge-worker`, `flowforge-processor`, `aiops`.
 
 ## 12. Market data DDL (database `marketdata`, migrations `migrations/marketdata/`)
 

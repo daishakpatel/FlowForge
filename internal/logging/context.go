@@ -4,6 +4,9 @@ import (
 	"context"
 	"log/slog"
 	"maps"
+	"slices"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 type (
@@ -93,6 +96,9 @@ type contextHandler struct {
 
 func (h *contextHandler) Handle(ctx context.Context, r slog.Record) error {
 	fields := fieldsFrom(ctx)
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() { // 08.01: logs join their trace
+		fields = append(slices.Clip(fields), slog.String(KeyTraceID, sc.TraceID().String()), slog.String(KeySpanID, sc.SpanID().String()))
+	}
 	if len(fields) == 0 {
 		return h.Handler.Handle(ctx, r)
 	}

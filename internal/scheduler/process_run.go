@@ -8,10 +8,12 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/daishakpatel/flowforge/internal/apperrors"
 	"github.com/daishakpatel/flowforge/internal/events"
 	"github.com/daishakpatel/flowforge/internal/logging"
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 	"github.com/daishakpatel/flowforge/internal/persistence"
 	"github.com/daishakpatel/flowforge/internal/testutil/failpoint"
 	"github.com/daishakpatel/flowforge/internal/workflow/model"
@@ -59,6 +61,12 @@ func (l *DecisionLoop) processRun(ctx context.Context, tx pgx.Tx, runID string, 
 	run, err := l.Sched.LockRun(ctx, tx, runID)
 	if err != nil {
 		return result{}, err
+	}
+	if link, ok := tracing.Link(ctx, run.TraceContext); ok {
+		trace.SpanFromContext(ctx).AddLink(link) // the pass's span points at the run's trace (08.01)
+		// The events decided below carry the run's trace, not the pass's; the run's span context
+		// is not recording, so no query spans are added to the run's trace.
+		ctx = tracing.WithTraceparent(ctx, run.TraceContext)
 	}
 	if run.CancelRequested && !statemachine.IsTerminalRun(run.Status) {
 		rows, err := l.Sched.HeadTasks(ctx, tx, run.ID, maxTasksPerRun)

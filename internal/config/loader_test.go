@@ -481,3 +481,27 @@ func TestLoad_AIRead(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_OTelSampler(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		env  map[string]string
+		want float64
+	}{
+		{nil, 1},
+		{map[string]string{"FF_ENV": "prod", "FF_ADMIN_BOOTSTRAP_KEY": "k"}, 0.1},
+		{map[string]string{"FF_OTEL_SAMPLER": "0.25"}, 0.25},
+		{map[string]string{"FF_OTEL_SAMPLER": "0"}, 0},
+	} {
+		cfg, err := Load[API](envOpts(c.env))
+		if err != nil || cfg.SampleRatio() != c.want {
+			t.Errorf("%v: SampleRatio = %v, %v; want %v", c.env, cfg.SampleRatio(), err, c.want)
+		}
+	}
+	for _, bad := range []string{"1.5", "-0.1", "half"} {
+		_, err := Load[API](envOpts(map[string]string{"FF_OTEL_SAMPLER": bad}))
+		if got := validationFields(t, err); !slices.Equal(got, []string{"FF_OTEL_SAMPLER"}) {
+			t.Errorf("FF_OTEL_SAMPLER=%q: invalid fields %v", bad, got)
+		}
+	}
+}

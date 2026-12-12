@@ -3,11 +3,11 @@
 -- name: InsertRun :one
 -- deadline_at uses the database clock (ADR-021); timeout_seconds 0 means no workflow timeout.
 INSERT INTO workflow_runs (id, definition_id, status, input, idempotency_key, trigger_id,
-                           parent_run_id, deadline_at, created_by)
+                           parent_run_id, deadline_at, created_by, trace_context)
 VALUES (@id, @definition_id, 'CREATED', @input, sqlc.narg(idempotency_key), sqlc.narg(trigger_id),
         sqlc.narg(parent_run_id),
         CASE WHEN @timeout_seconds::int > 0 THEN now() + make_interval(secs => @timeout_seconds::int) END,
-        @created_by)
+        @created_by, sqlc.narg(trace_context))
 RETURNING *;
 
 -- name: GetRun :one

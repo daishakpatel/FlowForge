@@ -83,7 +83,7 @@ UPDATE workflow_runs SET
   deadline_at      = LEAST(COALESCE(deadline_at, $1::timestamptz), $1::timestamptz),
   version          = version + 1
 WHERE id = $2 AND status IN ('CREATED', 'RUNNING', 'PAUSED', 'NEEDS_ATTENTION')
-RETURNING id, definition_id, status, input, idempotency_key, trigger_id, parent_run_id, deadline_at, cancel_requested, created_by, created_at, started_at, completed_at, leader_epoch, version
+RETURNING id, definition_id, status, input, idempotency_key, trigger_id, parent_run_id, deadline_at, cancel_requested, created_by, created_at, started_at, completed_at, leader_epoch, version, trace_context
 `
 
 type RequestRunCancelParams struct {
@@ -115,6 +115,7 @@ func (q *Queries) RequestRunCancel(ctx context.Context, arg RequestRunCancelPara
 		&i.CompletedAt,
 		&i.LeaderEpoch,
 		&i.Version,
+		&i.TraceContext,
 	)
 	return i, err
 }

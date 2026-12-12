@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/daishakpatel/flowforge/internal/clock"
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 	"github.com/daishakpatel/flowforge/internal/worker/handlers"
 	"github.com/daishakpatel/flowforge/internal/workflow/model"
 )
@@ -214,6 +215,7 @@ func (h *Handler) do(ctx context.Context, method, path string, body []byte) ([]b
 	}
 	req.Header.Set("Authorization", "Bearer "+h.Token)
 	req.Header.Set("Content-Type", "application/json")
+	tracing.Inject(ctx, req.Header) // the AI service continues the run's trace (08.01)
 	c := h.Client
 	if c == nil {
 		c = &http.Client{Timeout: requestTimeout}

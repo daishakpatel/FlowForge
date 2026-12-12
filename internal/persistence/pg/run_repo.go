@@ -14,6 +14,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/dag"
 	"github.com/daishakpatel/flowforge/internal/events"
 	"github.com/daishakpatel/flowforge/internal/ids"
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 	"github.com/daishakpatel/flowforge/internal/persistence"
 	"github.com/daishakpatel/flowforge/internal/persistence/sqlcgen"
 	"github.com/daishakpatel/flowforge/internal/workflow/model"
@@ -52,6 +53,7 @@ func (r *RunRepo) CreateWithTasks(ctx context.Context, tx pgx.Tx, run persistenc
 		ID: r.ids.New(ids.PrefixRun), DefinitionID: run.DefinitionID, Input: input,
 		IdempotencyKey: text(run.IdempotencyKey), TriggerID: text(run.TriggerID),
 		ParentRunID: text(run.ParentRunID), TimeoutSeconds: timeout, CreatedBy: run.CreatedBy,
+		TraceContext: text(tracing.Traceparent(ctx)), // the creating request's trace (08.01)
 	})
 	if err != nil {
 		return persistence.RunView{}, conflictOr(err, "a run with this idempotency key already exists", "insert run")

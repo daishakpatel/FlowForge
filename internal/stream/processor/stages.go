@@ -7,8 +7,11 @@ import (
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/daishakpatel/flowforge/internal/kafka"
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 	"github.com/daishakpatel/flowforge/internal/stream/domain"
 )
 
@@ -176,7 +179,13 @@ func (p *Pipeline) persist(work context.Context, in <-chan *unit, stopFetch cont
 			p.acks.abandon(u.tk)
 			continue
 		}
-		if err := p.handle(work, u); err != nil {
+		ctx, span := batchSpan(work, u)
+		err := p.handle(ctx, u)
+		if span != nil {
+			tracing.Fail(span, err)
+			span.End()
+		}
+		if err != nil {
 			p.acks.abandon(u.tk)
 			if work.Err() == nil {
 				p.fail(err)
@@ -188,6 +197,34 @@ func (p *Pipeline) persist(work context.Context, in <-chan *unit, stopFetch cont
 		p.maybeCommit(work)
 	}
 }
+
+// batchSpan starts a processor.batch span for u when its records carry a traceparent (08.01):
+// the first one is the parent and the others are links. Untraced records make no span, and
+// there is never one per tick.
+func batchSpan(ctx context.Context, u *unit) (context.Context, trace.Span) {
+	parent := ""
+	var links []trace.Link
+	for _, r := range u.recs {
+		tp, _ := kafka.Header(r, kafka.HeaderTraceparent)
+		l, valid := tracing.Link(ctx, tp) // a missing or malformed header is skipped
+		switch {
+		case !valid || tp == parent:
+		case parent == "":
+			parent = tp
+		case len(links) < maxBatchLinks:
+			links = append(links, l)
+		}
+	}
+	if parent == "" {
+		return ctx, nil
+	}
+	return tracing.Tracer().Start(tracing.WithTraceparent(ctx, parent), "processor.batch", trace.WithSpanKind(trace.SpanKindConsumer),
+		trace.WithLinks(links...), trace.WithAttributes(attribute.Int("messaging.batch.message_count", len(u.recs)),
+			attribute.Int("messaging.destination.partition.id", int(u.tk.partition))))
+}
+
+// maxBatchLinks caps a batch span's links; a unit holds up to a fetch's records.
+const maxBatchLinks = 32
 
 func (p *Pipeline) fail(err error) {
 	p.fatalMu.Lock()

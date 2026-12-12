@@ -20,7 +20,14 @@ func (r *TaskRepo) ClaimQueued(ctx context.Context, tx pgx.Tx, f persistence.Cla
 	if err != nil {
 		return nil, fmt.Errorf("claim tasks: %w", err)
 	}
-	return taskViews(rows)
+	out := make([]persistence.TaskView, len(rows))
+	for i, row := range rows {
+		if out[i], err = taskView(row.WorkflowTask); err != nil {
+			return nil, err
+		}
+		out[i].Traceparent = row.TraceContext.String
+	}
+	return out, nil
 }
 
 // TouchRunning implements persistence.AttemptRepo.

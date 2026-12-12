@@ -7,7 +7,11 @@ import (
 	"fmt"
 	"log/slog"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
 	workerv1 "github.com/daishakpatel/flowforge/internal/gen/proto/worker/v1"
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 
 	"github.com/daishakpatel/flowforge/internal/worker/handlers"
 )
@@ -57,12 +61,17 @@ func (w *Worker) end(a *attempt) {
 // and reports the outcome. A stale attempt's result is dropped unreported.
 func (w *Worker) run(parent context.Context, a *attempt) {
 	t := a.task
+	// The attempt continues the run's trace from the lease (08.01); the report RPCs inherit it.
+	parent, span := tracing.Tracer().Start(tracing.WithTraceparent(parent, t.GetTraceparent()), "worker.execute",
+		trace.WithAttributes(attribute.String("run_id", t.GetCorrelationId()), attribute.String("task_id", t.GetTaskId()),
+			attribute.String("attempt_id", t.GetAttemptId()), attribute.String("task_type", t.GetTaskType())))
+	defer span.End()
 	ctx, stop := context.WithDeadline(parent, t.GetDeadline().AsTime().Add(-deadlineMargin))
 	defer stop()
 	tc := handlers.TaskContext{
 		TaskID: t.GetTaskId(), AttemptID: t.GetAttemptId(), AttemptNumber: int(t.GetAttemptNumber()),
 		IdempotencyKey: t.GetIdempotencyKey(), Input: t.GetInputJson(), Deadline: t.GetDeadline().AsTime(),
-		Logger: slog.New(&logHandler{sink: a.logs}), RunID: t.GetCorrelationId(), Traceparent: t.GetTraceparent(),
+		Logger: slog.New(&logHandler{sink: a.logs}), RunID: t.GetCorrelationId(), Traceparent: tracing.Traceparent(ctx),
 	}
 	var result json.RawMessage
 	var err error
@@ -71,6 +80,7 @@ func (w *Worker) run(parent context.Context, a *attempt) {
 	} else {
 		err = handlers.NonRetryable(handlers.CodeUnknownType, fmt.Errorf("no handler for task type %q", t.GetTaskType()))
 	}
+	tracing.Fail(span, err)
 	if ctx.Err() != nil && errors.Is(context.Cause(ctx), errStale) {
 		w.d.Logger.Warn("attempt is stale; result dropped", "attempt_id", t.GetAttemptId(), "task_id", t.GetTaskId())
 		w.d.Metrics.outcome("stale")

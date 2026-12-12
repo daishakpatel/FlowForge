@@ -14,6 +14,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/clock"
 	"github.com/daishakpatel/flowforge/internal/ids"
 	"github.com/daishakpatel/flowforge/internal/logging"
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 	"github.com/daishakpatel/flowforge/internal/persistence/sqlcgen"
 )
 
@@ -57,6 +58,7 @@ func (r *Recorder) Record(ctx context.Context, tx pgx.Tx, e Event) error {
 		Producer:      r.producer,
 		CorrelationID: correlationID(ctx, e),
 		AggregateID:   e.AggregateID,
+		Trace:         tracing.Traceparent(ctx), // the state change's trace; the relay puts it in the Kafka header (08.01)
 		Payload:       payload,
 	}
 	envelope, err := json.Marshal(env)

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	workerv1 "github.com/daishakpatel/flowforge/internal/gen/proto/worker/v1"
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 
 	"github.com/daishakpatel/flowforge/internal/clock"
 	"github.com/daishakpatel/flowforge/internal/config"
@@ -60,6 +61,11 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer,
 	}).With("worker_id", cfg.ID)
 	logger.Info("starting", "config", cfg.Redacted())
 	reg := obs.NewRegistry()
+	stopTracing, err := tracing.Start(ctx, tracing.Config{Endpoint: cfg.OTLPEndpoint, SampleRatio: cfg.SampleRatio(), Service: "flowforge-worker", Version: version.Version()}, reg)
+	if err != nil {
+		return err
+	}
+	defer stopTracing() // flushes the last spans (08.01)
 	md, closeMD, err := marketData(ctx, cfg, opts, reg, logger)
 	if err != nil {
 		return err

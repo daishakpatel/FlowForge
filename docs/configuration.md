@@ -55,6 +55,7 @@ Defaults are dev-only. "—" means there is no default.
 | `FF_LOG_LEVEL` | `info` | oneof `debug info warn error` | all (`Common`) |
 | `FF_LOG_FORMAT` | `json` | oneof `json text` | all (`Common`) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://otel-collector:4317` | url | all (`Common`) |
+| `FF_OTEL_SAMPLER` | — (`1`, or `0.1` when `FF_ENV=prod`) | ratio: 0 to 1; the share of new traces kept, parent-based (08.01) | all (`Common`) |
 | `FF_CONFIG_FILE` | — | file path | `Load` itself (`<Prefix>_CONFIG_FILE`) |
 | `FF_PG_DSN` | `postgres://flowforge:flowforge@localhost:5432/flowforge?sslmode=disable` | dsn, secret | `API`, `Scheduler`, `Migrate` |
 | `FF_MD_PG_DSN` | `postgres://md:md@localhost:5433/marketdata?sslmode=disable` | dsn, secret | `Processor`, `API` (analytics), `Worker` (market-data tasks; unset disables them), `Migrate` |
@@ -132,6 +133,8 @@ Defaults are dev-only. "—" means there is no default.
 Not read through `internal/config`:
 
 - `FF_DEV_PG_PORT`, `FF_DEV_MD_PORT`: Compose host ports ([development guide](development.md)).
+- `FF_DEV_JAEGER_PORT`: Jaeger's host port (default `16686`, Compose profile `observability`; [tracing](architecture/tracing.md)).
+- `FF_DEV_AI_OTLP_ENDPOINT`: where the AI service in Compose sends spans (unset: none; `make trace-up` sets `http://jaeger:4318`).
 - `FF_TEST_PG_DSN`, `FF_TEST_MD_DSN`, `FF_TEST_REQUIRE_DOCKER`: read by `internal/testutil`, the one package besides `internal/config` and `cmd/**` that the lint rule lets read the environment (`00A` amendment of 01.02).
 - `FF_FAILPOINTS`: read by `internal/testutil/failpoint` in test builds with the tag `failpoint` only; `name=error|panic` items arm crash-consistency failpoints ([recovery](architecture/recovery.md)). Production builds ignore it.
 - `AI_*`, `FF_AI_SERVICE_KEY`: the Python AI service's own settings, read by `aiops.core.config.Settings` ([below](#ai-service)).

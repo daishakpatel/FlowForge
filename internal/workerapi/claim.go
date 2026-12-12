@@ -10,6 +10,7 @@ import (
 
 	"github.com/daishakpatel/flowforge/internal/apperrors"
 	workerv1 "github.com/daishakpatel/flowforge/internal/gen/proto/worker/v1"
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 	"github.com/daishakpatel/flowforge/internal/persistence"
 	"github.com/daishakpatel/flowforge/internal/testutil/failpoint"
 	"github.com/daishakpatel/flowforge/internal/workflow/model"
@@ -83,6 +84,7 @@ func (s *Service) claim(ctx context.Context, w persistence.WorkerView, free int)
 			return err
 		}
 		for _, t := range claimed {
+			ctx := tracing.WithTraceparent(ctx, t.Traceparent) // the events below join the run's trace (08.01)
 			err := s.Tasks.Transition(ctx, tx, persistence.TaskTransitionParams{
 				TaskID: t.ID, From: model.TaskQueued, To: model.TaskRunning,
 				Mutate: func(m *persistence.TaskMutation) { m.IncrementAttempt = true },
@@ -115,6 +117,6 @@ func taskMessage(t persistence.TaskView, a persistence.AttemptView) *workerv1.Ta
 	return &workerv1.Task{
 		TaskId: t.ID, AttemptId: a.ID, AttemptNumber: int32(a.AttemptNumber), //nolint:gosec // G115: attempt numbers are small (max_attempts ≤ 20)
 		TaskType: t.Type, InputJson: input, Deadline: timestamppb.New(a.DeadlineAt), FencingToken: a.FencingToken,
-		IdempotencyKey: a.IdempotencyKey, CorrelationId: t.RunID,
+		IdempotencyKey: a.IdempotencyKey, CorrelationId: t.RunID, Traceparent: t.Traceparent,
 	}
 }

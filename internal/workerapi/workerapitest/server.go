@@ -28,6 +28,7 @@ import (
 	workerv1 "github.com/daishakpatel/flowforge/internal/gen/proto/worker/v1"
 	"github.com/daishakpatel/flowforge/internal/ids"
 	"github.com/daishakpatel/flowforge/internal/obs"
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 	"github.com/daishakpatel/flowforge/internal/persistence"
 	"github.com/daishakpatel/flowforge/internal/persistence/pg"
 	"github.com/daishakpatel/flowforge/internal/testutil"
@@ -143,7 +144,8 @@ func orDefault(d, def time.Duration) time.Duration {
 }
 
 func (s *Server) serve(ln net.Listener) {
-	srv := grpc.NewServer(grpc.ChainUnaryInterceptor(s.ic.Unary, s.count), grpc.ChainStreamInterceptor(s.ic.Stream, s.countStream))
+	srv := grpc.NewServer(grpc.ChainUnaryInterceptor(s.ic.Unary, s.count), grpc.ChainStreamInterceptor(s.ic.Stream, s.countStream),
+		tracing.GRPCServerOption()) // as flowforge-api serves it
 	workerv1.RegisterWorkerServiceServer(srv, s.Service)
 	served := make(chan struct{})
 	go func() { defer close(served); _ = srv.Serve(ln) }() // Serve returns once Stop is called

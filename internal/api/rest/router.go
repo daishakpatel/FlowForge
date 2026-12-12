@@ -22,6 +22,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/clock"
 	"github.com/daishakpatel/flowforge/internal/ids"
 	"github.com/daishakpatel/flowforge/internal/obs"
+	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 	"github.com/daishakpatel/flowforge/internal/persistence"
 )
 
@@ -118,7 +119,7 @@ func NewRouter(d Deps) (chi.Router, error) {
 	lim.aiRPS = d.AIReadRateLimitRPS
 
 	r := chi.NewRouter()
-	r.Use(requestIDMiddleware(d.IDs, d.Logger), recoverMiddleware, loggingMiddleware(m, d.Clock),
+	r.Use(tracing.Middleware, requestIDMiddleware(d.IDs, d.Logger), recoverMiddleware, loggingMiddleware(m, d.Clock),
 		bodyLimitMiddleware, timeoutMiddleware)
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, apperrors.NotFound("no such route"))
