@@ -67,6 +67,8 @@ type Harness struct {
 	SchedulerEnv map[string]string
 	// WorkerEnv is the same for workers (05.10: the market-data handlers' settings).
 	WorkerEnv map[string]string
+	// Env is the same for every process started after it is set (08.01: the trace collector).
+	Env map[string]string
 
 	mu    sync.Mutex
 	procs []*Proc
@@ -305,7 +307,7 @@ func (h *Harness) start(name, bin, httpAddr string, env map[string]string) *Proc
 // httpAddr, and leaves Kill, Pause and the cleanup to apply to it.
 func (h *Harness) startCommand(name, path string, args []string, httpAddr string, env map[string]string) *Proc {
 	h.t.Helper()
-	p := &Proc{Name: name, bin: path, args: args, env: common(env), httpAddr: httpAddr, logPath: filepath.Join(h.logDir, name+".log")}
+	p := &Proc{Name: name, bin: path, args: args, env: common(merge(merge(map[string]string{}, env), h.Env)), httpAddr: httpAddr, logPath: filepath.Join(h.logDir, name+".log")}
 	h.mu.Lock()
 	h.procs = append(h.procs, p)
 	h.mu.Unlock()
