@@ -208,7 +208,8 @@
       ]
     },
     "expected_runbooks": [
-      "incident-kafka-lag"
+      "incident-kafka-lag",
+      "runbook-stream-lag"
     ],
     "expected_root_cause_keywords": [
       "database"

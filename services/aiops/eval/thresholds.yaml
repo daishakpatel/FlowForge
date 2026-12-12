@@ -15,7 +15,7 @@ evidence_coverage: {min: 1.0}
 run_identification_accuracy: {min: 0.95}
 tool_precision: {min: 0.95}
 tool_recall: {min: 0.95}
-retrieval_recall_at_3: {min: 0.45}  # baseline 0.50: see docs/testing/ai-eval-report.md, Retrieval misses
+retrieval_recall_at_3: {min: 0.45}  # baseline 0.46 (0.50 before 08.03 added runbooks to the labels): see docs/testing/ai-eval-report.md, Retrieval misses
 hypothesis_hit_rate: {min: 0.95}
 insufficient_evidence_accuracy: {min: 0.95}
 

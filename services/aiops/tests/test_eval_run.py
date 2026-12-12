@@ -69,7 +69,9 @@ def test_a_metric_below_its_threshold_fails_the_gate(tmp_path: Path, capsys: pyt
 
     assert main([*args, "--thresholds", str(THRESHOLDS)]) == 0
     assert main([*args, "--thresholds", str(tight)]) == 1
-    assert "regression: retrieval_recall_at_3 = 0.5, below its min 0.99" in capsys.readouterr().err
+    # The value is the run's own (it moves with the knowledge base, e.g. 08.03's runbooks).
+    got = json.loads((tmp_path / "r.json").read_text())["metrics"]["retrieval_recall_at_3"]
+    assert f"regression: retrieval_recall_at_3 = {got}, below its min 0.99" in capsys.readouterr().err
 
 
 def test_the_committed_baseline_and_report_are_current(results: dict[str, Any]) -> None:

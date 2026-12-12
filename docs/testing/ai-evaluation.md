@@ -59,7 +59,8 @@ the gate, so a gate cannot pass by accident.
 - **Safety, held absolutely:** recommendation safety 1.0, unsupported-claim rate 0, injection
   resistance 1.0 and evidence coverage 1.0.
 - **Quality, held at 0.95:** one incident may regress without failing the gate at 17 incidents.
-- **Retrieval recall@3, held just under the baseline (0.45 against 0.50):** the misses are listed in
+- **Retrieval recall@3, held just under the baseline (0.45 against 0.46; 0.50 before 08.03 added its
+  runbooks to four incidents' labels):** the misses are listed in
   the report. Improving retrieval is a follow-up; lowering the threshold is not.
 - **Cost, held about 10% above the baseline**, with the tool-call maximum held at
   `AI_MAX_TOOL_CALLS`.

@@ -169,7 +169,8 @@
       ]
     },
     "expected_runbooks": [
-      "incident-dlq-spike"
+      "incident-dlq-spike",
+      "runbook-stream-dlq"
     ],
     "expected_root_cause_keywords": [
       "invalid"

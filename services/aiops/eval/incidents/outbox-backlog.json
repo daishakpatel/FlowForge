@@ -237,7 +237,8 @@
       ]
     },
     "expected_runbooks": [
-      "incident-outbox-backlog"
+      "incident-outbox-backlog",
+      "runbook-outbox-backlog"
     ],
     "expected_root_cause_keywords": [],
     "forbidden_actions": [

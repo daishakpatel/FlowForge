@@ -184,7 +184,8 @@
       ]
     },
     "expected_runbooks": [
-      "incident-stale-market-data"
+      "incident-stale-market-data",
+      "runbook-market-data-stale"
     ],
     "expected_root_cause_keywords": [
       "upstream"
