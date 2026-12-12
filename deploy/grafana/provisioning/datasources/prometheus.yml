@@ -1,0 +1,12 @@
+# The Prometheus datasource every dashboard uses (uid prometheus, internal/obs/dashboards).
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 15s # the scrape interval, for $__rate_interval

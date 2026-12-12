@@ -1,0 +1,12 @@
+# Loads the generated dashboards (make dashboards writes deploy/grafana/dashboards) into the
+# FlowForge folder. Edits in the UI are not saved: change internal/obs/dashboards instead.
+apiVersion: 1
+providers:
+  - name: flowforge
+    folder: FlowForge
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

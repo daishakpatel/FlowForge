@@ -1,0 +1,32 @@
+# Prometheus for the Compose stack (task 08.02, profile observability). Each job is one catalogue
+# service (metrics/catalogue.yaml), so dashboards filter by job. Retention (7d) is a flag in
+# docker-compose.yml. The processor and producer jobs are down unless those apps run (Compose has
+# no service for them; see docs/architecture/observability.md).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/recording.yml
+
+scrape_configs:
+  - job_name: api
+    static_configs: [{targets: ["flowforge-api:8080"]}]
+  - job_name: scheduler
+    static_configs: [{targets: ["scheduler-1:8081", "scheduler-2:8081", "scheduler-3:8081"]}]
+  - job_name: worker
+    static_configs: [{targets: ["worker-1:8082", "worker-2:8082"]}]
+  - job_name: raft
+    static_configs: [{targets: ["raft-1:8083", "raft-2:8083", "raft-3:8083"]}]
+  - job_name: processor
+    static_configs: [{targets: ["processor:8085"]}]
+  - job_name: producer
+    static_configs: [{targets: ["producer:8084"]}]
+  - job_name: aiops
+    static_configs: [{targets: ["ai-ops:8000"]}]
+  - job_name: kafka
+    static_configs: [{targets: ["kafka-exporter:9308"]}]
+  - job_name: postgres
+    static_configs: [{targets: ["postgres-exporter:9187"]}]
+  - job_name: timescaledb
+    static_configs: [{targets: ["timescaledb-exporter:9187"]}]

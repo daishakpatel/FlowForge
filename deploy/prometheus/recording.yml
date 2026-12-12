@@ -1,0 +1,15 @@
+# Recording rules (task 08.02): the dashboards' heavier queries, precomputed every 30 s.
+# Each keeps job and instance, so the dashboards' filters apply to it.
+# Every name used is checked against metrics/catalogue.yaml (internal/obs/dashboards tests).
+groups:
+  - name: flowforge
+    interval: 30s
+    rules:
+      - record: flowforge:http_requests:rate5m
+        expr: sum by (job, instance, route, method, code) (rate(flowforge_http_requests_total[5m]))
+      - record: flowforge:tasks:rate5m
+        expr: sum by (job, instance, status) (rate(flowforge_tasks_total[5m]))
+      - record: flowforge:stream_ticks_inserted:rate5m
+        expr: sum by (job, instance) (rate(flowforge_stream_ticks_inserted_total[5m]))
+      - record: flowforge:ai_investigations:rate1h
+        expr: sum by (job, instance, outcome) (rate(flowforge_ai_investigations_total[1h]))

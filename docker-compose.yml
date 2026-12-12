@@ -289,7 +289,63 @@ services:
       - "127.0.0.1:${FF_DEV_JAEGER_PORT:-16686}:16686"
     restart: unless-stopped
 
+  # Metrics (task 08.02): Prometheus scrapes every service (deploy/prometheus/prometheus.yml, 7 days
+  # kept) and Grafana shows the generated dashboards (deploy/grafana). Prometheus on
+  # 127.0.0.1:${FF_DEV_PROMETHEUS_PORT:-9090}, Grafana on 127.0.0.1:${FF_DEV_GRAFANA_PORT:-3000}
+  # (anonymous viewers; admin/${FF_DEV_GRAFANA_PASSWORD:-admin}, dev only). No depends_on: each
+  # profile can run alone, and a target that is not up reads up=0. Map: docs/architecture/observability.md.
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [observability]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./deploy/prometheus:/etc/prometheus:ro
+      - promdata:/prometheus
+    ports:
+      - "127.0.0.1:${FF_DEV_PROMETHEUS_PORT:-9090}:9090"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    profiles: [observability]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${FF_DEV_GRAFANA_PASSWORD:-admin} # dev only
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${FF_DEV_GRAFANA_PORT:-3000}:3000"
+    restart: unless-stopped
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.12.0
+    profiles: [observability]
+    command: ["--kafka.server=kafka:9092"]
+    restart: unless-stopped # it exits until Kafka (profile streaming) answers
+
+  postgres-exporter: &pg-exporter
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    profiles: [observability]
+    environment:
+      DATA_SOURCE_NAME: postgresql://flowforge:flowforge@postgres:5432/flowforge?sslmode=disable # dev-only role
+    restart: unless-stopped
+
+  timescaledb-exporter:
+    <<: *pg-exporter
+    environment:
+      DATA_SOURCE_NAME: postgresql://md:md@timescaledb:5432/marketdata?sslmode=disable # dev-only role
+
 volumes:
+  promdata:
   pgdata:
   mddata:
   kafkadata:
