@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/daishakpatel/flowforge/internal/apperrors"
 	"github.com/daishakpatel/flowforge/internal/clock"
@@ -65,6 +66,8 @@ type Service struct {
 	Logger *slog.Logger
 	TTL    time.Duration // 0: DefaultTTL
 	AI     AI            // the operator proxy's AI service (07.03); nil: POST /investigations is 503
+	// Decisions is flowforge_approvals_total{status} (08.02, NewDecisions); nil counts nothing.
+	Decisions *prometheus.CounterVec
 }
 
 // GetApproval returns one request (after expiring overdue ones).
@@ -154,6 +157,9 @@ func (s *Service) Approve(ctx context.Context, id, actor, reason string) (persis
 		done = v
 		return s.record(ctx, tx, statemachine.EventApprovalExecuted, v)
 	})
+	if err == nil {
+		s.counted(status, 1)
+	}
 	return done, err
 }
 
@@ -193,6 +199,9 @@ func (s *Service) decide(ctx context.Context, id, status, actor, reason string) 
 		return err
 	})
 	if err != nil || decided {
+		if decided && err == nil {
+			s.counted(status, 1)
+		}
 		return a, decided, err
 	}
 	repeat := a.Status == status ||
@@ -234,11 +243,13 @@ func transient(err error) bool {
 // expire moves overdue PENDING requests to EXPIRED with approval.decided, lazily (whenever
 // approvals are read or decided), so no background job is needed.
 func (s *Service) expire(ctx context.Context) error {
-	return s.Tx.WithTx(ctx, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	expired := 0
+	err := s.Tx.WithTx(ctx, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		rows, err := s.Repo.Expire(ctx, tx, s.Clock.Now(), expireBatch)
 		if err != nil {
 			return err
 		}
+		expired = len(rows) // set on every attempt, so a retried transaction counts once
 		for _, a := range rows {
 			if err := s.record(ctx, tx, statemachine.EventApprovalDecided, a); err != nil {
 				return err
@@ -246,6 +257,10 @@ func (s *Service) expire(ctx context.Context) error {
 		}
 		return nil
 	})
+	if err == nil {
+		s.counted(StatusExpired, expired)
+	}
+	return err
 }
 
 func (s *Service) record(ctx context.Context, tx pgx.Tx, t statemachine.EventType, a persistence.ApprovalView) error {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/daishakpatel/flowforge/internal/clock"
 	"github.com/daishakpatel/flowforge/internal/events"
+	"github.com/daishakpatel/flowforge/internal/logging"
 	"github.com/daishakpatel/flowforge/internal/persistence"
 	"github.com/daishakpatel/flowforge/internal/scheduler"
 	"github.com/daishakpatel/flowforge/internal/workerapi"
@@ -50,6 +51,7 @@ type Loop struct {
 	// staleness bound and the LOST mark's "unseen since".
 	LeaseTTL, Heartbeat time.Duration
 	Errors              *prometheus.CounterVec // flowforge_loop_errors_total; optional
+	Metrics             *Metrics               // optional
 }
 
 var _ scheduler.Loop = (*Loop)(nil)
@@ -59,6 +61,9 @@ func (l *Loop) Name() string { return "recovery" }
 
 // Run implements scheduler.Loop (see scheduler.RunTicking).
 func (l *Loop) Run(ctx context.Context, gate scheduler.Gate) error {
+	if l.Metrics != nil {
+		defer l.Metrics.Workers.Set(0) // a follower reports none, so max() reads the leader's count
+	}
 	return scheduler.RunTicking(ctx, l.Name(), l.Clock, l.Tick, nil, l.Errors, func(ctx context.Context) error { return l.Once(ctx, gate) })
 }
 
@@ -92,6 +97,14 @@ func (l *Loop) Once(ctx context.Context, gate scheduler.Gate) error {
 			if stop := l.failed(ctx, err, "attempt_id", a.ID); stop != nil {
 				return stop
 			}
+		}
+	}
+	if l.Metrics != nil {
+		// A failed count only skips the gauge: it must not back off recovery itself.
+		if n, err := l.Recovery.ActiveWorkers(ctx, l.DB); err != nil {
+			logging.FromContext(ctx).WarnContext(ctx, "count active workers", logging.Err(err))
+		} else {
+			l.Metrics.Workers.Set(float64(n))
 		}
 	}
 	return nil

@@ -4,7 +4,11 @@ Names follow 00C ยง10.2 (flowforge_<area>_<name>_<unit>) and are listed in 00E ย
 low-cardinality enums: route is the route template, never a path with ids.
 """
 
-from prometheus_client import CollectorRegistry, Counter, Histogram
+from prometheus_client import CollectorRegistry, Counter, Histogram, disable_created_metrics
+
+# No <name>_created series: they double every counter's and histogram's series and nothing reads
+# them (metrics/catalogue.yaml lists the names, 08.02).
+disable_created_metrics()  # type: ignore[no-untyped-call]  # untyped in prometheus_client
 
 
 class Metrics:

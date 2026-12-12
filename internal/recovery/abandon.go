@@ -33,18 +33,24 @@ func (l *Loop) abandonWorker(ctx context.Context, gate scheduler.Gate, workerID 
 	if len(attempts) == batch {
 		return nil // more to abandon; mark it LOST on a later pass
 	}
-	return l.Tx.WithTx(ctx, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	var marked bool
+	err = l.Tx.WithTx(ctx, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		marked = false // WithTx may rerun fn
 		if err := l.Cluster.AssertEpoch(ctx, tx, gate.Epoch()); err != nil {
 			return err
 		}
 		// Only if still unseen since the lease ran out: a heartbeat meanwhile keeps it ACTIVE.
-		marked, err := l.Recovery.MarkWorkerLost(ctx, tx, workerID, l.Clock.Now().Add(-l.LeaseTTL))
-		if err != nil || !marked {
+		var err error
+		if marked, err = l.Recovery.MarkWorkerLost(ctx, tx, workerID, l.Clock.Now().Add(-l.LeaseTTL)); err != nil || !marked {
 			return err
 		}
 		return l.Events.Record(ctx, tx, events.NewWorkerEvent(statemachine.EventWorkerLost,
 			events.WorkerPayload{WorkerID: workerID, Reason: ReasonLeaseExpired}))
 	})
+	if err == nil && marked && l.Metrics != nil { // counted once committed
+		l.Metrics.LeaseExpired.Inc()
+	}
+	return err
 }
 
 // abandon ends one RUNNING attempt as ABANDONED (code WORKER_LOST) and lets the OutcomeHandler

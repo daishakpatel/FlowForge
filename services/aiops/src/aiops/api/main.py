@@ -24,6 +24,7 @@ from aiops.core.metrics import Metrics
 from aiops.db.store import InvestigationStore, MemoryInvestigationStore, PGInvestigationStore, check_embedding_dimension
 from aiops.kb.store import KBStore, MemoryKBStore, PGKBStore
 from aiops.obs import tracing
+from aiops.providers.counted import counted
 from aiops.providers.factory import build_providers
 from aiops.tools.client import FlowForgeClient
 
@@ -42,6 +43,7 @@ def build() -> FastAPI:
     else:
         log.warning("AI_DB_URL is unset: investigations and the knowledge base are kept in memory (development only)")
     metrics = Metrics()
+    llm, embedder = counted(llm, embedder, metrics)
     client: FlowForgeClient | None = None
     try:
         client = FlowForgeClient.from_settings(settings)

@@ -16,6 +16,7 @@ type Metrics struct {
 	TickDuration       prometheus.Observer
 	QueueDepth         *prometheus.GaugeVec   // {queue}: QUEUED tasks
 	Tasks              *prometheus.CounterVec // {status}: tasks the scheduler moved into status
+	TasksRetried       prometheus.Counter     // retries dispatched: RETRY_WAIT → QUEUED (08.02)
 	WorkflowsStarted   prometheus.Counter
 	WorkflowsCompleted *prometheus.CounterVec // {status}: runs the scheduler finished
 	WorkflowDuration   prometheus.Observer    // started_at → final status
@@ -42,6 +43,12 @@ func NewMetrics(reg *obs.Registry) (*Metrics, error) {
 	if err != nil {
 		return nil, fmt.Errorf("register scheduler metrics: %w", err)
 	}
+	retried, err := reg.Counter(prometheus.CounterOpts{
+		Name: "flowforge_tasks_retried_total", Help: "Retries dispatched: tasks the scheduler moved RETRY_WAIT → QUEUED.",
+	})
+	if err != nil {
+		return nil, fmt.Errorf("register scheduler metrics: %w", err)
+	}
 	started, err := reg.Counter(prometheus.CounterOpts{
 		Name: "flowforge_workflows_started_total", Help: "Runs moved CREATED → RUNNING.",
 	})
@@ -62,7 +69,7 @@ func NewMetrics(reg *obs.Registry) (*Metrics, error) {
 		return nil, fmt.Errorf("register scheduler metrics: %w", err)
 	}
 	return &Metrics{
-		TickDuration: tick.WithLabelValues(), QueueDepth: depth, Tasks: tasks,
+		TickDuration: tick.WithLabelValues(), QueueDepth: depth, Tasks: tasks, TasksRetried: retried.WithLabelValues(),
 		WorkflowsStarted: started.WithLabelValues(), WorkflowsCompleted: completed, WorkflowDuration: duration.WithLabelValues(),
 	}, nil
 }
@@ -87,6 +94,7 @@ func (m *Metrics) record(r result) {
 	for status, n := range r.tasks {
 		m.Tasks.WithLabelValues(string(status)).Add(float64(n))
 	}
+	m.TasksRetried.Add(float64(r.retried))
 	if r.started {
 		m.WorkflowsStarted.Inc()
 	}
@@ -116,4 +124,5 @@ type result struct {
 	duration  time.Duration
 	tasks     map[model.TaskStatus]int
 	queued    int
+	retried   int // of queued, retries (from RETRY_WAIT)
 }

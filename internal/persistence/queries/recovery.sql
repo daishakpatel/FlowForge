@@ -33,3 +33,7 @@ LIMIT @lim;
 -- heartbeat that renewed the lease meanwhile wins. Re-registering makes it ACTIVE again.
 UPDATE worker_observations SET status = 'LOST'
 WHERE worker_id = @worker_id AND status = 'ACTIVE' AND last_seen_at < @before;
+
+-- name: CountActiveWorkers :one
+-- Workers holding a live registration, for flowforge_workers_registered (08.02).
+SELECT count(*) FROM worker_observations WHERE status = 'ACTIVE';

@@ -105,6 +105,10 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 	if err != nil {
 		return err
 	}
+	recoveryMetrics, err := recovery.NewMetrics(reg)
+	if err != nil {
+		return err
+	}
 	gen := ids.NewGenerator(clock.Real{}, crand.Reader)
 	rec := events.NewRecorder(clock.Real{}, gen, "flowforge-scheduler")
 	//nolint:gosec // G404: jitter for transaction retries needs no cryptographic randomness
@@ -140,7 +144,7 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		DB: pool, Tx: txm, Cluster: pg.ClusterRepo{}, Recovery: pg.RecoveryRepo{},
 		Leases: lead.leases,
 		Ender:  ender, Notify: pg.SchedulerRepo{}, Events: rec, Clock: clock.Real{}, Tick: 2 * time.Second,
-		LeaseTTL: cfg.WorkerLeaseTTL, Heartbeat: cfg.WorkerHeartbeat, Errors: loopErrors,
+		LeaseTTL: cfg.WorkerLeaseTTL, Heartbeat: cfg.WorkerHeartbeat, Errors: loopErrors, Metrics: recoveryMetrics,
 	})
 	closePub, err := registerEventLoops(ctx, runner, cfg, opts, reg, logger, pool, txm, loopErrors)
 	if err != nil {

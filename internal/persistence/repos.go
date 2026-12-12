@@ -174,6 +174,8 @@ type RecoveryRepo interface {
 	// MarkWorkerLost marks workerID LOST if it is still ACTIVE and unseen since before, and
 	// reports whether it did.
 	MarkWorkerLost(ctx context.Context, q Querier, workerID string, before time.Time) (bool, error)
+	// ActiveWorkers counts the workers that are ACTIVE.
+	ActiveWorkers(ctx context.Context, q Querier) (int, error)
 }
 
 // RunControlRepo holds run cancellation and deadline reads (task 03.05). Status still changes

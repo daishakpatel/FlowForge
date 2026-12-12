@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	promtest "github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/daishakpatel/flowforge/internal/api/service"
 	"github.com/daishakpatel/flowforge/internal/apperrors"
@@ -22,6 +23,7 @@ import (
 	"github.com/daishakpatel/flowforge/internal/config"
 	"github.com/daishakpatel/flowforge/internal/events"
 	"github.com/daishakpatel/flowforge/internal/ids"
+	"github.com/daishakpatel/flowforge/internal/obs"
 	"github.com/daishakpatel/flowforge/internal/persistence"
 	"github.com/daishakpatel/flowforge/internal/persistence/pg"
 	"github.com/daishakpatel/flowforge/internal/testutil"
@@ -394,6 +396,38 @@ func TestExpiry_PendingRequestsExpireAndCannotBeApproved(t *testing.T) {
 	wantCode(t, err, apperrors.CodeInvalidState)
 	if n := e.count(t, `SELECT count(*) FROM workflow_events WHERE event_type = 'approval.decided' AND payload->>'status' = 'EXPIRED'`); n != 2 {
 		t.Errorf("%d approval.decided EXPIRED events; want 2", n)
+	}
+}
+
+// TestDecisions_AreCountedOnceByStatus (08.02): flowforge_approvals_total{status} counts each
+// committed decision, execution and expiry once; repeats count nothing.
+func TestDecisions_AreCountedOnceByStatus(t *testing.T) {
+	e := newEnv(t)
+	m, err := approvals.NewDecisions(obs.NewRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.svc.Decisions = m
+	run, tasks := e.failedRun(t)
+	e.store(t, aiTask("task_ai", run.ID), report("inv1", retry(tasks["a"].ID), manual))
+	rows := byInvestigation(t, e, "inv1")
+	for range 2 {
+		if _, err := e.svc.Approve(t.Context(), rows[0].ID, "key_op", ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.svc.Reject(t.Context(), rows[1].ID, "key_op", "not now"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.store(t, aiTask("task_ai2", run.ID), report("inv2", manual))
+	e.clock.Advance(approvals.DefaultTTL + time.Minute)
+	byInvestigation(t, e, "inv2") // a read expires it
+	for status, want := range map[string]float64{
+		approvals.StatusApproved: 1, approvals.StatusExecuted: 1, approvals.StatusRejected: 1, approvals.StatusExpired: 1,
+	} {
+		if got := promtest.ToFloat64(m.WithLabelValues(status)); got != want {
+			t.Errorf("%s counted %v, want %v", status, got, want)
+		}
 	}
 }
 

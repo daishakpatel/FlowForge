@@ -76,8 +76,10 @@ func (w *Worker) run(parent context.Context, a *attempt) {
 	var result json.RawMessage
 	var err error
 	if h, ok := w.d.Registry.Get(t.GetTaskType()); ok {
+		start := w.d.Clock.Now()
 		result, err = handlers.Execute(ctx, h, tc)
-	} else {
+		w.d.Metrics.ran(t.GetTaskType(), w.d.Clock.Now().Sub(start))
+	} else { // no handler ran, so no duration is observed
 		err = handlers.NonRetryable(handlers.CodeUnknownType, fmt.Errorf("no handler for task type %q", t.GetTaskType()))
 	}
 	tracing.Fail(span, err)

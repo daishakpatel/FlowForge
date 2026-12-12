@@ -11,6 +11,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countActiveWorkers = `-- name: CountActiveWorkers :one
+SELECT count(*) FROM worker_observations WHERE status = 'ACTIVE'
+`
+
+// Workers holding a live registration, for flowforge_workers_registered (08.02).
+func (q *Queries) CountActiveWorkers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveWorkers)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const listOrphanedAttempts = `-- name: ListOrphanedAttempts :many
 SELECT id, task_id, attempt_number, worker_id, status, fencing_token, idempotency_key, started_at, deadline_at, last_heartbeat_at, finished_at, error_code, error_message, retryable, result FROM task_attempts
 WHERE status = 'RUNNING'

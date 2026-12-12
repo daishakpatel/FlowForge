@@ -50,6 +50,15 @@ func (RecoveryRepo) MarkWorkerLost(ctx context.Context, q persistence.Querier, w
 	return n == 1, nil
 }
 
+// ActiveWorkers implements persistence.RecoveryRepo.
+func (RecoveryRepo) ActiveWorkers(ctx context.Context, q persistence.Querier) (int, error) {
+	n, err := sqlcgen.New(q).CountActiveWorkers(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("count active workers: %w", err)
+	}
+	return int(n), nil
+}
+
 func attemptViews(rows []sqlcgen.TaskAttempt) []persistence.AttemptView {
 	out := make([]persistence.AttemptView, len(rows))
 	for i, r := range rows {

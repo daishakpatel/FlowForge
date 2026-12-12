@@ -1,13 +1,21 @@
 """Structured logging and metrics (task 06.01)."""
 
+import asyncio
+import contextlib
 import io
 import json
 import logging
+from collections.abc import Sequence
+from typing import Any
 
+import pytest
 from prometheus_client import generate_latest
 
+from aiops.core.errors import ProviderError
 from aiops.core.logging import configure_logging, request_id_var
 from aiops.core.metrics import Metrics
+from aiops.providers.base import LLMResponse
+from aiops.providers.counted import counted
 
 
 def test_logs_are_json_lines_with_the_request_id() -> None:
@@ -49,3 +57,74 @@ def test_metric_names_follow_the_convention() -> None:
         "flowforge_ai_provider_calls_total",
     ):
         assert name in text
+
+
+class _Flaky:
+    """A provider that fails retryably, then permanently, then succeeds."""
+
+    name = "scripted"
+    dimension = 4
+
+    def __init__(self) -> None:
+        self.errors = [
+            ProviderError("busy", provider="scripted", retryable=True),
+            ProviderError("bad", provider="scripted", retryable=False),
+        ]
+
+    async def complete(self, messages: Sequence[Any], tools: Any = None, schema: Any = None) -> LLMResponse:
+        if self.errors:
+            raise self.errors.pop(0)
+        return LLMResponse(text="ok")
+
+    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        return [[0.0] * 4 for _ in texts]
+
+
+async def test_provider_calls_are_counted_by_provider_and_outcome() -> None:
+    m = Metrics()
+    llm, emb = counted(_Flaky(), _Flaky(), m)
+    for _ in range(3):
+        with contextlib.suppress(ProviderError):
+            await llm.complete([])
+    await emb.embed(["a"])
+    for outcome, want in [("retryable", 1), ("permanent", 1), ("ok", 2)]:
+        got = m.registry.get_sample_value(
+            "flowforge_ai_provider_calls_total", {"provider": "scripted", "outcome": outcome}
+        )
+        assert got == want, outcome
+    assert llm.name == "scripted"
+    assert emb.dimension == 4
+
+
+class _Raising:
+    name = "scripted"
+    dimension = 4
+
+    def __init__(self, error: BaseException) -> None:
+        self.error = error
+
+    async def complete(self, messages: Sequence[Any], tools: Any = None, schema: Any = None) -> LLMResponse:
+        raise self.error
+
+    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        raise self.error
+
+
+@pytest.mark.parametrize("error", [asyncio.CancelledError(), RuntimeError("sdk bug")])
+async def test_unclassified_provider_failures_are_counted_permanent(error: BaseException) -> None:
+    m = Metrics()
+    llm, emb = counted(_Raising(error), _Raising(error), m)
+    with pytest.raises(type(error)):
+        await llm.complete([])
+    with pytest.raises(type(error)):
+        await emb.embed(["a"])
+    got = m.registry.get_sample_value(
+        "flowforge_ai_provider_calls_total", {"provider": "scripted", "outcome": "permanent"}
+    )
+    assert got == 2
+
+
+def test_no_created_series() -> None:
+    m = Metrics()
+    m.investigations.labels(outcome="completed").inc()
+    assert b"_created" not in generate_latest(m.registry)

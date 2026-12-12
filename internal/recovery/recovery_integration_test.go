@@ -131,6 +131,11 @@ func reasonOf(err error) string {
 func TestWorkerLoss_RecoveredAndZombieRejected(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
+	m, err := NewMetrics(obs.NewRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.recov.Metrics = m
 	zombie := e.worker(t, "w-zombie")
 	run, ids := e.startRun(t, taskJSON("a", 3, 1000, 1000, 600))
 	once(t, e.decide)
@@ -162,6 +167,10 @@ func TestWorkerLoss_RecoveredAndZombieRejected(t *testing.T) {
 	if n := e.srv.Scalar(t, `SELECT count(*) FROM outbox WHERE envelope->>'event_type' = 'worker.lost' AND envelope->'payload'->>'worker_id' = 'w-zombie'`); n != "1" {
 		t.Errorf("worker.lost events = %s, want 1", n)
 	}
+	// 08.02: the expiry is counted once, and the pass that marked it LOST left no ACTIVE worker.
+	if n, w := promtest.ToFloat64(m.LeaseExpired), promtest.ToFloat64(m.Workers); n != 1 || w != 0 {
+		t.Errorf("lease expired %v, workers registered %v; want 1 and 0", n, w)
+	}
 
 	e.clock.Advance(time.Second) // the retry delay
 	once(t, e.decide)
@@ -184,6 +193,31 @@ func TestWorkerLoss_RecoveredAndZombieRejected(t *testing.T) {
 		t.Errorf("succeeded attempts = %s, want exactly 1", n)
 	}
 	testutil.AssertInvariants(t, e.srv.Pool)
+}
+
+// TestWorkersGauge_ZeroWhenTheTermEnds (08.02): a scheduler that loses leadership stops reporting
+// its last worker count, so max() over the schedulers reads the new leader's.
+func TestWorkersGauge_ZeroWhenTheTermEnds(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	m, err := NewMetrics(obs.NewRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.recov.Metrics = m
+	e.worker(t, "w-active")
+	once(t, e.recov)
+	if w := promtest.ToFloat64(m.Workers); w != 1 {
+		t.Fatalf("workers registered %v while leading, want 1", w)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // the term is over
+	if err := e.recov.Run(ctx, scheduler.AlwaysLeader{}); err != nil {
+		t.Fatal(err)
+	}
+	if w := promtest.ToFloat64(m.Workers); w != 0 {
+		t.Errorf("workers registered %v after the term, want 0", w)
+	}
 }
 
 // TestWorkerLoss_FallbackForWorkersWithoutLease: a worker that deregistered (or was never known)

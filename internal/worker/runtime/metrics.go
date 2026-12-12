@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -14,6 +15,7 @@ type Metrics struct {
 	outcomes      *prometheus.CounterVec
 	logDrops      prometheus.Counter
 	leaseFailures prometheus.Counter
+	durations     *prometheus.HistogramVec
 }
 
 // NewMetrics registers the worker metrics on reg:
@@ -21,7 +23,8 @@ type Metrics struct {
 //   - flowforge_worker_task_outcomes_total{outcome}: succeeded, failed, cancelled, shutdown,
 //     stale (result dropped), report_failed (report rejected or abandoned);
 //   - flowforge_worker_log_lines_dropped_total: attempt log lines not delivered;
-//   - flowforge_worker_lease_renewal_failures_total: failed heartbeats.
+//   - flowforge_worker_lease_renewal_failures_total: failed heartbeats;
+//   - flowforge_task_duration_seconds{task_type}: handler run time (08.02).
 func NewMetrics(reg *obs.Registry) (*Metrics, error) {
 	active, err := reg.Gauge(prometheus.GaugeOpts{Name: "flowforge_worker_active_tasks", Help: "Attempts this worker is running."})
 	if err != nil {
@@ -45,9 +48,16 @@ func NewMetrics(reg *obs.Registry) (*Metrics, error) {
 	if err != nil {
 		return nil, fmt.Errorf("register worker metrics: %w", err)
 	}
+	durations, err := reg.Histogram(prometheus.HistogramOpts{
+		Name: "flowforge_task_duration_seconds", Help: "How long a task's handler ran on this worker, by task type.",
+		Buckets: prometheus.ExponentialBuckets(0.005, 4, 10), // 5 ms … ~22 min
+	}, "task_type")
+	if err != nil {
+		return nil, fmt.Errorf("register worker metrics: %w", err)
+	}
 	return &Metrics{
 		active: active.WithLabelValues(), outcomes: outcomes,
-		logDrops: drops.WithLabelValues(), leaseFailures: lease.WithLabelValues(),
+		logDrops: drops.WithLabelValues(), leaseFailures: lease.WithLabelValues(), durations: durations,
 	}, nil
 }
 
@@ -60,6 +70,14 @@ func (m *Metrics) setActive(n int) {
 func (m *Metrics) outcome(o string) {
 	if m != nil {
 		m.outcomes.WithLabelValues(o).Inc()
+	}
+}
+
+// ran records one handler run. taskType is a registered handler's type, so a definition's typo
+// cannot add series.
+func (m *Metrics) ran(taskType string, d time.Duration) {
+	if m != nil {
+		m.durations.WithLabelValues(taskType).Observe(d.Seconds())
 	}
 }
 

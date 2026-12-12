@@ -138,8 +138,13 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 	}
 	// Task 06.06: AI reports become approval requests when their task completes (the worker API's
 	// result hook) and approved ones run through the executor's allow-list.
+	decisions, err := approvals.NewDecisions(reg)
+	if err != nil {
+		return err
+	}
 	approvalSvc := &approvals.Service{
-		DB: pool, Tx: txm, Repo: pg.NewApprovalRepo(gen), Events: rec, Clock: clock.Real{}, Logger: logger,
+		Decisions: decisions,
+		DB:        pool, Tx: txm, Repo: pg.NewApprovalRepo(gen), Events: rec, Clock: clock.Real{}, Logger: logger,
 		Exec: &approvals.Executor{Runs: approvals.RunControl{Svc: runService, Defs: defs, DB: pool}, Clock: clock.Real{}},
 	}
 	if tok := cfg.AIToken.Reveal(); tok != "" { // 07.03: the operator proxy takes the worker's path to the AI service

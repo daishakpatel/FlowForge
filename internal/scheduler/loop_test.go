@@ -271,18 +271,26 @@ func TestProcessRun_PromotesDueRetries(t *testing.T) {
 	s := newMemStore()
 	fc := clock.NewFake(time.Date(2026, 11, 14, 1, 0, 0, 0, time.UTC))
 	l := s.loop(fc)
+	m, err := NewMetrics(obs.NewRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Metrics = m
 	run := s.addRun(`{"name":"r","version":1,"tasks":[{"id":"a","type":"t"}]}`)
 	tickOK(t, l)
 	a := s.task(run + "_a")
 	a.Status, a.Input, a.AvailableAt = model.TaskRetryWait, []byte(`{"kept":true}`), fc.Now().Add(2*time.Second)
 	tickOK(t, l)
-	if s.status(run, "a") != model.TaskRetryWait {
-		t.Fatal("a retry was queued before its available_at")
+	if s.status(run, "a") != model.TaskRetryWait || promtest.ToFloat64(m.TasksRetried) != 0 {
+		t.Fatal("a retry was queued (or counted) before its available_at")
 	}
 	fc.Advance(2 * time.Second)
 	tickOK(t, l)
 	if s.status(run, "a") != model.TaskQueued || string(a.Input) != `{"kept":true}` || s.count("task.queued a") != 2 {
 		t.Fatalf("due retry: %s input %s, %d task.queued", s.status(run, "a"), a.Input, s.count("task.queued a"))
+	}
+	if got := promtest.ToFloat64(m.TasksRetried); got != 1 { // 08.02: flowforge_tasks_retried_total
+		t.Fatalf("tasks retried = %v, want 1", got)
 	}
 }
 

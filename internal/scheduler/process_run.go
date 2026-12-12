@@ -203,7 +203,11 @@ func (d *decision) promote(ctx context.Context) (bool, error) {
 // ErrorCodeInvalidInput when resolution fails. It reports whether t was queued.
 func (d *decision) queue(ctx context.Context, t *persistence.TaskView) (bool, error) {
 	if t.Status == model.TaskRetryWait { // its input was resolved before the first attempt
-		return d.moveTask(ctx, t, model.TaskQueued, nil, nil)
+		moved, err := d.moveTask(ctx, t, model.TaskQueued, nil, nil)
+		if moved {
+			d.res.retried++
+		}
+		return moved, err
 	}
 	deps := d.ancestors(t)
 	views := make([]persistence.TaskView, len(deps))

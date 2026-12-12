@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/prometheus/client_golang/prometheus"
 	promtest "github.com/prometheus/client_golang/prometheus/testutil"
+	dto "github.com/prometheus/client_model/go"
 
 	"github.com/daishakpatel/flowforge/internal/clock"
 	workerv1 "github.com/daishakpatel/flowforge/internal/gen/proto/worker/v1"
@@ -167,7 +169,7 @@ func TestWorker_BuiltinsEndToEnd(t *testing.T) {
 func TestWorker_FailureClassification(t *testing.T) {
 	t.Parallel()
 	srv := workerapitest.Start(t, workerapitest.Options{})
-	startWorker(t, srv, []handlers.Handler{
+	r := startWorker(t, srv, []handlers.Handler{
 		fn{"panics", func(context.Context, handlers.TaskContext) (json.RawMessage, error) { panic("boom") }},
 		fn{"errs", func(context.Context, handlers.TaskContext) (json.RawMessage, error) { return nil, errors.New("plain") }},
 		fn{"badjson", func(context.Context, handlers.TaskContext) (json.RawMessage, error) { return json.RawMessage(`{`), nil }},
@@ -175,6 +177,21 @@ func TestWorker_FailureClassification(t *testing.T) {
 	wantAttempt(t, srv.WaitFinished(t, srv.Queue(t, "panics", 60, `{}`)[0]), model.AttemptFailed, handlers.CodePanic, yes)
 	wantAttempt(t, srv.WaitFinished(t, srv.Queue(t, "errs", 60, `{}`)[0]), model.AttemptFailed, handlers.CodeHandlerError, yes)
 	wantAttempt(t, srv.WaitFinished(t, srv.Queue(t, "badjson", 60, `{}`)[0]), model.AttemptFailed, "INVALID_RESULT", no)
+	// 08.02: each run is one flowforge_task_duration_seconds sample under its task_type.
+	for _, tt := range []string{"panics", "errs", "badjson"} {
+		if n := histogramCount(t, r.metrics.durations.WithLabelValues(tt)); n != 1 {
+			t.Errorf("task_duration_seconds{task_type=%q} count = %d, want 1", tt, n)
+		}
+	}
+}
+
+func histogramCount(t *testing.T, o prometheus.Observer) uint64 {
+	t.Helper()
+	var m dto.Metric
+	if err := o.(prometheus.Metric).Write(&m); err != nil {
+		t.Fatal(err)
+	}
+	return m.GetHistogram().GetSampleCount()
 }
 
 func TestWorker_CapacityHonored(t *testing.T) {
