@@ -65,7 +65,7 @@ The first three documents the investigation's runbook search returned, where the
 | `bad-config` | `ref-state-machines`, `arch-run-control`, `arch-scheduler` |
 | `db-deadlock` | `arch-tracing`, `arch-cron` |
 | `db-latency` | `db-latency`, `arch-run-control`, `ref-state-machines` |
-| `dlq-spike` | `arch-stream-backpressure`, `arch-market-data-generator`, `runbook-market-data-replay` |
+| `dlq-spike` | `arch-market-data-generator`, `runbook-market-data-replay`, `arch-stream-backpressure` |
 | `raft-quorum-loss` | `arch-stream-backpressure`, `arch-raft-storage`, `incident-outbox-backlog` |
 | `rate-limit` | `arch-tracing`, `arch-cron`, `arch-ai-service` |
 | `worker-lost` | `arch-handlers`, `worker-unavailable`, `runbook-worker-unavailable` |

@@ -103,9 +103,9 @@
       "retrieval_recall_at_3": 0.0,
       "run_identified": true,
       "runbooks_top3": [
-        "arch-stream-backpressure",
         "arch-market-data-generator",
-        "runbook-market-data-replay"
+        "runbook-market-data-replay",
+        "arch-stream-backpressure"
       ],
       "status": "completed",
       "tokens": 2400,
