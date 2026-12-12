@@ -93,4 +93,6 @@ The one place agents record the versions they choose (`00C` §2.6, §10.3). Add 
 | Image `prom/prometheus` | `v3.17.0` | 2026-12-12 | 08.02 | Apache-2.0. Compose `prometheus`, profile `observability`: scrapes every service, 7 days kept; its `promtool` checks the config and rules in CI. |
 | Image `grafana/grafana` | `13.3.3` | 2026-12-12 | 08.02 | AGPL-3.0, run unmodified as a separate dev container. Compose `grafana`, profile `observability`: the provisioned datasource and the nine generated dashboards. |
 | Image `danielqsj/kafka-exporter` | `v1.12.0` | 2026-12-12 | 08.02 | Apache-2.0. Compose `kafka-exporter`: consumer-group lag and topic offsets. |
+| Image `prom/alertmanager` | `v0.35.1` | 2026-12-12 | 08.03 | Apache-2.0, runs as `nobody`. Compose `alertmanager`, profile `observability`: routes alerts by severity; its `amtool` checks the routing in `make test-alerts`. |
+| Image `mendhak/http-https-echo` | `43` | 2026-12-12 | 08.03 | MIT, runs as uid 1000. Compose `alert-sink`, profile `observability`: the demo's pager, logs each Alertmanager webhook it receives. |
 | Image `prometheuscommunity/postgres-exporter` | `v0.21.1` | 2026-12-12 | 08.02 | Apache-2.0. Compose `postgres-exporter` and `timescaledb-exporter`: `pg_up`, connections, commits, database size. |

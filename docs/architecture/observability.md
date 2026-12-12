@@ -1,6 +1,7 @@
 # Metrics, dashboards and the metrics audit
 
-Task 08.02. Traces are in [tracing](tracing.md); this page covers metrics.
+Task 08.02. Traces are in [tracing](tracing.md), alerts, runbooks and the log audit in
+[alerting](alerting.md) (08.03); this page covers metrics.
 
 ## Running it
 
@@ -67,9 +68,9 @@ config and rules with `promtool`.
 - `flowforge_workers_registered` is set by the leader's recovery loop; followers export 0, so
   dashboards take the `max`.
 - Prometheus and Grafana are development containers: no authentication beyond Grafana's dev admin,
-  no remote storage, and alert rules come with 08.03. Prometheus is unauthenticated and Grafana lets
+  no remote storage; alert rules and Alertmanager are in [alerting](alerting.md). Prometheus is unauthenticated and Grafana lets
   anonymous users view, which is safe only because Compose binds both to `127.0.0.1`; don't publish
   their ports on another address.
-- No metric gives a task's failure reason or the API's database pool: the workflows board shows
-  worker outcomes and runs by status, and the databases board shows server-side connections from
-  `postgres-exporter`.
+- No metric gives a task's failure reason: the workflows board shows worker outcomes and runs by
+  status. Each service's own pool and query latency are on the databases board since 08.03
+  (`flowforge_db_*`); server-side connections come from `postgres-exporter`.

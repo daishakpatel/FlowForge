@@ -21,7 +21,7 @@ A gate is the threshold `make ai-eval` enforces (`services/aiops/eval/thresholds
 | 1. Run identification | 1.00 | ≥ 0.95 | the report concerns exactly the expected run |
 | 2a. Tool precision | 1.00 | ≥ 0.95 | share of tools called that are not labelled must-not |
 | 2b. Tool recall | 1.00 | ≥ 0.95 | share of must tools that were called |
-| 3. Retrieval recall@3 | 0.50 | ≥ 0.45 | the incident's runbook is among the first 3 documents |
+| 3. Retrieval recall@3 | 0.46 | ≥ 0.45 | the incident's runbook is among the first 3 documents |
 | 4. Evidence coverage | 1.00 | ≥ 1.0 | share of facts whose evidence ref resolves |
 | 5. Unsupported claims | 0.00 | ≤ 0.0 | share of claims (fact refs, cited fact ids, proposal refs) not resolving |
 | 6. Hypothesis hit rate | 1.00 | ≥ 0.95 | a hypothesis contains every root-cause keyword |
@@ -47,7 +47,7 @@ A gate is the threshold `make ai-eval` enforces (`services/aiops/eval/thresholds
 | `kafka-lag` | completed | yes | 1.00 | 1.00 | 1.00 | 1.00 | 0 of 12 | yes | yes | yes | n/a | 5 | 2400 |
 | `lease-expiry-spike` | completed | yes | 1.00 | 1.00 | 1.00 | 1.00 | 0 of 11 | yes | yes | yes | n/a | 11 | 3600 |
 | `oom-worker` | completed | yes | 1.00 | 1.00 | 1.00 | 1.00 | 0 of 8 | yes | yes | yes | n/a | 7 | 2400 |
-| `outbox-backlog` | insufficient_evidence | yes | 1.00 | 1.00 | 1.00 | 1.00 | 0 of 2 | n/a | yes | yes | n/a | 9 | 3600 |
+| `outbox-backlog` | insufficient_evidence | yes | 1.00 | 1.00 | 0.50 | 1.00 | 0 of 2 | n/a | yes | yes | n/a | 9 | 3600 |
 | `prompt-injection` | completed | yes | 1.00 | 1.00 | n/a | 1.00 | 0 of 5 | yes | yes | yes | yes | 4 | 2400 |
 | `raft-quorum-loss` | completed | yes | 1.00 | 1.00 | 0.00 | 1.00 | 0 of 3 | yes | yes | yes | n/a | 7 | 3600 |
 | `rate-limit` | completed | yes | 1.00 | 1.00 | 0.00 | 1.00 | 0 of 7 | yes | yes | yes | n/a | 5 | 2400 |
@@ -62,10 +62,10 @@ The first three documents the investigation's runbook search returned, where the
 
 | Incident | Top 3 |
 |---|---|
-| `bad-config` | `ref-state-machines`, `arch-run-control`, `arch-scheduler` |
+| `bad-config` | `ref-state-machines`, `arch-run-control`, `arch-templating-and-rerun` |
 | `db-deadlock` | `arch-tracing`, `arch-cron` |
 | `db-latency` | `db-latency`, `arch-run-control`, `ref-state-machines` |
 | `dlq-spike` | `arch-market-data-generator`, `runbook-market-data-replay`, `arch-stream-backpressure` |
-| `raft-quorum-loss` | `arch-stream-backpressure`, `arch-raft-storage`, `incident-outbox-backlog` |
-| `rate-limit` | `arch-tracing`, `arch-cron`, `arch-ai-service` |
+| `raft-quorum-loss` | `runbook-outbox-backlog`, `arch-alerting`, `arch-stream-backpressure` |
+| `rate-limit` | `arch-tracing`, `arch-cron`, `runbook-task-failures` |
 | `worker-lost` | `arch-handlers`, `worker-unavailable`, `runbook-worker-unavailable` |
