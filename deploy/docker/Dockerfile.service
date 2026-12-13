@@ -1,23 +1,41 @@
 # syntax=docker/dockerfile:1
-# FlowForge's Go services (task 04.07), built like deploy/docker/Dockerfile.raft: multi-stage,
-# static binary, non-root, no shell. SERVICE picks the command under ./cmd: flowforge-api,
-# flowforge-scheduler, flowforge-worker or flowforge-migrate. Hardening (digests, SBOM, read-only
-# root) is task 09.02. Image tags are pinned; keep them in step with docs/decisions/versions.md.
-# Build: docker build -f deploy/docker/Dockerfile.service --build-arg SERVICE=flowforge-api -t flowforge-api:dev .
+# FlowForge's Go services (04.07, hardened in 09.02): one image definition for every command under
+# ./cmd, picked with SERVICE (flowforge-api, flowforge-scheduler, flowforge-worker,
+# flowforge-processor, flowforge-producer, flowforge-migrate, flowforgectl). Multi-stage, static
+# binary (-trimpath, stripped, version and commit stamped), distroless and non-root (UID 65532), no
+# shell; Compose also runs it with a read-only root filesystem. HEALTH_URL is the service's own
+# /readyz: the image's HEALTHCHECK probes it with flowforge-healthcheck (empty for one-shot
+# commands, which Compose runs without a healthcheck). Bases are pinned by tag and digest; keep them
+# in step with docs/decisions/versions.md.
+# Build: docker build -f deploy/docker/Dockerfile.service --build-arg SERVICE=flowforge-api \
+#          --build-arg HEALTH_URL=http://127.0.0.1:8080/readyz -t flowforge-api:dev .
 
-FROM golang:1.27.5-bookworm AS build
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ARG SERVICE
 ARG VERSION=dev
+ARG COMMIT=unknown
 RUN test -n "${SERVICE}" \
  && CGO_ENABLED=0 go build -trimpath \
-      -ldflags "-s -w -X github.com/daishakpatel/flowforge/internal/version.version=${VERSION}" \
-      -o /out/service ./cmd/${SERVICE}
+      -ldflags "-s -w -X github.com/daishakpatel/flowforge/internal/version.version=${VERSION} -X github.com/daishakpatel/flowforge/internal/version.commit=${COMMIT}" \
+      -o /out/service ./cmd/${SERVICE} \
+ && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/flowforge-healthcheck ./cmd/flowforge-healthcheck
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+ARG SERVICE
+ARG VERSION=dev
+ARG COMMIT=unknown
+ARG HEALTH_URL=
+LABEL org.opencontainers.image.title="${SERVICE}" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${COMMIT}" \
+      org.opencontainers.image.source="https://github.com/daishakpatel/flowforge"
 COPY --from=build /out/service /usr/local/bin/service
+COPY --from=build /out/flowforge-healthcheck /usr/local/bin/flowforge-healthcheck
+ENV FF_HEALTH_URL=${HEALTH_URL}
 USER 65532:65532
+HEALTHCHECK --interval=5s --timeout=4s --start-period=10s --retries=12 CMD ["/usr/local/bin/flowforge-healthcheck"]
 ENTRYPOINT ["/usr/local/bin/service"]

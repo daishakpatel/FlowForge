@@ -1,21 +1,30 @@
 # syntax=docker/dockerfile:1
-# flowforge-raft (task 04.06): the pattern for FlowForge's Go service images. Multi-stage, static
-# binary, non-root, no shell. Final hardening (digests, SBOM, read-only root) is task 09.02.
+# flowforge-raft (task 04.06, hardened in 09.02): multi-stage, static binary (-trimpath, stripped,
+# version and commit stamped), distroless and non-root (UID 65532), no shell; Compose runs it with
+# a read-only root filesystem and the data directory on a volume. Its HEALTHCHECK is the binary's
+# own `health` subcommand (READY over the client gRPC port). Bases are pinned by tag and digest.
 # Build: docker build -f deploy/docker/Dockerfile.raft -t flowforge-raft:dev .
 # Image tags are pinned; keep them in step with docs/decisions/versions.md.
 
-FROM golang:1.27.5-bookworm AS build
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ARG VERSION=dev
+ARG COMMIT=unknown
 RUN CGO_ENABLED=0 go build -trimpath \
-      -ldflags "-s -w -X github.com/daishakpatel/flowforge/internal/version.version=${VERSION}" \
+      -ldflags "-s -w -X github.com/daishakpatel/flowforge/internal/version.version=${VERSION} -X github.com/daishakpatel/flowforge/internal/version.commit=${COMMIT}" \
       -o /out/flowforge-raft ./cmd/flowforge-raft \
  && mkdir -p /out/data
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+ARG VERSION=dev
+ARG COMMIT=unknown
+LABEL org.opencontainers.image.title="flowforge-raft" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${COMMIT}" \
+      org.opencontainers.image.source="https://github.com/daishakpatel/flowforge"
 COPY --from=build /out/flowforge-raft /usr/local/bin/flowforge-raft
 # The data directory is owned by the nonroot user (65532), so a fresh named volume mounted on it
 # inherits that ownership.
@@ -23,4 +32,5 @@ COPY --from=build --chown=65532:65532 /out/data /data
 USER 65532:65532
 # 7000 client gRPC, 7100 peer gRPC (internal network only), 8083 /metrics /healthz /readyz.
 EXPOSE 7000 7100 8083
+HEALTHCHECK --interval=5s --timeout=4s --start-period=10s --retries=12 CMD ["/usr/local/bin/flowforge-raft", "health", "--addr", "127.0.0.1:7000"]
 ENTRYPOINT ["/usr/local/bin/flowforge-raft"]

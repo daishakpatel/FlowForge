@@ -1,20 +1,36 @@
 # syntax=docker/dockerfile:1
 # The FlowForge dashboard (task 07.01): web/ built with Vite, served by unprivileged nginx, which
 # also proxies /api to the FlowForge API so the browser stays same-origin (no CORS). Image tags are
-# pinned; keep them in step with docs/decisions/versions.md. Hardening (digests, SBOM) is task 09.02.
+# pinned by tag and digest; keep them in step with docs/decisions/versions.md. Non-root (the image's
+# UID 101); Compose runs it with a read-only root filesystem and tmpfs for the paths nginx writes
+# (09.02). Its HEALTHCHECK fetches /healthz from nginx itself (busybox wget).
 # Build: docker build -f deploy/docker/Dockerfile.web -t flowforge-web:dev .
-# Run:   docker run -p 8088:8080 -e FF_WEB_API_UPSTREAM=http://host.docker.internal:8080 flowforge-web:dev
+# Run:   docker run -p 8088:8080 -e FF_WEB_API_UPSTREAM=http://host.docker.internal:8080 -e FF_WEB_RESOLVER=<a DNS server> flowforge-web:dev
+#        (FF_WEB_RESOLVER defaults to Docker's embedded DNS, 127.0.0.11, present on Compose and user-defined networks)
 
-FROM node:24.21.0-alpine AS build
+FROM node:24.21.0-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1 AS build
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:1.30.2-alpine
+FROM nginxinc/nginx-unprivileged:1.30.2-alpine@sha256:de3e40ec8b7debd7194fc798d4bbfb102c7f8b012b2c73032816b5f72393acdd
+ARG VERSION=dev
+ARG COMMIT=unknown
+LABEL org.opencontainers.image.title="flowforge-web" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${COMMIT}" \
+      org.opencontainers.image.source="https://github.com/daishakpatel/flowforge"
 # The image renders /etc/nginx/templates/*.template with envsubst at start.
-ENV FF_WEB_API_UPSTREAM=http://api:8080
+ENV FF_WEB_API_UPSTREAM=http://api:8080 FF_WEB_RESOLVER=127.0.0.11
+# OS security fixes published after the base was built (trivy scans the result; 09.02); then back to
+# the image's own non-root user.
+USER root
+# hadolint ignore=DL3017
+RUN apk upgrade --no-cache
+USER 101
 COPY deploy/docker/web-nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /web/dist /usr/share/nginx/html
 EXPOSE 8080
+HEALTHCHECK --interval=5s --timeout=4s --start-period=5s --retries=12 CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
