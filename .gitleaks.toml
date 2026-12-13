@@ -1,0 +1,18 @@
+# gitleaks (task 09.01, .github/workflows/security.yml): the default rules, minus findings
+# reviewed as not secrets. Keep every entry narrow; a real secret is rotated, never allowlisted
+# (docs/security/hardening.md). Temporary scanner exceptions go in .security/allowlist.yaml.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The published Compose dev keys: flowforge-api refuses them when FF_ENV=prod (internal/config/tls.go devKeyIDs)"
+regexes = ['''ff_(devcompose27|aidevcompose)_[A-Za-z0-9_-]{20,}''']
+
+[[allowlists]]
+description = "Test code: keys, tokens and JWTs made up to test redaction, auth and idempotency"
+paths = ['''_test\.go$''', '''(^|/)services/aiops/tests/''']
+
+[[allowlists]]
+description = "Spec prose that the generic-api-key rule reads as a key"
+regexTarget = "line"
+regexes = ['''bag-of-token hashing to 384-d''']

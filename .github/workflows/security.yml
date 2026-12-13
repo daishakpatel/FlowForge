@@ -1,0 +1,129 @@
+name: security
+
+# Task 09.01: dependency, secret and filesystem scans, an SBOM, and a self-test proving the scanners
+# still catch a seeded vulnerable dependency. Exceptions: .security/allowlist.yaml (expiring) and
+# .gitleaks.toml (reviewed non-secrets). Policy: docs/security/hardening.md.
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1" # Mondays: advisories published since the last push
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Actions are pinned to commit SHAs; scanner versions are pinned here and in docs/decisions/versions.md.
+env:
+  GOVULNCHECK_VERSION: v1.11.0
+  PIP_AUDIT_VERSION: "2.10.1"
+  UV_VERSION: "0.12.19"
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1
+  TRIVY_IMAGE: aquasec/trivy:0.77.0
+  SYFT_IMAGE: anchore/syft:v1.57.2
+
+jobs:
+  go:
+    name: govulncheck + allowlist
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: go run ./scripts/ci/allowlist # fails on an expired or malformed exception
+      - run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
+
+  python:
+    name: pip-audit (AI service)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: pipx install "uv==${UV_VERSION}"
+      - name: pip-audit the locked dependencies
+        run: |
+          (cd services/aiops && uv export --frozen --format requirements-txt --no-emit-project) > "$RUNNER_TEMP/aiops.txt"
+          ignores=()
+          while read -r id; do ignores+=(--ignore-vuln "$id"); done < <(go run ./scripts/ci/allowlist -ids pip-audit)
+          uvx "pip-audit==${PIP_AUDIT_VERSION}" -r "$RUNNER_TEMP/aiops.txt" --no-deps --disable-pip "${ignores[@]}"
+
+  npm:
+    name: npm audit (dashboard)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.21.0" # docs/decisions/versions.md
+      - run: npm audit --audit-level=high
+        working-directory: web
+
+  secrets:
+    name: gitleaks (full history)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE" git /repo --config /repo/.gitleaks.toml --redact --no-banner
+
+  trivy:
+    name: trivy fs + SBOM
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: trivy (high and critical; the seeded fixture excluded)
+        run: |
+          go run ./scripts/ci/allowlist -ids trivy > "$RUNNER_TEMP/.trivyignore"
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP:/ci:ro" "$TRIVY_IMAGE" fs /repo \
+            --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 --ignorefile /ci/.trivyignore \
+            --skip-dirs /repo/test/fixtures/security
+      - name: SBOM (SPDX JSON)
+        run: docker run --rm -v "$PWD:/repo:ro" "$SYFT_IMAGE" dir:/repo --exclude ./test/fixtures/security -o spdx-json > sbom.spdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom.spdx.json
+
+  # The scanners are only as good as their failures: both must flag the seeded vulnerable
+  # dependency in test/fixtures/security, or this job fails. A scanner that could not run (an
+  # image or vulnerability-database download failing) also exits non-zero, so each check asks for
+  # the finding itself: pip-audit's report must name the advisory, trivy must exit with the code
+  # reserved for findings (3), not 1 (its error code).
+  selftest:
+    name: scanner self-test (seeded vulnerability)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: pipx install "uv==${UV_VERSION}"
+      - name: pip-audit flags it
+        run: |
+          rc=0
+          uvx "pip-audit==${PIP_AUDIT_VERSION}" -r test/fixtures/security/vulnerable/requirements.txt --no-deps --disable-pip -f json -o "$RUNNER_TEMP/audit.json" || rc=$?
+          if [ "$rc" -ne 1 ] || ! grep -q '"PYSEC-2021-142"' "$RUNNER_TEMP/audit.json"; then
+            echo "pip-audit did not report PYSEC-2021-142 (exit $rc)" >&2; exit 1
+          fi
+      - name: trivy flags it
+        run: |
+          rc=0
+          docker run --rm -v "$PWD/test/fixtures/security:/scan:ro" "$TRIVY_IMAGE" fs /scan --scanners vuln --severity HIGH,CRITICAL --exit-code 3 || rc=$?
+          if [ "$rc" -ne 3 ]; then
+            echo "trivy did not report the seeded vulnerability (exit $rc)" >&2; exit 1
+          fi

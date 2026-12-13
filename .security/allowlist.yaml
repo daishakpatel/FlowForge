@@ -1,0 +1,13 @@
+# Temporary exceptions to the CI dependency scans (task 09.01, .github/workflows/security.yml).
+# Each entry expires at most 90 days ahead; `go run ./scripts/ci/allowlist` (CI and make test)
+# fails once one has expired, so it is fixed or reviewed and renewed. Policy:
+# docs/security/hardening.md. govulncheck and npm audit findings are fixed, never listed here.
+entries:
+  # orjson 3.13.0 is the latest release and has no fix. It is pulled in only by langsmith (the
+  # LangSmith tracing client: never configured, no LANGSMITH_* settings) and langgraph-sdk (the
+  # remote-graph client: the AI service runs its graph in process). The service's own code and
+  # its JSON paths (pydantic, httpx) never call orjson. Upgrade as soon as orjson ships a fix.
+  - {id: PYSEC-2026-4403, tool: pip-audit, package: orjson 3.13.0, reason: "no fixed release; only unused langsmith/langgraph-sdk paths import it", expires: "2027-01-12"}
+  - {id: PYSEC-2026-4404, tool: pip-audit, package: orjson 3.13.0, reason: "no fixed release; only unused langsmith/langgraph-sdk paths import it", expires: "2027-01-12"}
+  - {id: PYSEC-2026-4405, tool: pip-audit, package: orjson 3.13.0, reason: "no fixed release; only unused langsmith/langgraph-sdk paths import it", expires: "2027-01-12"}
+  - {id: PYSEC-2026-4406, tool: pip-audit, package: orjson 3.13.0, reason: "no fixed release; only unused langsmith/langgraph-sdk paths import it", expires: "2027-01-12"}
