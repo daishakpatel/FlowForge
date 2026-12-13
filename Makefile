@@ -20,7 +20,7 @@ PROFILE               := core streaming# override on the command line (make dev-
 COMPOSE               := docker compose $(addprefix --profile ,$(PROFILE))
 KAFKA_TOPICS_FILE     ?= deploy/kafka/topics.yaml
 
-.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai test-e2e-ui lint lint-selftest test-fault-raft test-fault-streaming fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline web-install web-lint web-test web-build web-dev web-api web-api-check web-e2e clean dev-up dev-down dev-reset psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down trace-up trace-demo dashboards test-metrics metrics-check obs-smoke test-alerts alert-failover-check log-audit observability-check
+.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai test-e2e-ui lint lint-selftest test-fault-raft test-fault-streaming fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline web-install web-lint web-test web-build web-dev web-api web-api-check web-e2e clean dev-up dev-down dev-reset psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down trace-up trace-demo dashboards test-metrics metrics-check obs-smoke test-alerts alert-failover-check log-audit observability-check secure-certs secure-up secure-down secure-smoke test-e2e-secure
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -43,6 +43,9 @@ test-crash: ## Crash-consistency tests: failpoints compiled in (tags integration
 
 test-e2e: ## Workflow-engine end-to-end suite: real binaries as subprocesses + Postgres in Docker (tag e2e; 03.09)
 	go test -count=1 -timeout=20m -tags=e2e -v ./test/e2e/
+
+test-e2e-secure: ## The secure profile (09.01): Raft, API, workers and the real AI service on mTLS run the AI approval loop (needs uv)
+	FF_E2E_AI_SERVICE=1 go test -count=1 -timeout=20m -tags=e2e -v -run TestSecure ./test/e2e/
 
 test-e2e-ai: ## The AI phase gate (06.07): market data stalls, the real AI service (mock mode; needs uv) reports, an approval recovers the run
 	FF_E2E_AI_SERVICE=1 go test -count=1 -timeout=20m -tags=e2e -v -run TestAIFullLoop ./test/e2e/
@@ -263,6 +266,22 @@ failover-up: ## Build and start the Raft-coordinated control plane (3 schedulers
 
 failover-down: ## Stop and remove the failover demo's containers (volumes are kept)
 	$(FAILOVER_COMPOSE) down
+
+# The secure profile (09.01): the failover stack plus the AI service with every FlowForge link on mTLS.
+SECURE_COMPOSE := docker compose -f docker-compose.yml -f docker-compose.secure.yml --profile core --profile raft --profile ai
+
+secure-certs: ## Write a throwaway dev CA and per-service certificates to deploy/certs (gitignored)
+	scripts/dev/gen-certs.sh
+
+secure-up: ## Build and start the secure profile (mTLS; certificates from secure-certs, made if missing); API at https://127.0.0.1:8080
+	@test -f deploy/certs/ca.pem || scripts/dev/gen-certs.sh
+	$(SECURE_COMPOSE) up -d --build
+
+secure-smoke: ## Check the running secure profile: a failing run is investigated by the AI service over mTLS; plaintext and certificate-less calls are refused
+	scripts/dev/secure-smoke.sh
+
+secure-down: ## Stop and remove the secure profile's containers (volumes are kept)
+	$(SECURE_COMPOSE) down
 
 trace-up: ## The full Compose stack with Jaeger, Prometheus and Grafana (08.01, 08.02): 127.0.0.1:16686, :9090 and :3000
 	FF_DEV_AI_OTLP_ENDPOINT=http://jaeger:4318 docker compose --profile full --profile observability up -d --build

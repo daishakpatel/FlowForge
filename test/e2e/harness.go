@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	crand "crypto/rand"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -70,6 +71,9 @@ type Harness struct {
 	WorkerEnv map[string]string
 	// Env is the same for every process started after it is set (08.01: the trace collector).
 	Env map[string]string
+	// TLS, when set (09.01, NewRaftTLS), is what the harness presents to the API and the AI
+	// service, which then serve HTTPS; nil is plain HTTP.
+	TLS *tls.Config
 
 	mu    sync.Mutex
 	procs []*Proc
@@ -101,6 +105,25 @@ func New(t *testing.T) *Harness {
 func NewRaft(t *testing.T) *Harness {
 	t.Helper()
 	return newHarness(t, "raft", nil)
+}
+
+// NewRaftTLS is NewRaftEnv with env carrying the FF_TLS_* settings, so every listener needs TLS
+// (09.01), and client as the harness's own TLS client: the API and the AI service are reached
+// over HTTPS. The observability endpoints (/readyz of the others) stay plain HTTP.
+func NewRaftTLS(t *testing.T, env map[string]string, client *tls.Config) *Harness {
+	t.Helper()
+	h := newHarness(t, "raft", env)
+	h.TLS = client
+	h.http.Transport = &http.Transport{TLSClientConfig: client}
+	return h
+}
+
+// scheme is how p's /readyz is reached: HTTPS for the API and the AI service under TLS.
+func (h *Harness) scheme(p *Proc) string {
+	if h.TLS != nil && (p.Name == "api" || p.Name == "ai-ops") {
+		return "https"
+	}
+	return "http"
 }
 
 // NewRaftEnv is NewRaft with env as h.Env from the first process on, the Raft nodes included
@@ -231,7 +254,7 @@ func common(extra map[string]string) []string {
 func (h *Harness) StartAPI() *Proc {
 	h.t.Helper()
 	httpAddr, grpcAddr := freeAddr(h.t), freeAddr(h.t)
-	h.APIURL, h.apiGRPC = "http://"+httpAddr, grpcAddr
+	h.APIURL, h.apiGRPC = h.scheme(&Proc{Name: "api"})+"://"+httpAddr, grpcAddr
 	p := h.start("api", "flowforge-api", httpAddr, merge(map[string]string{
 		"FF_PG_DSN": h.DSN, "FF_API_HTTP_ADDR": httpAddr, "FF_API_GRPC_ADDR": grpcAddr,
 		"FF_ADMIN_BOOTSTRAP_KEY": h.AdminKey, "FF_CANCEL_GRACE": "2s", "FF_API_RATE_LIMIT_RPS": "100000",
@@ -364,7 +387,7 @@ func (h *Harness) waitReady(p *Proc, done chan struct{}) {
 	h.t.Helper()
 	deadline := time.Now().Add(readyWait)
 	for {
-		resp, err := h.http.Get("http://" + p.httpAddr + "/readyz") //nolint:noctx // bounded by the client timeout
+		resp, err := h.http.Get(h.scheme(p) + "://" + p.httpAddr + "/readyz") //nolint:noctx // bounded by the client timeout
 		if err == nil {
 			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {

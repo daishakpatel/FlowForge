@@ -1,0 +1,65 @@
+# Secure profile (task 09.01): an override of docker-compose.yml that puts every FlowForge link on
+# TLS with client certificates (mTLS): the Raft client and peer ports, the API's REST (HTTPS) and
+# worker gRPC, the schedulers' and workers' connections, and the AI service in both directions.
+# The certificates are a throwaway dev PKI from scripts/dev/gen-certs.sh in deploy/certs.
+#
+#   make secure-up      # gen-certs, then: docker compose -f docker-compose.yml -f docker-compose.secure.yml --profile raft --profile ai up -d --build
+#
+# Still dev: FF_ENV=dev, the dev keys, and Postgres and the observability endpoints in plain text
+# inside the Compose network (docs/security/hardening.md lists what production adds).
+
+x-tls: &tls
+  FF_TLS_CA: /certs/ca.pem
+  FF_TLS_CLIENT_AUTH: require
+  FF_AI_URL: https://ai-ops:8000
+
+x-certs: &certs ./deploy/certs:/certs:ro
+
+services:
+  raft-1:
+    environment: {<<: *tls, FF_TLS_CERT: /certs/raft-1.pem, FF_TLS_KEY: /certs/raft-1-key.pem}
+    volumes: [*certs]
+  raft-2:
+    environment: {<<: *tls, FF_TLS_CERT: /certs/raft-2.pem, FF_TLS_KEY: /certs/raft-2-key.pem}
+    volumes: [*certs]
+  raft-3:
+    environment: {<<: *tls, FF_TLS_CERT: /certs/raft-3.pem, FF_TLS_KEY: /certs/raft-3-key.pem}
+    volumes: [*certs]
+
+  flowforge-api:
+    environment: {<<: *tls, FF_TLS_CERT: /certs/flowforge-api.pem, FF_TLS_KEY: /certs/flowforge-api-key.pem}
+    volumes: [*certs]
+  scheduler-1: &scheduler
+    environment: {<<: *tls, FF_TLS_CERT: /certs/scheduler.pem, FF_TLS_KEY: /certs/scheduler-key.pem}
+    volumes: [*certs]
+  scheduler-2: *scheduler
+  scheduler-3: *scheduler
+
+  # The bootstrap's own call to the API, now over HTTPS.
+  worker-bootstrap:
+    command:
+      - |
+        until body=$$(curl -fsS --cacert /certs/ca.pem -X POST -H "Authorization: Bearer $$FF_ADMIN_BOOTSTRAP_KEY" -H 'Content-Type: application/json' \
+            -d '{"name":"compose-workers","role":"worker"}' https://flowforge-api:8080/api/v1/api-keys); do sleep 1; done
+        echo "$$body" | sed -n 's/.*"key":"\([^"]*\)".*/FF_WORKER_TOKEN: \1/p' > /bootstrap/worker.yaml
+        chmod 644 /bootstrap/worker.yaml
+        test -s /bootstrap/worker.yaml
+    volumes: [*certs]
+  worker-1:
+    environment: {<<: *tls, FF_TLS_CERT: /certs/worker.pem, FF_TLS_KEY: /certs/worker-key.pem}
+    volumes: [*certs]
+  worker-2:
+    environment: {<<: *tls, FF_TLS_CERT: /certs/worker.pem, FF_TLS_KEY: /certs/worker-key.pem}
+    volumes: [*certs]
+
+  # uvicorn reads UVICORN_* (its CLI options): HTTPS, and a client certificate from the dev CA
+  # required (2 = CERT_REQUIRED). The AI service calls the API over HTTPS with the dev CA.
+  ai-ops:
+    environment:
+      AI_FLOWFORGE_URL: https://flowforge-api:8080
+      AI_FLOWFORGE_CA: /certs/ca.pem
+      UVICORN_SSL_CERTFILE: /certs/ai-ops.pem
+      UVICORN_SSL_KEYFILE: /certs/ai-ops-key.pem
+      UVICORN_SSL_CA_CERTS: /certs/ca.pem
+      UVICORN_SSL_CERT_REQS: "2"
+    volumes: [*certs]
