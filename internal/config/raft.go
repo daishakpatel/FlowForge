@@ -7,6 +7,7 @@ import "time"
 // entries is defined by task 04.02.
 type Raft struct {
 	Common
+	TLS        TLS      // FF_TLS_*: peer and client gRPC use mTLS when set (09.01)
 	NodeID     uint64   `env:"FF_RAFT_NODE_ID" validate:"positive"`
 	Peers      []string `env:"FF_RAFT_PEERS" validate:"required"`
 	DataDir    string   `env:"FF_RAFT_DATA_DIR" validate:"required"`
@@ -31,6 +32,8 @@ func (c Raft) Redacted() map[string]string { return redacted(c) }
 
 func (c Raft) crossCheck() []FieldError {
 	var errs []FieldError
+	errs = append(errs, c.TLS.check()...)
+	errs = append(errs, c.TLS.prodListener(c.Env)...)
 	if c.SnapshotEntries < 50 {
 		errs = append(errs, FieldError{Env: "FF_RAFT_SNAPSHOT_ENTRIES", Msg: "must be at least 50"})
 	}

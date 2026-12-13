@@ -88,7 +88,11 @@ Defaults are dev-only. "—" means there is no default.
 | `FF_LEADER_RENEW` | `3s` | positive, < TTL/2 | `Scheduler` |
 | `FF_KAFKA_BROKERS` | `localhost:9092` | required, addr (each); the Compose broker is `localhost:19092` from the host, `kafka:9092` inside Compose | `Scheduler` (outbox relay), `Worker`, `Processor`, `Kafka` (`flowforgectl topics`, `internal/kafka`) |
 | `FF_KAFKA_CLIENT_ID` | `flowforge` | the client id the broker logs and quotas see; each service sets its own name | `Kafka` |
-| `FF_KAFKA_SECURITY_PROTOCOL` | `PLAINTEXT` | oneof `PLAINTEXT`: a placeholder for TLS and SASL, which task 09.01 adds | `Kafka` |
+| `FF_KAFKA_SECURITY_PROTOCOL` | `PLAINTEXT` | oneof `PLAINTEXT SSL SASL_PLAINTEXT SASL_SSL` (09.01) | `Kafka` |
+| `FF_KAFKA_TLS_CA` | — (system roots) | path; the CA for `SSL` and `SASL_SSL` | `Kafka` |
+| `FF_KAFKA_SASL_MECHANISM` | `SCRAM-SHA-512` | oneof `PLAIN SCRAM-SHA-256 SCRAM-SHA-512`; for `SASL_*` | `Kafka` |
+| `FF_KAFKA_SASL_USERNAME` | — | required with `SASL_*` | `Kafka` |
+| `FF_KAFKA_SASL_PASSWORD` | — | secret; required with `SASL_*` | `Kafka` |
 | `FF_PRODUCER_RATE` | `100` | positive; ticks per second; `--rate` overrides ([generator](architecture/market-data-generator.md)) | `Producer` |
 | `FF_PRODUCER_HTTP_ADDR` | `:8084` | addr; `/metrics`, `/healthz`, `/readyz` | `Producer` |
 | `FF_PROCESSOR_HTTP_ADDR` | `:8085` | addr; `/metrics`, `/healthz`, `/readyz` ([stream processor](architecture/stream-processor.md)) | `Processor` |
@@ -129,6 +133,11 @@ Defaults are dev-only. "—" means there is no default.
 | `FF_RAFT_SNAPSHOT_ENTRIES` | `10000` | ≥ 50 (snapshot every this many applied entries; 04.06) | `Raft` |
 | `FF_RAFT_SNAPSHOT_TRAILING` | `1000` | positive, below `FF_RAFT_SNAPSHOT_ENTRIES` (log entries kept before a snapshot; 04.06) | `Raft` |
 | `FF_RAFT_ADMIN_TOKEN` | empty | secret; authorises the `Admin` gRPC service and the `flowforge-raft` admin subcommands; empty disables them (dev/ops; 04.06) | `Raft` |
+| `FF_TLS_CERT` | — (plain text) | path to this service's PEM certificate; with `FF_TLS_KEY` and `FF_TLS_CA`; served on its listeners and presented to the services it calls ([hardening](security/hardening.md)) | `API`, `Raft`, `Scheduler`, `Worker` |
+| `FF_TLS_KEY` | — | path to its PEM key; set with `FF_TLS_CERT` | `API`, `Raft`, `Scheduler`, `Worker` |
+| `FF_TLS_CA` | — | path to the CA that verifies client certificates and the servers this service calls | `API`, `Raft`, `Scheduler`, `Worker` |
+| `FF_TLS_CLIENT_AUTH` | `none` | oneof `none require`; `require` (needs `FF_TLS_CA` and a certificate): the Raft ports and the API's worker gRPC refuse clients without a certificate from `FF_TLS_CA`. The REST API never asks for one | `API`, `Raft` |
+| `FF_ALLOW_PLAINTEXT` | `false` | `true` lifts the `FF_ENV=prod` transport rules (TLS, `FF_TLS_CLIENT_AUTH=require`, `sslmode`); the dev keys and dev DSNs stay refused | `API`, `Raft`, `Scheduler`, `Worker` |
 
 Not read through `internal/config`:
 
@@ -161,6 +170,7 @@ Not read through `internal/config`:
 | `AI_DB_URL` | — | secret (DSN) | The `aiops` database; also read by `alembic` (`make ai-migrate`). Unset: investigations are kept in memory (development only). |
 | `AI_FLOWFORGE_URL` | `http://flowforge-api:8080` | url | FlowForge's internal read API (06.02). |
 | `AI_FLOWFORGE_TOKEN` | — | secret | The `ai-readonly` key the tools use (06.04). |
+| `AI_FLOWFORGE_CA` | — | readable file | The CA that signed FlowForge's certificate, for an `https` `AI_FLOWFORGE_URL` (09.01). Unset: the system roots. |
 | `AI_PROM_URL` | — | url | Prometheus, for the metric tools (06.04). |
 | `AI_KB_PATH` | — | path | The knowledge-base corpus directory (`kb/`) that `POST /ai/v1/knowledge/ingest` reads ([AI knowledge base](architecture/ai-kb.md)). Unset: only inline documents can be ingested. Compose mounts the repository's `kb/`, `docs/` and `implementation/` read-only and sets it. |
 | `FF_AI_SERVICE_KEY` | — | secret | The bearer key callers present (the worker's `FF_AI_TOKEN`). Unset: every authenticated route answers 401. |
@@ -173,7 +183,9 @@ Not read through `internal/config`:
 
 Fields of type `config.Secret` (DSNs, keys, tokens) print as `***` in every `fmt` verb, `encoding/json`, `encoding.TextMarshaler` and `slog`. Only `Reveal()` returns the value, so use it only where the value is consumed. Secret fields must be exported: `fmt` prints unexported fields without calling their methods. `Redacted()` on each service struct returns every variable for the startup log, with set secrets shown as `***` and unset ones as an empty string.
 
-Secrets come only from the environment or the config file (`00C` §10.4). Dev defaults such as the DSN passwords above are dev-only; production guards are added in task 09.01.
+Secrets come only from the environment, the config file, or a file named by `X_FILE` (`00C` §10.4). For any secret variable `X`, `X_FILE` names a file holding it (a Docker or Kubernetes secret); a trailing newline is trimmed, setting both `X` and `X_FILE` is an error, and an unreadable file is an error naming `X_FILE`, never its content. The AI service does the same for its secret `AI_*` variables and `FF_AI_SERVICE_KEY`.
+
+With `FF_ENV=prod` the services refuse to start with dev defaults (task 09.01): the published dev admin and AI keys, the built-in dev DSNs, a DSN without `sslmode=require`, `verify-ca` or `verify-full`, listeners without TLS and `FF_TLS_CLIENT_AUTH=require`, a worker without `FF_WORKER_TOKEN`. Each refusal names its variable. `FF_ALLOW_PLAINTEXT=true` lifts only the transport rules. The full list is in [hardening](security/hardening.md).
 
 ## Reading the environment elsewhere
 

@@ -6,11 +6,12 @@ import "time"
 // have no default: every worker instance sets them.
 type Worker struct {
 	Common
+	TLS           TLS           // FF_TLS_*: dials the worker API (and the AI service) over TLS when FF_TLS_CA is set (09.01)
 	ID            string        `env:"FF_WORKER_ID" validate:"required"`
 	Queues        []string      `env:"FF_WORKER_QUEUES" validate:"required"`
 	Capacity      int           `env:"FF_WORKER_CAPACITY" validate:"positive"`
 	APIGRPCTarget string        `env:"FF_API_GRPC_TARGET" validate:"required,addr"`
-	Token         Secret        `env:"FF_WORKER_TOKEN"`
+	Token         Secret        `env:"FF_WORKER_TOKEN" validate:"required_in_prod"`
 	LeaseTTL      time.Duration `env:"FF_WORKER_LEASE_TTL" default:"15s" validate:"positive"`
 	Heartbeat     time.Duration `env:"FF_WORKER_HEARTBEAT" default:"5s" validate:"positive"`
 	HTTPAddr      string        `env:"FF_WORKER_HTTP_ADDR" default:":8082" validate:"addr"` // /metrics, /healthz, /readyz
@@ -34,6 +35,10 @@ func (c Worker) Redacted() map[string]string { return redacted(c) }
 
 func (c Worker) crossCheck() []FieldError {
 	errs := renewBelowHalf("FF_WORKER_HEARTBEAT", c.Heartbeat, "FF_WORKER_LEASE_TTL", c.LeaseTTL)
+	errs = append(errs, c.TLS.check()...)
+	errs = append(errs, c.TLS.prodClient(c.Env)...)
+	errs = append(errs, c.TLS.prodAIURL(c.Env, c.AIURL, c.AIToken)...)
+	errs = append(errs, prodSecrets(c.Env, c.TLS, map[string]string{"FF_MD_PG_DSN": c.MDDSN.Reveal()})...)
 	if c.EnableCrashHandler == "true" && c.Env == EnvProd {
 		errs = append(errs, FieldError{Env: "FF_WORKER_ENABLE_CRASH_HANDLER", Msg: "must not be true when FF_ENV=prod"})
 	}

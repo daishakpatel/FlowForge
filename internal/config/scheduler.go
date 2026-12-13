@@ -9,6 +9,7 @@ import (
 // Scheduler configures flowforge-scheduler (00E §6), including the outbox relay it hosts.
 type Scheduler struct {
 	Common
+	TLS           TLS           // FF_TLS_*: dials Raft over mTLS when FF_TLS_CA is set (09.01)
 	PGDSN         Secret        `env:"FF_PG_DSN" default:"postgres://flowforge:flowforge@localhost:5432/flowforge?sslmode=disable" validate:"dsn"`
 	RaftEndpoints []string      `env:"FF_RAFT_ENDPOINTS" default:"raft-1:7000,raft-2:7000,raft-3:7000" validate:"addr"`
 	HTTPAddr      string        `env:"FF_SCHED_HTTP_ADDR" default:":8081" validate:"addr"` // /metrics, /healthz, /readyz
@@ -74,5 +75,10 @@ func (c Scheduler) Redacted() map[string]string { return redacted(c) }
 func (c Scheduler) crossCheck() []FieldError {
 	errs := append(renewBelowHalf("FF_LEADER_RENEW", c.LeaderRenew, "FF_LEADER_TTL", c.LeaderTTL),
 		renewBelowHalf("FF_WORKER_HEARTBEAT", c.WorkerHeartbeat, "FF_WORKER_LEASE_TTL", c.WorkerLeaseTTL)...)
-	return append(errs, leaseOutlastsFailover(c.Coordination, c.WorkerLeaseTTL)...)
+	errs = append(errs, leaseOutlastsFailover(c.Coordination, c.WorkerLeaseTTL)...)
+	errs = append(errs, c.TLS.check()...)
+	if c.Coordination == "raft" {
+		errs = append(errs, c.TLS.prodClient(c.Env)...)
+	}
+	return append(errs, prodSecrets(c.Env, c.TLS, map[string]string{"FF_PG_DSN": c.PGDSN.Reveal()})...)
 }

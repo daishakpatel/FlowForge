@@ -206,6 +206,9 @@ CREATE INDEX investigations_run_idx ON investigations (run_id, created_at DESC);
 
 -- 0007_trace_context.sql
 ALTER TABLE workflow_runs ADD COLUMN trace_context text;   -- task 08.01: W3C traceparent of the creating request
+
+-- 0008_api_key_last_used.sql
+ALTER TABLE api_keys ADD COLUMN last_used_at timestamptz;   -- task 09.01: last successful authentication (± 1 min)
 ```
 
 Indexing/retention: `workflow_events`, `task_logs`, `outbox` (published) are pruned by a leader-run retention job (task 03.07) — defaults 30 d / 14 d / 3 d.
@@ -331,6 +334,11 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_RAFT_HTTP_ADDR` | `:8083` (`/metrics`, `/healthz`, `/readyz`; 04.04) | raft |
 | `FF_RAFT_SNAPSHOT_ENTRIES` / `FF_RAFT_SNAPSHOT_TRAILING` | `10000` (≥ 50) / `1000` (> 0 and below the entries; snapshot policy, §5.3; 04.06) | raft |
 | `FF_RAFT_ADMIN_TOKEN` | unset (secret; enables the `Admin` gRPC service; 04.06) | raft, `flowforge-raft` admin subcommands |
+| `FF_TLS_CERT` / `FF_TLS_KEY` | unset: plain text (this service's PEM certificate and key, set together and only with `FF_TLS_CA`; served on its listeners and presented as its client certificate; 09.01) | api, raft, scheduler, worker, `flowforge-raft` admin subcommands |
+| `FF_TLS_CA` | unset (the CA that verifies peers: client certificates on internal listeners, servers this service calls; 09.01) | api, raft, scheduler, worker |
+| `FF_TLS_CLIENT_AUTH` | `none` (`require`: the Raft ports and the API's worker gRPC demand a certificate from `FF_TLS_CA`; the REST API never does; 09.01) | api, raft |
+| `FF_ALLOW_PLAINTEXT` | `false` (`true` lifts the `FF_ENV=prod` TLS and `sslmode` rules, for a deployment whose network already encrypts; dev keys and the dev DSNs stay refused; 09.01) | api, raft, scheduler, worker |
+| `X_FILE` (any secret `X`, e.g. `FF_PG_DSN_FILE`) | unset (09.01: the secret is read from this file, trailing newline trimmed; setting both `X` and `X_FILE` is an error) | every service; the AI service for its secret `AI_*` |
 | `FF_SCHED_TICK` | `500ms` | scheduler |
 | `FF_SCHED_HTTP_ADDR` | `:8081` (`/metrics`, `/healthz`, `/readyz`) | scheduler |
 | `FF_QUEUE_LIMITS` | unset = unlimited (`queue=n,queue2=m`: max QUEUED+RUNNING tasks per queue across runs) | scheduler |
@@ -347,7 +355,9 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_WORKER_ENABLE_CRASH_HANDLER` | `false` (`true` rejected in `prod`; registers the `crash` chaos handler) | worker |
 | `FF_KAFKA_BROKERS` | `localhost:9092` (Compose: `kafka:9092` in the network, `localhost:19092` from the host; 05.01) | relay, worker, processor, flowforgectl topics |
 | `FF_KAFKA_CLIENT_ID` | `flowforge` (the Kafka client id; services set their own name; 05.01) | Kafka clients (`internal/kafka`) |
-| `FF_KAFKA_SECURITY_PROTOCOL` | `PLAINTEXT` (only value until 09.01 adds TLS and SASL; 05.01) | Kafka clients (`internal/kafka`) |
+| `FF_KAFKA_SECURITY_PROTOCOL` | `PLAINTEXT` (one of `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT`, `SASL_SSL`; 05.01, TLS and SASL since 09.01) | Kafka clients (`internal/kafka`) |
+| `FF_KAFKA_TLS_CA` | unset (the system roots; the CA for `SSL`/`SASL_SSL`; 09.01) | Kafka clients |
+| `FF_KAFKA_SASL_MECHANISM` / `FF_KAFKA_SASL_USERNAME` / `FF_KAFKA_SASL_PASSWORD` | `SCRAM-SHA-512` (one of `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`) / unset / unset (secret); required for `SASL_*` (09.01) | Kafka clients |
 | `FF_PRODUCER_RATE` | `100` (ticks per second; `--rate` overrides; 05.03) | producer |
 | `FF_PRODUCER_HTTP_ADDR` | `:8084` (`/metrics`, `/healthz`, `/readyz`; 05.03) | producer |
 | `FF_PROCESSOR_HTTP_ADDR` | `:8085` (`/metrics`, `/healthz`, `/readyz`; 05.04) | processor |
@@ -367,8 +377,8 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_STREAM_KEEP_RAW` | `false` (`true` stores each record's value in `market_ticks.raw`, for debugging; 05.04) | processor |
 | `FF_REPLAY_MAX_EVENTS_PER_SEC` | `5000` (records a replay reads, and so writes, per second; replays reuse the processor's stream settings; 05.07) | flowforgectl replay, worker (05.10) |
 | `FF_MD_PG_DSN` | `postgres://md:md@localhost:5433/marketdata?sslmode=disable` | processor, api(analytics), worker (market-data tasks, 05.10), flowforge-migrate |
-| `FF_AI_URL`, `FF_AI_TOKEN` | `http://ai-ops:8000` | worker; api (07.03: the operator proxy `POST /api/v1/investigations`, 503 without a token) |
-| `AI_*` (Python: `AI_LLM_PROVIDER=mock|…`, `AI_EMBED_PROVIDER`, `AI_FLOWFORGE_URL`, `AI_FLOWFORGE_TOKEN`, `AI_PROM_URL`, `AI_DB_URL`; added by 06.01: `AI_MODE=mock|live`, `AI_EMBED_DIM`, `AI_LLM_MODEL`, `AI_EMBED_MODEL`, `AI_OPENAI_BASE_URL`, `AI_OPENAI_API_KEY`, `AI_MAX_TOKENS`, `AI_MAX_TOOL_CALLS`, `AI_TIMEOUT_S`, `AI_LOG_LEVEL`; added by 06.03: `AI_KB_PATH`, the knowledge-base corpus directory) | `AI_MODE=mock` | ai-ops |
+| `FF_AI_URL`, `FF_AI_TOKEN` | `http://ai-ops:8000` | worker; api (07.03: the operator proxy `POST /api/v1/investigations`, 503 without a token). With `FF_ENV=prod` and a token, the URL must be `https://` unless `FF_ALLOW_PLAINTEXT=true` (09.01) |
+| `AI_*` (Python: `AI_LLM_PROVIDER=mock|…`, `AI_EMBED_PROVIDER`, `AI_FLOWFORGE_URL`, `AI_FLOWFORGE_TOKEN`, `AI_PROM_URL`, `AI_DB_URL`; added by 06.01: `AI_MODE=mock|live`, `AI_EMBED_DIM`, `AI_LLM_MODEL`, `AI_EMBED_MODEL`, `AI_OPENAI_BASE_URL`, `AI_OPENAI_API_KEY`, `AI_MAX_TOKENS`, `AI_MAX_TOOL_CALLS`, `AI_TIMEOUT_S`, `AI_LOG_LEVEL`; added by 06.03: `AI_KB_PATH`, the knowledge-base corpus directory; added by 09.01: `AI_FLOWFORGE_CA`, the CA for an `https` `AI_FLOWFORGE_URL`) | `AI_MODE=mock` | ai-ops |
 | `FF_AI_SERVICE_KEY` (06.01) | — (unset: every `/ai/v1` call is 401) | ai-ops; the bearer key callers present, i.e. the worker's `FF_AI_TOKEN` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://otel-collector:4317` | all |
 | `FF_OTEL_SAMPLER` (08.01) | unset: `1` (every new trace), or `0.1` when `FF_ENV=prod` (a number from 0 to 1; parent-based, so a sampled caller's trace is always continued; `0` keeps none) | all Go services |
@@ -451,7 +461,7 @@ Auth: `authorization: Bearer <worker token>` metadata (role `worker`). Stale tok
 | GET | `/api/v1/marketdata/ohlcv` ; `/freshness` ; `/lag` ; `/symbols` ; `/pipeline` (05.09) | viewer |
 | GET | `/api/v1/marketdata/quality?symbol=&window=&from=&to=` → the 05.09 quality check's report on one symbol (07.02; the Market Data page; ≤ 7 days, the last hour by default; 503 without market data) | viewer |
 | GET | `/internal/v1/marketdata/ohlcv` ; `/symbols` ; `/freshness` ; `/lag` ; `/pipeline` (05.09; at most 200 rows over 24 h; since 06.02 in the internal envelope below) | ai-readonly |
-| CRUD | `/api/v1/api-keys` | admin |
+| CRUD | `/api/v1/api-keys` ; `POST /api/v1/api-keys/{key_id}/rotate` → a replacement key, shown once; the old key expires after `overlap_seconds` (default 3600, ≤ 7 days) (09.01) | admin |
 | GET | `/api/v1/me` → `{key_id, name, role}` of the calling key (07.01; the dashboard's login and navigation) | viewer |
 | GET | `/api/v1/events/stream` (SSE) | viewer |
 | GET | `/healthz` `/readyz` `/metrics` `/openapi.json` | none (metrics: network-restricted) |

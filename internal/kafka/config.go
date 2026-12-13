@@ -4,12 +4,17 @@
 package kafka
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/sasl"
+	"github.com/twmb/franz-go/pkg/sasl/plain"
+	"github.com/twmb/franz-go/pkg/sasl/scram"
 
 	"github.com/daishakpatel/flowforge/internal/config"
 )
@@ -27,14 +32,50 @@ func clientOpts(cfg Config) ([]kgo.Opt, error) {
 	if len(cfg.Brokers) == 0 {
 		return nil, errors.New("kafka: no brokers (FF_KAFKA_BROKERS)")
 	}
-	if cfg.SecurityProtocol != "PLAINTEXT" {
-		return nil, fmt.Errorf("kafka: security protocol %q is not supported yet (only PLAINTEXT until task 09.01)", cfg.SecurityProtocol)
-	}
-	return []kgo.Opt{
+	opts := []kgo.Opt{
 		kgo.SeedBrokers(cfg.Brokers...),
 		kgo.ClientID(cfg.ClientID),
 		kgo.DialTimeout(dialTimeout),
-	}, nil
+	}
+	switch cfg.SecurityProtocol {
+	case "PLAINTEXT", "SASL_PLAINTEXT":
+	case "SSL", "SASL_SSL":
+		tc, err := config.TLS{CA: cfg.TLSCA}.ClientConfig()
+		if err != nil {
+			return nil, fmt.Errorf("kafka: FF_KAFKA_TLS_CA: %w", err)
+		}
+		if tc == nil { // no FF_KAFKA_TLS_CA: verify brokers against the system roots
+			tc = &tls.Config{MinVersion: tls.VersionTLS12}
+		}
+		opts = append(opts, kgo.DialTLSConfig(tc))
+	default:
+		return nil, fmt.Errorf("kafka: unknown security protocol %q", cfg.SecurityProtocol)
+	}
+	if strings.HasPrefix(cfg.SecurityProtocol, "SASL_") {
+		m, err := saslMechanism(cfg)
+		if err != nil {
+			return nil, err
+		}
+		opts = append(opts, kgo.SASL(m))
+	}
+	return opts, nil
+}
+
+// saslMechanism builds the FF_KAFKA_SASL_MECHANISM authenticator from the username and password.
+func saslMechanism(cfg Config) (sasl.Mechanism, error) {
+	if cfg.SASLUsername == "" || cfg.SASLPassword == "" {
+		return nil, errors.New("kafka: SASL needs FF_KAFKA_SASL_USERNAME and FF_KAFKA_SASL_PASSWORD")
+	}
+	user, pass := cfg.SASLUsername, cfg.SASLPassword.Reveal()
+	switch cfg.SASLMechanism {
+	case "PLAIN":
+		return plain.Auth{User: user, Pass: pass}.AsMechanism(), nil
+	case "SCRAM-SHA-256":
+		return scram.Auth{User: user, Pass: pass}.AsSha256Mechanism(), nil
+	case "SCRAM-SHA-512":
+		return scram.Auth{User: user, Pass: pass}.AsSha512Mechanism(), nil
+	}
+	return nil, fmt.Errorf("kafka: unknown SASL mechanism %q", cfg.SASLMechanism)
 }
 
 // NewAdmin returns an admin client (topic management). Close it when done.

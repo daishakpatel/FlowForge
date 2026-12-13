@@ -33,6 +33,9 @@ type field struct {
 	value  reflect.Value
 }
 
+// secretType marks the fields that accept NAME_FILE (09.01): only secrets come from files.
+var secretType = reflect.TypeFor[Secret]()
+
 // Load builds a T from defaults, the optional FF_CONFIG_FILE and the environment, then
 // validates it. Invalid variables are all reported together as a *ValidationError; an unreadable
 // or malformed config file is returned as a plain wrapped error.
@@ -65,8 +68,25 @@ func Load[T any](opts Options) (T, error) {
 		if v, ok := file[f.env]; ok {
 			s, set = v, true
 		}
-		if v, ok := lookup(f.env); ok && v != "" {
+		v, inEnv := lookup(f.env)
+		inEnv = inEnv && v != ""
+		if inEnv {
 			s, set = v, true
+		}
+		if path, ok := lookup(f.env + "_FILE"); ok && path != "" && f.value.Type() == secretType {
+			if inEnv {
+				errs = append(errs, FieldError{Env: f.env, Msg: "set either " + f.env + " or " + f.env + "_FILE, not both"})
+				invalid[f.env] = true
+				continue
+			}
+			b, err := os.ReadFile(path) //nolint:gosec // G304: the operator names the secret file
+			if err != nil {
+				// The error names the path, never the content.
+				errs = append(errs, FieldError{Env: f.env, Msg: "cannot read " + f.env + "_FILE: " + err.Error()})
+				invalid[f.env] = true
+				continue
+			}
+			s, set = strings.TrimRight(string(b), "\r\n"), true
 		}
 		if !set {
 			continue

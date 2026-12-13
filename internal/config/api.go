@@ -10,6 +10,7 @@ import (
 // API configures flowforge-api (00E §6).
 type API struct {
 	Common
+	TLS               TLS      // FF_TLS_*, FF_ALLOW_PLAINTEXT (09.01)
 	PGDSN             Secret   `env:"FF_PG_DSN" default:"postgres://flowforge:flowforge@localhost:5432/flowforge?sslmode=disable" validate:"dsn"`
 	MDDSN             Secret   `env:"FF_MD_PG_DSN" default:"postgres://md:md@localhost:5433/marketdata?sslmode=disable" validate:"dsn"` // analytics read API
 	HTTPAddr          string   `env:"FF_API_HTTP_ADDR" default:":8080" validate:"addr"`
@@ -63,6 +64,13 @@ func (c API) crossCheck() []FieldError {
 	errs = append(errs, leaseOutlastsFailover(c.Coordination, c.WorkerLeaseTTL)...)
 	if c.AuthDisabled == "true" && c.Env == EnvProd {
 		errs = append(errs, FieldError{Env: "FF_AUTH_DISABLED", Msg: "must not be true when FF_ENV=prod"})
+	}
+	errs = append(errs, c.TLS.check()...)
+	errs = append(errs, c.TLS.prodListener(c.Env)...)
+	errs = append(errs, c.TLS.prodAIURL(c.Env, c.AIURL, c.AIToken)...)
+	errs = append(errs, prodSecrets(c.Env, c.TLS, map[string]string{"FF_PG_DSN": c.PGDSN.Reveal(), "FF_MD_PG_DSN": c.MDDSN.Reveal()})...)
+	if devKey(c.AdminBootstrapKey.Reveal()) && c.Env == EnvProd {
+		errs = append(errs, FieldError{Env: "FF_ADMIN_BOOTSTRAP_KEY", Msg: "is the published dev key; generate a real one when FF_ENV=prod"})
 	}
 	if c.AIBootstrapKey != "" && c.Env == EnvProd {
 		errs = append(errs, FieldError{Env: "FF_AI_BOOTSTRAP_KEY", Msg: "is for dev and test only; create ai-readonly keys with flowforgectl"})
