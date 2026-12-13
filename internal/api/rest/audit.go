@@ -27,9 +27,18 @@ const auditWriteTimeout = 2 * time.Second
 
 // auditState lets the outer audit middleware learn who the caller was: the auth middleware,
 // which runs inside it, fills in the principal.
-type auditState struct{ principal *auth.Principal }
+type auditState struct {
+	principal *auth.Principal
+	lockedOut bool // the brute-force lockout refused the key (09.01): audited as denied, GET included
+}
 
 type auditStateKey struct{}
+
+func setAuditLockedOut(ctx context.Context) {
+	if s, ok := ctx.Value(auditStateKey{}).(*auditState); ok {
+		s.lockedOut = true
+	}
+}
 
 func setAuditPrincipal(ctx context.Context, p auth.Principal) {
 	if s, ok := ctx.Value(auditStateKey{}).(*auditState); ok {
@@ -60,6 +69,9 @@ func auditMiddleware(audit persistence.AuditRepo, db persistence.Querier, failur
 				status = http.StatusOK
 			}
 			outcome := auditOutcome(status)
+			if state.lockedOut {
+				outcome = auditDenied
+			}
 			if r.Method == http.MethodGet && outcome != auditDenied {
 				return
 			}

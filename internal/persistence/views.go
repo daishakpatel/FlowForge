@@ -130,6 +130,7 @@ type APIKeyView struct {
 	CreatedAt  time.Time
 	ExpiresAt  *time.Time
 	RevokedAt  *time.Time
+	LastUsedAt *time.Time // last successful authentication, to the minute (09.01)
 }
 
 // Active reports whether the key is neither revoked nor expired at now.

@@ -56,7 +56,7 @@ func (a *KeyAuthenticator) VerifyToken(ctx context.Context, token string) (Princ
 	if err != nil {
 		return Principal{}, invalidKey()
 	}
-	k, err := a.lookup(ctx, id)
+	k, fresh, err := a.lookup(ctx, id)
 	switch {
 	case apperrors.CodeOf(err) == apperrors.CodeNotFound:
 		var salt [saltBytes]byte
@@ -69,22 +69,27 @@ func (a *KeyAuthenticator) VerifyToken(ctx context.Context, token string) (Princ
 	if !a.compare(k.Salt, k.SecretHash, secret) || !k.Active(a.clock.Now()) {
 		return Principal{}, invalidKey()
 	}
+	if fresh {
+		// Last-used tracking (09.01), once per cache period: best effort, never failing the request.
+		_ = a.keys.Touch(ctx, a.db, k.ID)
+	}
 	return Principal{KeyID: k.ID, Name: k.Name, Role: k.Role}, nil
 }
 
 // Invalidate drops a key from the cache, so its revocation takes effect here immediately.
 func (a *KeyAuthenticator) Invalidate(keyID string) { a.cache.remove(keyID) }
 
-func (a *KeyAuthenticator) lookup(ctx context.Context, id string) (persistence.APIKeyView, error) {
+// lookup returns the key and whether it was just read from the database (a cache miss).
+func (a *KeyAuthenticator) lookup(ctx context.Context, id string) (persistence.APIKeyView, bool, error) {
 	if k, ok := a.cache.get(id); ok {
-		return k, nil
+		return k, false, nil
 	}
 	k, err := a.keys.Get(ctx, a.db, id)
 	if err != nil {
-		return persistence.APIKeyView{}, err
+		return persistence.APIKeyView{}, false, err
 	}
 	a.cache.put(k)
-	return k, nil
+	return k, true, nil
 }
 
 func invalidKey() error { return apperrors.Unauthenticated("invalid API key") }

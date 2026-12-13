@@ -14,7 +14,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/daishakpatel/flowforge/internal/apperrors"
+	"github.com/daishakpatel/flowforge/internal/clock"
 	"github.com/daishakpatel/flowforge/internal/persistence"
+	"github.com/daishakpatel/flowforge/internal/testutil"
 	"github.com/daishakpatel/flowforge/internal/workflow/model"
 	"github.com/daishakpatel/flowforge/internal/workflow/statemachine"
 )
@@ -504,6 +506,52 @@ func TestRunRepo_KeysetPaginationWithEqualTimestamps(t *testing.T) {
 	}
 	if _, _, err := e.runs.List(t.Context(), e.pool, persistence.RunFilter{}, persistence.Page{Cursor: "garbage!"}); apperrors.CodeOf(err) != apperrors.CodeInvalidArgument {
 		t.Errorf("bad cursor = %v, want INVALID_ARGUMENT", err)
+	}
+}
+
+// TestAPIKeyRepo_ExpireLosesToAConcurrentRevoke (09.01 review): a rotation that read the key as
+// active before a revoke committed must not succeed, or it would hand out a live replacement for
+// a revoked key. Expire's UPDATE waits on the revoke's row lock and then finds nothing to expire.
+func TestAPIKeyRepo_ExpireLosesToAConcurrentRevoke(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	keys := APIKeyRepo{}
+	const id = "rrrrrrrrrrrr"
+	if _, err := keys.Create(t.Context(), e.pool, persistence.NewAPIKey{ID: id, Name: id, Role: "viewer", SecretHash: []byte{1}, Salt: []byte{2}, CreatedBy: "t"}); err != nil {
+		t.Fatal(err)
+	}
+	revoke, err := e.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = revoke.Rollback(t.Context()) }()
+	if err := keys.Revoke(t.Context(), revoke, id); err != nil { // holds the row lock, not committed
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- e.tm.WithTx(t.Context(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+			return keys.Expire(t.Context(), tx, id, clock.Real{}.Now(), clock.Real{}.Now().Add(time.Hour))
+		})
+	}()
+	waiting := func() bool { // Expire's UPDATE is blocked on the revoke's row lock
+		var n int
+		err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%UPDATE api_keys SET expires_at%'`).Scan(&n)
+		return err == nil && n > 0
+	}
+	if !testutil.Eventually(waiting, 10*time.Second, 20*time.Millisecond) {
+		t.Fatal("Expire never waited on the revoke's row lock")
+	}
+	if err := revoke.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; apperrors.CodeOf(err) != apperrors.CodeConflict {
+		t.Errorf("Expire after a concurrent revoke = %v, want CONFLICT", err)
+	}
+	if err := e.tm.WithTx(t.Context(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		return keys.Expire(t.Context(), tx, "nosuchkey123", clock.Real{}.Now(), clock.Real{}.Now())
+	}); apperrors.CodeOf(err) != apperrors.CodeNotFound {
+		t.Errorf("Expire of an unknown key = %v, want NOT_FOUND", err)
 	}
 }
 

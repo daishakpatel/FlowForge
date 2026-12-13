@@ -116,6 +116,7 @@ func NewRouter(d Deps) (chi.Router, error) {
 	}
 	acl := routeACL()
 	lim := newLimiter(d.Clock, d.RateLimitRPS, 2*d.RateLimitRPS)
+	guard := newFailureGuard(d.Clock) // one lockout for both route trees (09.01)
 	lim.aiRPS = d.AIReadRateLimitRPS
 
 	r := chi.NewRouter()
@@ -135,7 +136,7 @@ func NewRouter(d Deps) (chi.Router, error) {
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Group(func(r chi.Router) {
-			r.Use(auditMiddleware(d.Audit, d.DB, m.auditFailures), authMiddleware(d.Auth), rateLimitMiddleware(lim), rbacMiddleware(acl))
+			r.Use(auditMiddleware(d.Audit, d.DB, m.auditFailures), authMiddleware(d.Auth, guard), rateLimitMiddleware(lim), rbacMiddleware(acl))
 			r.Post("/workflows", h.createWorkflow)
 			r.Get("/workflows", h.listWorkflows)
 			r.Get("/workflows/{id}", h.getWorkflow)
@@ -156,6 +157,7 @@ func NewRouter(d Deps) (chi.Router, error) {
 			r.Post("/api-keys", h.createAPIKey)
 			r.Get("/api-keys", h.listAPIKeys)
 			r.Delete("/api-keys/{key_id}", h.revokeAPIKey)
+			r.Post("/api-keys/{key_id}/rotate", h.rotateAPIKey) // 09.01
 			r.Get("/workers", h.listWorkers)
 			r.Get("/cluster/status", h.clusterStatus)
 			r.Get("/attempts/{attempt_id}", h.getAttempt) // 07.03: evidence links resolve attempt refs
@@ -186,9 +188,9 @@ func NewRouter(d Deps) (chi.Router, error) {
 	audit := auditMiddleware(d.Audit, d.DB, m.auditFailures)
 	r.Route("/internal/v1", func(r chi.Router) {
 		r.Use(noStoreMiddleware)
-		r.MethodNotAllowed(internalMethodNotAllowed(audit, authMiddleware(d.Auth), rateLimitMiddleware(lim)).ServeHTTP)
+		r.MethodNotAllowed(internalMethodNotAllowed(audit, authMiddleware(d.Auth, guard), rateLimitMiddleware(lim)).ServeHTTP)
 		r.Group(func(r chi.Router) { // a Group, so the middleware sees the full route pattern (RBAC)
-			r.Use(audit, authMiddleware(d.Auth), rateLimitMiddleware(lim), rbacMiddleware(acl),
+			r.Use(audit, authMiddleware(d.Auth, guard), rateLimitMiddleware(lim), rbacMiddleware(acl),
 				aiReadMiddleware(d.Audit, d.DB, internalread.NewAuditSampler(auditSampleKeys), m.auditFailures))
 			h.mountInternal(r)
 		})

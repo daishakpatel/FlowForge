@@ -3,10 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -19,8 +22,24 @@ type client struct {
 	http *http.Client
 }
 
-func newClient(base, key string) *client {
-	return &client{base: strings.TrimRight(base, "/"), key: key, http: &http.Client{Timeout: 60 * time.Second}}
+// newClient trusts the system CAs, or only the CA in the PEM file caFile when it is set (FF_TLS_CA:
+// an API with a private CA, such as the secure Compose profile's; 09.01).
+func newClient(base, key, caFile string) (*client, error) {
+	hc := &http.Client{Timeout: 60 * time.Second}
+	if caFile != "" {
+		pemCA, err := os.ReadFile(caFile) //nolint:gosec // G304: the operator names the CA file
+		if err != nil {
+			return nil, fmt.Errorf("FF_TLS_CA: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pemCA) {
+			return nil, fmt.Errorf("FF_TLS_CA: %s holds no PEM certificate", caFile)
+		}
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+		hc.Transport = tr
+	}
+	return &client{base: strings.TrimRight(base, "/"), key: key, http: hc}, nil
 }
 
 // apiError is a non-2xx answer: its status and the 00E §4 error envelope.

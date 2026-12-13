@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -22,7 +23,7 @@ func commands() map[string]command {
 		"workers list":    workersList,
 		"triggers create": triggersCreate, "triggers list": triggersList,
 		"triggers enable": triggersSetEnabled(true), "triggers disable": triggersSetEnabled(false),
-		"api-keys create": apiKeysCreate, "api-keys list": apiKeysList, "api-keys revoke": apiKeysRevoke,
+		"api-keys create": apiKeysCreate, "api-keys list": apiKeysList, "api-keys revoke": apiKeysRevoke, "api-keys rotate": apiKeysRotate,
 		"topics ensure": topicsEnsure,
 		"replay start":  replayStart, "replay status": replayStatus, "replay cancel": replayCancel,
 	}
@@ -35,7 +36,7 @@ var (
 	eventCols    = []string{"id", "event_type", "task_id", "created_at"}
 	workerCols   = []string{"worker_id", "status", "queues", "capacity", "active_tasks", "last_seen_at"}
 	triggerCols  = []string{"id", "name", "workflow_name", "schedule", "timezone", "enabled", "next_fire_at"}
-	keyCols      = []string{"id", "name", "role", "created_at", "expires_at", "revoked_at"}
+	keyCols      = []string{"id", "name", "role", "created_at", "expires_at", "revoked_at", "last_used_at"}
 	logCols      = []string{"ts", "level", "attempt_id", "message"}
 )
 
@@ -410,6 +411,27 @@ func apiKeysList(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	return e.list(ctx, "/api/v1/api-keys", keyCols)
+}
+
+// apiKeysRotate replaces a key (09.01): prints the new key once; the old one keeps working for
+// --overlap (the server's default, an hour, when unset; 0 ends it at once).
+func apiKeysRotate(ctx context.Context, e *env, args []string) error {
+	fs := flag.NewFlagSet("api-keys rotate", flag.ContinueOnError)
+	overlap := fs.Duration("overlap", 0, "how long the old key keeps working (default 1h, max 168h; 0 ends it at once)")
+	pos, err := parse(fs, args, 1, "api-keys rotate <key id> [--overlap 1h]")
+	if err != nil {
+		return err
+	}
+	var body map[string]any
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "overlap" {
+			body = map[string]any{"overlap_seconds": int64(overlap.Seconds())}
+		}
+	})
+	if body != nil && (*overlap < 0 || (*overlap > 0 && *overlap < time.Second)) { // would mean "default" or "at once"
+		return usagef("--overlap must be 0 or at least 1s, got %s", *overlap)
+	}
+	return e.send(ctx, "POST", "/api/v1/api-keys/"+esc(pos[0])+"/rotate", body, []string{"id", "name", "role", "expires_at", "key"})
 }
 
 func apiKeysRevoke(ctx context.Context, e *env, args []string) error {

@@ -401,6 +401,12 @@ type APIKeyRepo interface {
 	// last active admin key is CONFLICT; concurrent revocations are serialized by row locks, so
 	// at least one admin always remains.
 	Revoke(ctx context.Context, tx pgx.Tx, id string) error
+	// Touch records that the key just authenticated (09.01); at most one write a minute per key.
+	Touch(ctx context.Context, q Querier, id string) error
+	// Expire makes a key that is active at now expire at at, unless it already expires sooner
+	// (rotation, 09.01); NOT_FOUND when id is unknown, CONFLICT when the key is revoked or expired,
+	// including by a transaction that commits while this one waits.
+	Expire(ctx context.Context, tx pgx.Tx, id string, now, at time.Time) error
 }
 
 // AuditRepo records audit_log rows (task 02.05, FR-SEC-03). It is the audit recorder that the

@@ -117,14 +117,25 @@ func timeoutMiddleware(next http.Handler) http.Handler {
 
 // authMiddleware authenticates the caller and stores the principal for auth.PrincipalFrom (and
 // for the audit row).
-func authMiddleware(a auth.Authenticator) func(http.Handler) http.Handler {
+func authMiddleware(a auth.Authenticator, guard *failureGuard) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			p, err := a.Authenticate(r)
 			if err != nil {
+				// 09.01 brute-force lockout (lockout.go): only well-formed keys count, and only wrong
+				// secrets are refused once locked, so the right secret always gets through.
+				if k := keyOf(r); k.keyID != "" && apperrors.CodeOf(err) == apperrors.CodeUnauthenticated {
+					if locked, wait := guard.blocked(k); locked {
+						setAuditLockedOut(r.Context())
+						writeError(w, r, apperrors.RateLimited("too many invalid API keys from this address; try again later", wait))
+						return
+					}
+					guard.fail(k)
+				}
 				writeError(w, r, err)
 				return
 			}
+			guard.succeed(keyOf(r))
 			setAuditPrincipal(r.Context(), p)
 			next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
 		})

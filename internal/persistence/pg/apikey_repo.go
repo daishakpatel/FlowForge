@@ -22,7 +22,7 @@ var _ persistence.APIKeyRepo = APIKeyRepo{}
 func apiKeyView(r sqlcgen.ApiKey) persistence.APIKeyView {
 	return persistence.APIKeyView{
 		ID: r.ID, Name: r.Name, Role: r.Role, SecretHash: r.SecretHash, Salt: r.Salt, CreatedBy: r.CreatedBy,
-		CreatedAt: r.CreatedAt.Time, ExpiresAt: timePtr(r.ExpiresAt), RevokedAt: timePtr(r.RevokedAt),
+		CreatedAt: r.CreatedAt.Time, ExpiresAt: timePtr(r.ExpiresAt), RevokedAt: timePtr(r.RevokedAt), LastUsedAt: timePtr(r.LastUsedAt),
 	}
 }
 
@@ -111,6 +111,31 @@ func (r APIKeyRepo) Revoke(ctx context.Context, tx pgx.Tx, id string) error {
 	}
 	if _, err := q.RevokeAPIKey(ctx, id); err != nil {
 		return fmt.Errorf("revoke api key %s: %w", id, err)
+	}
+	return nil
+}
+
+// Touch implements persistence.APIKeyRepo.
+func (APIKeyRepo) Touch(ctx context.Context, q persistence.Querier, id string) error {
+	if err := sqlcgen.New(q).TouchAPIKey(ctx, id); err != nil {
+		return fmt.Errorf("touch api key %s: %w", id, err)
+	}
+	return nil
+}
+
+// Expire implements persistence.APIKeyRepo.
+// The UPDATE itself decides (not an earlier read), so a revoke that commits first wins: 0 rows is
+// NOT_FOUND for an unknown key and CONFLICT for a revoked or expired one. now is the caller's clock.
+func (r APIKeyRepo) Expire(ctx context.Context, tx pgx.Tx, id string, now, at time.Time) error {
+	n, err := sqlcgen.New(tx).ExpireAPIKey(ctx, sqlcgen.ExpireAPIKeyParams{ID: id, ExpiresAt: timestamptz(at), Now: timestamptz(now)})
+	if err != nil {
+		return fmt.Errorf("expire api key %s: %w", id, err)
+	}
+	if n == 0 {
+		if _, err := r.Get(ctx, tx, id); err != nil {
+			return err
+		}
+		return apperrors.Conflict("only an active key can be rotated")
 	}
 	return nil
 }

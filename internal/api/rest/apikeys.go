@@ -32,6 +32,8 @@ type apiKeyResponse struct {
 	CreatedAt time.Time  `json:"created_at"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+	// LastUsedAt is the last successful authentication, to about a minute (09.01).
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 }
 
 // createdAPIKeyResponse is the CreatedAPIKey schema: the only response that carries the key.
@@ -43,7 +45,7 @@ type createdAPIKeyResponse struct {
 func toAPIKey(k persistence.APIKeyView) apiKeyResponse {
 	return apiKeyResponse{
 		ID: k.ID, Name: k.Name, Role: k.Role, CreatedBy: k.CreatedBy, CreatedAt: k.CreatedAt.UTC(),
-		ExpiresAt: utc(k.ExpiresAt), RevokedAt: utc(k.RevokedAt),
+		ExpiresAt: utc(k.ExpiresAt), RevokedAt: utc(k.RevokedAt), LastUsedAt: utc(k.LastUsedAt),
 	}
 }
 
@@ -100,6 +102,66 @@ func (h *handlers) listAPIKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, newList(mapList(keys, toAPIKey), next))
+}
+
+// Rotation overlap (09.01): how long the replaced key keeps working, so clients can switch.
+const (
+	defaultRotationOverlap = time.Hour
+	maxRotationOverlap     = 7 * 24 * time.Hour
+)
+
+type rotateAPIKeyRequest struct {
+	OverlapSeconds *int64 `json:"overlap_seconds"`
+}
+
+// rotateAPIKey replaces a key (09.01): a new key with the same name, role and expiry, returned
+// once like a created key, while the old one keeps working for overlap_seconds (default an hour,
+// 0 for at once, at most 7 days) and then expires. Both happen in one transaction.
+func (h *handlers) rotateAPIKey(w http.ResponseWriter, r *http.Request) {
+	var req rotateAPIKeyRequest
+	if err := decodeOptionalJSON(r, &req); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	overlap := defaultRotationOverlap
+	if req.OverlapSeconds != nil {
+		if *req.OverlapSeconds < 0 || *req.OverlapSeconds > int64(maxRotationOverlap/time.Second) { // before converting: no overflow
+			writeError(w, r, apperrors.InvalidArgument("overlap_seconds must be from 0 to 604800 (7 days)"))
+			return
+		}
+		overlap = time.Duration(*req.OverlapSeconds) * time.Second
+	}
+	k, err := auth.GenerateKey(rand.Reader)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	ctx, id := r.Context(), chi.URLParam(r, "key_id")
+	var created persistence.APIKeyView
+	err = h.tx.WithTx(ctx, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		old, err := h.keys.Get(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		now := h.clock.Now()
+		if err := h.keys.Expire(ctx, tx, id, now, now.Add(overlap)); err != nil {
+			return err
+		}
+		created, err = h.keys.Create(ctx, tx, persistence.NewAPIKey{
+			ID: k.ID, Name: old.Name, Role: old.Role, SecretHash: k.Hash, Salt: k.Salt,
+			CreatedBy: actor(r), ExpiresAt: old.ExpiresAt,
+		})
+		return err
+	})
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	if inv, ok := h.auth.(interface{ Invalidate(keyID string) }); ok {
+		inv.Invalidate(id) // the new expiry applies here at once; elsewhere within auth.CacheTTL
+	}
+	w.Header().Set("Location", "/api/v1/api-keys/"+created.ID)
+	writeJSON(w, http.StatusCreated, createdAPIKeyResponse{apiKeyResponse: toAPIKey(created), Key: k.Token})
 }
 
 // revokeAPIKey revokes a key (idempotently) and drops it from this instance's cache, so it stops

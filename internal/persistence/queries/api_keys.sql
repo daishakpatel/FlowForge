@@ -43,3 +43,16 @@ FOR UPDATE;
 -- name: RevokeAPIKey :execrows
 UPDATE api_keys SET revoked_at = now()
 WHERE id = @id AND revoked_at IS NULL;
+
+-- name: TouchAPIKey :exec
+-- Records a successful authentication (task 09.01), at most once a minute per key, so a busy key
+-- costs one write a minute (the authenticator calls it only on a cache miss anyway).
+UPDATE api_keys SET last_used_at = now()
+WHERE id = @id AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute');
+
+-- name: ExpireAPIKey :execrows
+-- Rotation (task 09.01): the old key stops working at @expires_at, unless it expires sooner. Only
+-- an active key (not revoked, not expired at @now) matches; the UPDATE waits on a concurrent
+-- revoke's row lock and re-checks, so 0 rows means the key is gone, revoked or expired.
+UPDATE api_keys SET expires_at = LEAST(coalesce(expires_at, @expires_at::timestamptz), @expires_at::timestamptz)
+WHERE id = @id AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > @now::timestamptz);

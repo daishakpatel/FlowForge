@@ -445,6 +445,18 @@ func TestContract_API(t *testing.T) {
 	}
 	code, _, _ = do("GET", "/api/v1/api-keys?cursor=garbage!", nil)
 	want(t, code, 400, "bad api-keys cursor")
+	// Rotation (09.01); TestAPIKeys_RotateAndLastUsed covers the overlap itself.
+	code, body, h = do("POST", "/api/v1/api-keys/"+created.ID+"/rotate", []byte(`{"overlap_seconds":0}`))
+	want(t, code, 201, "rotate api key")
+	if rotated := decodeBody[createdAPIKeyResponse](t, body); rotated.ID == created.ID || h.Get("Location") != "/api/v1/api-keys/"+rotated.ID {
+		t.Errorf("rotated key = %+v, Location %q", rotated.apiKeyResponse, h.Get("Location"))
+	}
+	code, _, _ = do("POST", "/api/v1/api-keys/"+created.ID+"/rotate", []byte(`{"overlap_seconds":604801}`))
+	want(t, code, 400, "rotation overlap over 7 days")
+	code, _, _ = do("POST", "/api/v1/api-keys/nokeyhere234/rotate", nil)
+	want(t, code, 404, "rotate unknown key")
+	code, _, _ = do("POST", "/api/v1/api-keys/"+created.ID+"/rotate", nil)
+	want(t, code, 409, "rotate a key that has expired (overlap 0)")
 	code, _, _ = do("DELETE", "/api/v1/api-keys/"+created.ID, nil)
 	want(t, code, 204, "revoke key")
 	code, _, _ = do("DELETE", "/api/v1/api-keys/"+created.ID, nil)

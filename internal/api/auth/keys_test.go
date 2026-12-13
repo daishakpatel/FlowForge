@@ -80,10 +80,44 @@ func TestParseToken_RejectsMalformed(t *testing.T) {
 // fakeKeys is an in-memory persistence.APIKeyRepo; Get calls are counted.
 type fakeKeys struct {
 	persistence.APIKeyRepo
-	mu    sync.Mutex
-	keys  map[string]persistence.APIKeyView
-	gets  int
-	fails error
+	mu      sync.Mutex
+	keys    map[string]persistence.APIKeyView
+	gets    int
+	fails   error
+	touched []string // ids passed to Touch (09.01 last-used tracking)
+}
+
+func (f *fakeKeys) Touch(_ context.Context, _ persistence.Querier, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.touched = append(f.touched, id)
+	return nil
+}
+
+// TestVerifyToken_TouchesOnCacheMiss (09.01): a successful check read from the store records
+// last use; cached checks and failed ones do not, so a busy key costs one write per cache period.
+func TestVerifyToken_TouchesOnCacheMiss(t *testing.T) {
+	t.Parallel()
+	keys := newFakeKeys()
+	tok := keys.add(t, RoleViewer)
+	a, clk := newTestAuth(keys)
+	for range 3 {
+		if _, err := a.VerifyToken(t.Context(), tok); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := a.VerifyToken(t.Context(), "ff_"+idOf(tok)+"_"+strings.Repeat("A", 43)); err == nil {
+		t.Fatal("a wrong secret authenticated")
+	}
+	clk.Advance(CacheTTL + time.Second)
+	if _, err := a.VerifyToken(t.Context(), tok); err != nil {
+		t.Fatal(err)
+	}
+	keys.mu.Lock()
+	defer keys.mu.Unlock()
+	if want := []string{idOf(tok), idOf(tok)}; !slices.Equal(keys.touched, want) {
+		t.Errorf("touched = %v, want %v (one per cache miss)", keys.touched, want)
+	}
 }
 
 func newFakeKeys() *fakeKeys { return &fakeKeys{keys: map[string]persistence.APIKeyView{}} }

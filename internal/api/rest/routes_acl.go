@@ -28,6 +28,7 @@ func routeACL() map[string]string {
 		"POST /api/v1/api-keys":                         auth.RoleAdmin,
 		"GET /api/v1/api-keys":                          auth.RoleAdmin,
 		"DELETE /api/v1/api-keys/{key_id}":              auth.RoleAdmin,
+		"POST /api/v1/api-keys/{key_id}/rotate":         auth.RoleAdmin, // 09.01
 		"POST /api/v1/triggers":                         auth.RoleAdmin,
 		"GET /api/v1/triggers":                          auth.RoleViewer,
 		"GET /api/v1/triggers/{trigger_id}":             auth.RoleViewer,

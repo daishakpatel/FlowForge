@@ -11,8 +11,30 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const expireAPIKey = `-- name: ExpireAPIKey :execrows
+UPDATE api_keys SET expires_at = LEAST(coalesce(expires_at, $1::timestamptz), $1::timestamptz)
+WHERE id = $2 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $3::timestamptz)
+`
+
+type ExpireAPIKeyParams struct {
+	ExpiresAt pgtype.Timestamptz
+	ID        string
+	Now       pgtype.Timestamptz
+}
+
+// Rotation (task 09.01): the old key stops working at @expires_at, unless it expires sooner. Only
+// an active key (not revoked, not expired at @now) matches; the UPDATE waits on a concurrent
+// revoke's row lock and re-checks, so 0 rows means the key is gone, revoked or expired.
+func (q *Queries) ExpireAPIKey(ctx context.Context, arg ExpireAPIKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, expireAPIKey, arg.ExpiresAt, arg.ID, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getAPIKey = `-- name: GetAPIKey :one
-SELECT id, name, role, secret_hash, salt, created_by, created_at, expires_at, revoked_at FROM api_keys
+SELECT id, name, role, secret_hash, salt, created_by, created_at, expires_at, revoked_at, last_used_at FROM api_keys
 WHERE id = $1
 LIMIT 1
 `
@@ -30,6 +52,7 @@ func (q *Queries) GetAPIKey(ctx context.Context, id string) (ApiKey, error) {
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.RevokedAt,
+		&i.LastUsedAt,
 	)
 	return i, err
 }
@@ -52,7 +75,7 @@ const insertAPIKey = `-- name: InsertAPIKey :one
 
 INSERT INTO api_keys (id, name, role, secret_hash, salt, created_by, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, name, role, secret_hash, salt, created_by, created_at, expires_at, revoked_at
+RETURNING id, name, role, secret_hash, salt, created_by, created_at, expires_at, revoked_at, last_used_at
 `
 
 type InsertAPIKeyParams struct {
@@ -88,6 +111,7 @@ func (q *Queries) InsertAPIKey(ctx context.Context, arg InsertAPIKeyParams) (Api
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.RevokedAt,
+		&i.LastUsedAt,
 	)
 	return i, err
 }
@@ -124,7 +148,7 @@ func (q *Queries) InsertAPIKeyIfAbsent(ctx context.Context, arg InsertAPIKeyIfAb
 }
 
 const listAPIKeys = `-- name: ListAPIKeys :many
-SELECT id, name, role, secret_hash, salt, created_by, created_at, expires_at, revoked_at FROM api_keys
+SELECT id, name, role, secret_hash, salt, created_by, created_at, expires_at, revoked_at, last_used_at FROM api_keys
 WHERE $1::timestamptz IS NULL
    OR (created_at, id) < ($1::timestamptz, $2::text)
 ORDER BY created_at DESC, id DESC
@@ -157,6 +181,7 @@ func (q *Queries) ListAPIKeys(ctx context.Context, arg ListAPIKeysParams) ([]Api
 			&i.CreatedAt,
 			&i.ExpiresAt,
 			&i.RevokedAt,
+			&i.LastUsedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -209,4 +234,16 @@ func (q *Queries) RevokeAPIKey(ctx context.Context, id string) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const touchAPIKey = `-- name: TouchAPIKey :exec
+UPDATE api_keys SET last_used_at = now()
+WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')
+`
+
+// Records a successful authentication (task 09.01), at most once a minute per key, so a busy key
+// costs one write a minute (the authenticator calls it only on a cache miss anyway).
+func (q *Queries) TouchAPIKey(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, touchAPIKey, id)
+	return err
 }

@@ -94,6 +94,74 @@ func TestAuth_RevocationTakesEffect(t *testing.T) {
 	want(t, c.do(t, e.raw, "GET", "/api/v1/runs", nil, "Authorization", "Bearer "+elsewhere).Code, 401, "after the cache TTL")
 }
 
+// TestAuth_BruteForceIsLockedOutAndAudited (09.01 §8): repeated invalid secrets for one key id
+// from one address end in 429, and every attempt, the locked-out ones included, is an audit row
+// with outcome denied.
+func TestAuth_BruteForceIsLockedOutAndAudited(t *testing.T) {
+	e := newAPIEnv(t)
+	c := newContract(t)
+	id, _, _ := auth.ParseToken(e.newKey(t, auth.RoleViewer, nil))
+	guess := "Bearer ff_" + id + "_" + strings.Repeat("A", 43)
+	for range 10 {
+		want(t, c.do(t, e.raw, "GET", "/api/v1/runs", nil, "Authorization", guess).Code, 401, "a wrong secret")
+	}
+	want(t, c.do(t, e.raw, "GET", "/api/v1/runs", nil, "Authorization", guess).Code, 429, "guess 11")
+
+	var denied, total int
+	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE outcome = 'denied'), count(*)
+		FROM audit_log WHERE action = 'GET /api/v1/runs'`).Scan(&denied, &total); err != nil {
+		t.Fatal(err)
+	}
+	if denied != 11 || total != 11 {
+		t.Errorf("audit rows: %d denied of %d, want 11 of 11", denied, total)
+	}
+}
+
+// TestAPIKeys_RotateAndLastUsed (09.01 §8): rotation returns a replacement that works at once
+// while the old key keeps working through the overlap and is refused after it; a successful
+// authentication records last_used_at; bad overlaps, unknown keys and revoked keys are refused.
+func TestAPIKeys_RotateAndLastUsed(t *testing.T) {
+	e := newAPIEnv(t)
+	c := newContract(t)
+	old := e.newKey(t, auth.RoleViewer, nil)
+	id, _, _ := auth.ParseToken(old)
+	want(t, c.do(t, e.raw, "GET", "/api/v1/runs", nil, "Authorization", "Bearer "+old).Code, 200, "old key before rotating")
+
+	rec := c.do(t, e.raw, "POST", "/api/v1/api-keys/"+id+"/rotate", []byte(`{"overlap_seconds":600}`), e.bearer(auth.RoleAdmin)...)
+	want(t, rec.Code, 201, "rotate")
+	created := decodeBody[createdAPIKeyResponse](t, rec.Body.Bytes())
+	if created.ID == id || created.Role != auth.RoleViewer {
+		t.Errorf("replacement = %+v, want a new id with the old role", created.apiKeyResponse)
+	}
+	want(t, c.do(t, e.raw, "GET", "/api/v1/runs", nil, "Authorization", "Bearer "+created.Key).Code, 200, "replacement at once")
+	want(t, c.do(t, e.raw, "GET", "/api/v1/runs", nil, "Authorization", "Bearer "+old).Code, 200, "old key during the overlap")
+	e.clk.Advance(601 * time.Second)
+	want(t, c.do(t, e.raw, "GET", "/api/v1/runs", nil, "Authorization", "Bearer "+old).Code, 401, "old key after the overlap")
+
+	list := decodeBody[struct {
+		Items []apiKeyResponse `json:"items"`
+	}](t, c.do(t, e.raw, "GET", "/api/v1/api-keys?limit=200", nil, e.bearer(auth.RoleAdmin)...).Body.Bytes())
+	found := false
+	for _, k := range list.Items {
+		if k.ID == created.ID {
+			found = true
+			if k.LastUsedAt == nil {
+				t.Error("the replacement authenticated but has no last_used_at")
+			}
+		}
+	}
+	if !found {
+		t.Errorf("the replacement %s is not in the key list", created.ID)
+	}
+
+	want(t, c.do(t, e.raw, "POST", "/api/v1/api-keys/"+created.ID+"/rotate", []byte(`{"overlap_seconds":-1}`), e.bearer(auth.RoleAdmin)...).Code, 400, "negative overlap")
+	// 18446744074 s overflows time.Duration to about 0.3 s; it must be refused, not accepted as that.
+	want(t, c.do(t, e.raw, "POST", "/api/v1/api-keys/"+created.ID+"/rotate", []byte(`{"overlap_seconds":18446744074}`), e.bearer(auth.RoleAdmin)...).Code, 400, "overflowing overlap")
+	want(t, c.do(t, e.raw, "POST", "/api/v1/api-keys/aaaaaaaaaaaa/rotate", nil, e.bearer(auth.RoleAdmin)...).Code, 404, "unknown key")
+	want(t, c.do(t, e.raw, "DELETE", "/api/v1/api-keys/"+created.ID, nil, e.bearer(auth.RoleAdmin)...).Code, 204, "revoke the replacement")
+	want(t, c.do(t, e.raw, "POST", "/api/v1/api-keys/"+created.ID+"/rotate", nil, e.bearer(auth.RoleAdmin)...).Code, 409, "rotate a revoked key")
+}
+
 func TestAPIKeys_SecretShownOnceAndWorksAtOnce(t *testing.T) {
 	e := newAPIEnv(t)
 	c := newContract(t)

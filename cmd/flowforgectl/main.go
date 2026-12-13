@@ -67,7 +67,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	if base == "" {
 		base = defaultAPIURL
 	}
-	e := &env{c: newClient(base, getenv("FF_API_KEY")), out: printer{w: stdout, json: format == "json"}, stdout: stdout, stderr: stderr, getenv: getenv}
+	c, err := newClient(base, getenv("FF_API_KEY"), getenv("FF_TLS_CA"))
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "flowforgectl:", err)
+		return 2
+	}
+	e := &env{c: c, out: printer{w: stdout, json: format == "json"}, stdout: stdout, stderr: stderr, getenv: getenv}
 	err = cmd(ctx, e, args[2:])
 	var ue usageError
 	var ae *apiError
@@ -138,5 +143,5 @@ func usage() string {
 	}
 	sort.Strings(names)
 	return "usage: flowforgectl [-o table|json] <command> [args]\ncommands:\n  " + strings.Join(names, "\n  ") +
-		"\nenvironment: FF_API_URL (default " + defaultAPIURL + "), FF_API_KEY; topics: FF_KAFKA_BROKERS\n"
+		"\nenvironment: FF_API_URL (default " + defaultAPIURL + "), FF_API_KEY, FF_TLS_CA (a private CA for an https API); topics: FF_KAFKA_BROKERS\n"
 }

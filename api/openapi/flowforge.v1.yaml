@@ -523,6 +523,40 @@ paths:
         '409': {$ref: '#/components/responses/Conflict'}
         '429': {$ref: '#/components/responses/RateLimited'}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/api-keys/{key_id}/rotate:
+    post:
+      operationId: rotateAPIKey
+      summary: Replace an API key (admin); the new key is returned this once, the old one expires after the overlap
+      description: >-
+        Creates a key with the same name, role and expiry and makes the old key expire after
+        `overlap_seconds` (default 3600; 0 ends it at once), in one transaction (09.01). Only an
+        active key can be rotated. Other API instances see the old key's new expiry within the
+        30 s key cache.
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RotateAPIKeyRequest'}
+      responses:
+        '201':
+          description: The replacement. `key` is shown only in this response.
+          headers:
+            Location: {$ref: '#/components/headers/Location'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreatedAPIKey'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/Error'}
 
   /api/v1/workers:
     get:
@@ -1843,6 +1877,7 @@ components:
         created_at: {type: string, format: date-time}
         expires_at: {type: string, format: date-time}
         revoked_at: {type: string, format: date-time}
+        last_used_at: {type: string, format: date-time, description: 'Last successful authentication, to about a minute (09.01).'}
     CreatedAPIKey:
       type: object
       additionalProperties: false
@@ -1864,6 +1899,11 @@ components:
           type: array
           items: {$ref: '#/components/schemas/APIKey'}
         next_cursor: {$ref: '#/components/schemas/NextCursor'}
+    RotateAPIKeyRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        overlap_seconds: {type: integer, minimum: 0, maximum: 604800, description: 'How long the old key keeps working; default 3600.'}
     CreateAPIKeyRequest:
       type: object
       additionalProperties: false
