@@ -6,6 +6,7 @@
 go build -o bin/flowforgectl ./cmd/flowforgectl
 export FF_API_URL=http://localhost:8080      # the default
 export FF_API_KEY=ff_xxxxxxxxxxxx_...         # a key whose role allows the commands you run
+export FF_TLS_CA=deploy/certs/ca.pem          # only for an https API with a private CA (the secure profile; 09.01)
 bin/flowforgectl workflows list
 ```
 
@@ -49,6 +50,7 @@ flowforgectl [-o table|json] <resource> <verb> [args] [flags]
 | `triggers enable <trg_id>` / `triggers disable <trg_id>` | `PATCH /triggers/{id}` | |
 | `api-keys create --name n --role r [--expires-at RFC3339]` | `POST /api-keys` | The secret is printed once. |
 | `api-keys list` / `api-keys revoke <key_id>` | `GET /api-keys` / `DELETE /api-keys/{id}` | |
+| `api-keys rotate <key_id> [--overlap 1h]` | `POST /api-keys/{id}/rotate` | Prints the replacement's secret once; the old key keeps working for the overlap (default 1h, 0 ends it now, at most 168h), then stops ([hardening](../security/hardening.md#rotating-and-revoking-api-keys)). |
 
 ### Market-data replay (direct, not the API)
 

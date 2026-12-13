@@ -96,3 +96,11 @@ The one place agents record the versions they choose (`00C` §2.6, §10.3). Add 
 | Image `prom/alertmanager` | `v0.35.1` | 2026-12-12 | 08.03 | Apache-2.0, runs as `nobody`. Compose `alertmanager`, profile `observability`: routes alerts by severity; its `amtool` checks the routing in `make test-alerts`. |
 | Image `mendhak/http-https-echo` | `43` | 2026-12-12 | 08.03 | MIT, runs as uid 1000. Compose `alert-sink`, profile `observability`: the demo's pager, logs each Alertmanager webhook it receives. |
 | Image `prometheuscommunity/postgres-exporter` | `v0.21.1` | 2026-12-12 | 08.02 | Apache-2.0. Compose `postgres-exporter` and `timescaledb-exporter`: `pg_up`, connections, commits, database size. |
+| Go | 1.27.5 | 2026-12-12 | 09.01 | Upgraded from 1.27.3: govulncheck found 7 reachable standard-library vulnerabilities fixed in 1.27.5. |
+| Image `golang` | 1.27.5-bookworm | 2026-12-12 | 09.01 | Build stage of `Dockerfile.service` and `Dockerfile.raft`; matches `go.mod`. |
+| `golang.org/x/net` | v0.64.0 | 2026-12-12 | 09.01 | BSD-3-Clause, indirect (gRPC, otel). Upgraded from v0.61.0 for a reachable govulncheck finding; its minimums raised `golang.org/x/crypto` to v0.60.0, `x/sync` to v0.25.0, `x/sys` to v0.50.0 and `x/text` to v0.44.0. `go mod tidy` also marked `github.com/prometheus/common` (v0.72.0, unchanged) direct: `internal/obs/catalogue` imports it. |
+| govulncheck (`golang.org/x/vuln`) | v1.11.0 | 2026-12-12 | 09.01 | BSD-3-Clause. `security.yml` job `go`, run with `go run …@v1.11.0`. |
+| pip-audit | 2.10.1 | 2026-12-12 | 09.01 | Apache-2.0. `security.yml` jobs `python` and `selftest`, run with `uvx`; audits `uv export` of `services/aiops/uv.lock`. |
+| Image `zricethezav/gitleaks` | `v8.30.1` | 2026-12-12 | 09.01 | MIT. `security.yml` job `secrets` (full git history), config `.gitleaks.toml`. |
+| Image `aquasec/trivy` | `0.77.0` | 2026-12-12 | 09.01 | Apache-2.0. `security.yml` jobs `trivy` (`fs`, vulnerabilities and secrets, high and critical) and `selftest`. |
+| Image `anchore/syft` | `v1.57.2` | 2026-12-12 | 09.01 | Apache-2.0. `security.yml` job `trivy`: the SPDX JSON SBOM uploaded as the `sbom` artifact. |
