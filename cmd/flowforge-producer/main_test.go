@@ -31,7 +31,7 @@ func TestRun_RejectsBadInputBeforeProducing(t *testing.T) {
 		{[]string{"--clock", "warp", "--count", "1"}, base, 2},
 		{[]string{"--file", "testdata/missing.csv"}, base, 2},
 		{nil, map[string]string{"FF_PRODUCER_RATE": "0", "FF_PRODUCER_HTTP_ADDR": "127.0.0.1:0"}, 1},
-		{nil, map[string]string{"FF_KAFKA_SECURITY_PROTOCOL": "SSL", "FF_PRODUCER_HTTP_ADDR": "127.0.0.1:0"}, 1},
+		{nil, map[string]string{"FF_KAFKA_SECURITY_PROTOCOL": "KERBEROS", "FF_PRODUCER_HTTP_ADDR": "127.0.0.1:0"}, 1},
 	}
 	clk := clock.NewFake(time.Date(2026, 11, 2, 14, 30, 0, 0, time.UTC))
 	for _, tc := range cases {

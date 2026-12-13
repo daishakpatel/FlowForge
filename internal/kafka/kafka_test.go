@@ -6,9 +6,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
 
+	"github.com/daishakpatel/flowforge/internal/clock"
+	"github.com/daishakpatel/flowforge/internal/devcerts"
 	"github.com/daishakpatel/flowforge/internal/events"
 	"github.com/daishakpatel/flowforge/internal/kafka"
 	"github.com/daishakpatel/flowforge/internal/testutil"
@@ -174,8 +177,11 @@ func TestNewClients_RejectBadConfig(t *testing.T) {
 	good := kafka.Config{Brokers: []string{"localhost:1"}, ClientID: "t", SecurityProtocol: "PLAINTEXT"}
 	for name, cfg := range map[string]kafka.Config{
 		"no brokers": {ClientID: "t", SecurityProtocol: "PLAINTEXT"},
-		"ssl":        {Brokers: good.Brokers, ClientID: "t", SecurityProtocol: "SSL"},
-		"sasl":       {Brokers: good.Brokers, ClientID: "t", SecurityProtocol: "SASL_SSL"},
+		// 09.01: SSL and SASL are supported; these are the broken variants.
+		"ssl with an unreadable CA": {Brokers: good.Brokers, ClientID: "t", SecurityProtocol: "SSL", TLSCA: "/nonexistent/ca.pem"},
+		"sasl without credentials":  {Brokers: good.Brokers, ClientID: "t", SecurityProtocol: "SASL_SSL", SASLMechanism: "SCRAM-SHA-512"},
+		"unknown sasl mechanism":    {Brokers: good.Brokers, ClientID: "t", SecurityProtocol: "SASL_PLAINTEXT", SASLMechanism: "GSSAPI", SASLUsername: "u", SASLPassword: "p"},
+		"unknown protocol":          {Brokers: good.Brokers, ClientID: "t", SecurityProtocol: "TLS"},
 	} {
 		if p, err := kafka.NewProducer(cfg); err == nil {
 			p.Close(context.Background())
@@ -203,4 +209,33 @@ func TestNewClients_RejectBadConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Close()
+}
+
+// TestNewClients_SecurityProtocols (09.01): SSL (system roots or FF_KAFKA_TLS_CA), SASL_PLAINTEXT
+// and SASL_SSL with PLAIN or SCRAM build clients; dev stays PLAINTEXT. Building does not dial.
+func TestNewClients_SecurityProtocols(t *testing.T) {
+	t.Parallel()
+	ca := t.TempDir() + "/ca.pem"
+	authority, err := devcerts.NewCA("kafka test", clock.Real{}.Now().Add(-time.Hour), clock.Real{}.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ca, authority.CertPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b := []string{"localhost:1"}
+	for name, cfg := range map[string]kafka.Config{
+		"ssl, system roots": {Brokers: b, ClientID: "t", SecurityProtocol: "SSL"},
+		"ssl, own CA":       {Brokers: b, ClientID: "t", SecurityProtocol: "SSL", TLSCA: ca},
+		"sasl_ssl scram":    {Brokers: b, ClientID: "t", SecurityProtocol: "SASL_SSL", TLSCA: ca, SASLMechanism: "SCRAM-SHA-512", SASLUsername: "u", SASLPassword: "p"},
+		"sasl_ssl scram256": {Brokers: b, ClientID: "t", SecurityProtocol: "SASL_SSL", SASLMechanism: "SCRAM-SHA-256", SASLUsername: "u", SASLPassword: "p"},
+		"sasl_plaintext":    {Brokers: b, ClientID: "t", SecurityProtocol: "SASL_PLAINTEXT", SASLMechanism: "PLAIN", SASLUsername: "u", SASLPassword: "p"},
+	} {
+		p, err := kafka.NewProducer(cfg)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		p.Close(context.Background())
+	}
 }

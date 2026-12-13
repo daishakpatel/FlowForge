@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
@@ -93,6 +94,35 @@ func TestCLI_UsageErrorsExit2(t *testing.T) {
 	}
 }
 
+// TestCLI_TrustsTheCAInFFTLSCA (09.01): an https API signed by a private CA (the secure Compose
+// profile's) is reached when FF_TLS_CA names that CA, refused when it does not, and an
+// unreadable FF_TLS_CA is a usage error naming the variable.
+func TestCLI_TrustsTheCAInFFTLSCA(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewTLSServer(jsonReply(200, `{"items":[]}`))
+	t.Cleanup(srv.Close)
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		ca       string
+		code     int
+		inStderr string
+	}{
+		"trusted":    {ca, 0, ""},
+		"system CAs": {"", 1, "certificate"},
+		"unreadable": {ca + ".missing", 2, "FF_TLS_CA"},
+	} {
+		var out, errb bytes.Buffer
+		env := map[string]string{"FF_API_URL": srv.URL, "FF_TLS_CA": c.ca}
+		code := run(t.Context(), []string{"workers", "list"}, func(k string) string { return env[k] }, &out, &errb)
+		if code != c.code || !strings.Contains(errb.String(), c.inStderr) {
+			t.Errorf("%s: exit %d, stderr %q; want %d containing %q", name, code, errb.String(), c.code, c.inStderr)
+		}
+	}
+}
+
 func TestCLI_NetworkErrorExits1(t *testing.T) {
 	t.Parallel()
 	var out, errb bytes.Buffer
@@ -143,16 +173,17 @@ func TestCLI_RequestShapes(t *testing.T) {
 	t.Parallel()
 	ok := jsonReply(200, `{"id":"x"}`)
 	f := newFakeAPI(t, map[string]http.HandlerFunc{
-		"POST /api/v1/runs/run_1/rerun":  ok,
-		"POST /api/v1/runs/run_1/cancel": ok,
-		"PATCH /api/v1/triggers/trg_1":   ok,
-		"POST /api/v1/triggers":          ok,
-		"DELETE /api/v1/api-keys/key_1":  func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) },
-		"GET /api/v1/runs/run_1/tasks":   jsonReply(200, `{"items":[]}`),
-		"POST /api/v1/api-keys":          jsonReply(201, `{"id":"key_2","key":"ff_secret"}`),
-		"GET /api/v1/workflows/wf_1":     ok,
-		"POST /api/v1/runs/run_1/retry":  ok,
-		"GET /api/v1/runs/run_1/events":  jsonReply(200, `{"items":[]}`),
+		"POST /api/v1/runs/run_1/rerun":      ok,
+		"POST /api/v1/runs/run_1/cancel":     ok,
+		"PATCH /api/v1/triggers/trg_1":       ok,
+		"POST /api/v1/triggers":              ok,
+		"DELETE /api/v1/api-keys/key_1":      func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) },
+		"GET /api/v1/runs/run_1/tasks":       jsonReply(200, `{"items":[]}`),
+		"POST /api/v1/api-keys":              jsonReply(201, `{"id":"key_2","key":"ff_secret"}`),
+		"POST /api/v1/api-keys/key_1/rotate": jsonReply(201, `{"id":"key_3","key":"ff_new"}`),
+		"GET /api/v1/workflows/wf_1":         ok,
+		"POST /api/v1/runs/run_1/retry":      ok,
+		"GET /api/v1/runs/run_1/events":      jsonReply(200, `{"items":[]}`),
 	})
 	for _, c := range []struct {
 		args       []string
@@ -165,6 +196,7 @@ func TestCLI_RequestShapes(t *testing.T) {
 		{[]string{"api-keys", "revoke", "key_1"}, "DELETE", ""},
 		{[]string{"runs", "tasks", "run_1", "--all"}, "GET", "include_superseded=true"},
 		{[]string{"api-keys", "create", "--name", "ci", "--role", "operator"}, "POST", `"role":"operator"`},
+		{[]string{"api-keys", "rotate", "key_1", "--overlap", "10m"}, "POST", `"overlap_seconds":600`},
 		{[]string{"workflows", "get", "wf_1"}, "GET", ""},
 		{[]string{"runs", "retry", "run_1"}, "POST", ""},
 		{[]string{"runs", "events", "run_1"}, "GET", "limit=200"},
@@ -177,6 +209,14 @@ func TestCLI_RequestShapes(t *testing.T) {
 		r := f.reqs[n]
 		if r.method != c.method || !strings.Contains(r.body+r.query, c.in) {
 			t.Errorf("%v: %s %s?%s %s; want %s with %q", c.args, r.method, r.path, r.query, r.body, c.method, c.in)
+		}
+	}
+	// An overlap that would round to 0 s (ending the old key at once) or is negative is a usage
+	// error, not a silent change of meaning; nothing is sent.
+	for _, o := range []string{"999ms", "-5m"} {
+		n := len(f.reqs)
+		if code, _, stderr := f.run(t, "api-keys", "rotate", "key_1", "--overlap", o); code != 2 || !strings.Contains(stderr, "--overlap") || len(f.reqs) != n {
+			t.Errorf("--overlap %s: exit %d, %d requests, stderr %q; want 2 and no request", o, code, len(f.reqs)-n, stderr)
 		}
 	}
 }
@@ -346,7 +386,7 @@ func TestCLI_TopicsEnsureRejectsBadInputWithoutDialing(t *testing.T) {
 	}{
 		{[]string{"topics", "ensure", "--nope"}, nil, 2, "usage"},
 		{[]string{"topics", "ensure", "extra"}, nil, 2, "usage"},
-		{[]string{"topics", "ensure"}, map[string]string{"FF_KAFKA_SECURITY_PROTOCOL": "SSL"}, 1, "FF_KAFKA_SECURITY_PROTOCOL"},
+		{[]string{"topics", "ensure"}, map[string]string{"FF_KAFKA_SECURITY_PROTOCOL": "KERBEROS"}, 1, "FF_KAFKA_SECURITY_PROTOCOL"},
 		{[]string{"topics", "ensure"}, map[string]string{"FF_KAFKA_BROKERS": "not an address"}, 1, "FF_KAFKA_BROKERS"},
 		{[]string{"topics", "ensure", "-f", "testdata/missing.yaml"}, nil, 1, "open topics file"},
 	}
