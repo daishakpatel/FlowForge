@@ -1,0 +1,71 @@
+name: images
+
+# Task 09.02: the container images and the Compose stack. Dockerfiles are linted (hadolint), every
+# profile's Compose config must be valid, every image must build, run as non-root and have a
+# HEALTHCHECK (its size goes to the job summary), trivy scans each image (HIGH and CRITICAL with a fix fail;
+# exceptions in .security/allowlist.yaml, expiring), and profiles core and ui must boot healthy (core without Kafka
+# or Raft). The whole demo runs nightly (nightly.yml). Policy: docs/security/hardening.md.
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  schedule:
+    - cron: "37 5 * * 1" # Mondays: base-image advisories published since the last push
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Actions are pinned to commit SHAs; tool images are pinned here and in docs/decisions/versions.md.
+env:
+  HADOLINT_IMAGE: hadolint/hadolint:v2.14.0
+  TRIVY_IMAGE: aquasec/trivy:0.77.0
+
+jobs:
+  lint:
+    name: hadolint + compose config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: hadolint
+        run: |
+          for f in deploy/docker/Dockerfile.*; do
+            echo "== $f"
+            docker run --rm -i "$HADOLINT_IMAGE" hadolint - < "$f"
+          done
+      - run: scripts/ci/check-images.sh --config
+
+  images:
+    name: build, non-root, scan, boot core
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: build every image; non-root and HEALTHCHECK; sizes
+        run: |
+          FF_VERSION="${GITHUB_SHA::7}" FF_COMMIT="${GITHUB_SHA::7}" scripts/ci/check-images.sh | tee "$RUNNER_TEMP/images.txt"
+          { echo '### Image sizes'; echo '```'; sed -n '/^IMAGE/,$p' "$RUNNER_TEMP/images.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: trivy image (high and critical)
+        run: |
+          go run ./scripts/ci/allowlist -ids trivy > "$RUNNER_TEMP/.trivyignore"
+          for img in flowforge-api flowforge-scheduler flowforge-worker flowforge-processor flowforge-producer \
+                     flowforge-migrate flowforgectl flowforge-raft flowforge-aiops flowforge-web; do
+            echo "== $img:dev"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP:/ci:ro" \
+              -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" "$TRIVY_IMAGE" image \
+              --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --ignorefile /ci/.trivyignore "$img:dev"
+          done
+      - name: profile core boots healthy, non-root, without Kafka or Raft
+        run: scripts/ci/check-images.sh --boot core
+      # The dashboard on its own: nginx writes its rendered config into a tmpfs it must own.
+      - name: profile ui boots healthy
+        run: scripts/ci/check-images.sh --boot ui
+      - if: failure()
+        run: docker compose --profile '*' logs --no-color --tail=200
