@@ -26,8 +26,8 @@ status() { curl -fsS -H "Authorization: Bearer $KEY" http://127.0.0.1:8080/api/v
 
 ```bash
 status                                              # scheduler leader/epoch, raft.available, workers.alive
-docker compose --profile core --profile raft ps     # which schedulers are running or restarting
-docker compose --profile core --profile raft logs --tail=50 scheduler-1 scheduler-2 scheduler-3
+docker compose --profile ha ps     # which schedulers are running or restarting
+docker compose --profile ha logs --tail=50 scheduler-1 scheduler-2 scheduler-3
 make raft-status                                    # the Raft KV itself
 ```
 
@@ -41,14 +41,14 @@ make raft-status                                    # the Raft KV itself
 
 1. **Make sure at least one scheduler runs:**
    ```bash
-   docker compose --profile core --profile raft up -d scheduler-1 scheduler-2 scheduler-3
+   docker compose --profile ha up -d scheduler-1 scheduler-2 scheduler-3
    ```
 2. **If Raft has no quorum,** restore it first (`make raft-restart N=…`, see the quorum-loss runbook).
 3. **If Postgres is down,** restore it: no scheduler can activate an epoch without it, by design.
 4. **Never** lower `cluster_state.epoch` or edit the leader key while any raft-mode scheduler may run: a deposed leader could commit again.
 5. **Switching back to `FF_COORDINATION=local`** (a local scheduler refuses to start, "needs scheduler epoch 0, but this database is at epoch N"): stop **every** scheduler first, then reset the fence:
    ```bash
-   docker compose --profile core --profile raft stop scheduler-1 scheduler-2 scheduler-3
+   docker compose --profile ha stop scheduler-1 scheduler-2 scheduler-3
    psql "$FF_PG_DSN" -c 'UPDATE cluster_state SET epoch = 0, leader_id = NULL'
    ```
 6. **No leader for up to about 10–15 s after a scheduler froze mid-transaction** is expected: Postgres ends its idle session (`idle_in_transaction_session_timeout`) before the new leader's fence can activate.

@@ -18,9 +18,18 @@ LDFLAGS               := -X $(MODULE)/internal/version.version=$(VERSION) -X $(M
 COVER_PROFILE         := coverage.out
 PROFILE               := core streaming# override on the command line (make dev-up PROFILE=streaming), not from the environment
 COMPOSE               := docker compose $(addprefix --profile ,$(PROFILE))
+# make dev-up starts only the dependencies of PROFILE (host-run development, the test suites); the
+# whole stack is make stack-up STACK=... (09.02). Named services start regardless of their profiles.
+DEV_DEPS_core         := postgres
+DEV_DEPS_ai           := postgres
+DEV_DEPS_streaming    := timescaledb kafka
+DEV_DEPS              := $(sort $(foreach p,$(PROFILE),$(DEV_DEPS_$(p))))
+STACK                 := full# the profiles stack-up starts: make stack-up STACK=core, STACK="core ui"
+STACK_COMPOSE         := docker compose $(addprefix --profile ,$(STACK))
+ALL_COMPOSE           := docker compose --profile '*'
 KAFKA_TOPICS_FILE     ?= deploy/kafka/topics.yaml
 
-.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai test-e2e-ui lint lint-selftest test-fault-raft test-fault-streaming fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline web-install web-lint web-test web-build web-dev web-api web-api-check web-e2e clean dev-up dev-down dev-reset psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down trace-up trace-demo dashboards test-metrics metrics-check obs-smoke test-alerts alert-failover-check log-audit observability-check secure-certs secure-up secure-down secure-smoke test-e2e-secure
+.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai test-e2e-ui lint lint-selftest test-fault-raft test-fault-streaming fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline web-install web-lint web-test web-build web-dev web-api web-api-check web-e2e clean dev-up dev-down dev-reset stack-up stack-down demo demo-failure images-check compose-check psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down trace-up trace-demo dashboards test-metrics metrics-check obs-smoke test-alerts alert-failover-check log-audit observability-check secure-certs secure-up secure-down secure-smoke test-e2e-secure
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -210,15 +219,36 @@ openapi-check: ## Validate the OpenAPI spec, check route parity, run contract te
 clean: ## Remove build and coverage output
 	rm -rf bin $(COVER_PROFILE)
 
-dev-up: ## Start postgres, timescaledb and kafka (profiles core, streaming; PROFILE=streaming for one) and wait until healthy
-	$(COMPOSE) up -d --wait
+dev-up: ## Start postgres, timescaledb and kafka for host-run services and tests (PROFILE=streaming: timescaledb + kafka) and wait until healthy
+	@test -n "$(DEV_DEPS)" || { echo 'dev-up starts only databases and Kafka: PROFILE takes core, ai or streaming (whole stacks: make stack-up STACK=...)' >&2; exit 2; }
+	docker compose up -d --wait $(DEV_DEPS)
 
-dev-down: ## Stop the dev databases (data is kept)
-	$(COMPOSE) down
+dev-down: ## Stop every Compose container of the project, whatever started it (data is kept)
+	$(ALL_COMPOSE) down
 
-dev-reset: ## Delete the dev databases' volumes and start them fresh (re-runs init SQL)
-	$(COMPOSE) down -v
-	$(COMPOSE) up -d --wait
+dev-reset: ## Delete every Compose volume (databases, Kafka, Raft) and start the dev databases fresh (re-runs init SQL)
+	$(ALL_COMPOSE) down -v
+	docker compose up -d --wait $(DEV_DEPS)
+
+# The containerized stack (09.02): profiles in docker-compose.yml, map in docs/development.md.
+stack-up: ## Build and start Compose profiles and wait until healthy: make stack-up STACK=core (default full; ha, streaming, ai, ui, observability)
+	FF_VERSION=$(VERSION) FF_COMMIT=$(COMMIT) $(STACK_COMPOSE) up -d --build --wait --wait-timeout 600
+
+stack-down: ## Stop and remove the containers of STACK's profiles (volumes are kept)
+	$(STACK_COMPOSE) down
+
+demo: ## The whole platform in one command: full stack, seed, market-data-hourly, a Raft failover, the AI failure loop (scripts/demo/demo.sh)
+	FF_VERSION=$(VERSION) FF_COMMIT=$(COMMIT) scripts/demo/demo.sh
+
+demo-failure: ## Only the failure scenario on the running full stack: stalled processor, AI report, approval in the dashboard
+	scripts/demo/seed.sh
+	scripts/demo/demo-failure.sh
+
+images-check: ## Build every image; check each is non-root with a HEALTHCHECK and print their sizes (scripts/ci/check-images.sh)
+	FF_VERSION=$(VERSION) FF_COMMIT=$(COMMIT) scripts/ci/check-images.sh
+
+compose-check: ## docker compose config for every profile, and the secure override (scripts/ci/check-images.sh --config)
+	scripts/ci/check-images.sh --config
 
 psql: ## psql into flowforge as the app role
 	$(COMPOSE) exec postgres psql -U flowforge -d flowforge
@@ -258,8 +288,8 @@ raft-restart: ## Start a stopped or killed Raft node again and wait until health
 	@test -n "$(N)" || { echo "usage: make raft-restart N=<1|2|3>"; exit 2; }
 	$(RAFT_COMPOSE) up -d --wait raft-$(N)
 
-# The control plane on Raft (04.07): Postgres, raft-1..3, the API on 127.0.0.1:8080, scheduler-1..3, worker-1..2.
-FAILOVER_COMPOSE := docker compose --profile core --profile raft
+# The control plane on Raft (04.07; profile ha since 09.02): Postgres, raft-1..3, the API on 127.0.0.1:8080, scheduler-1..3, worker-1..2.
+FAILOVER_COMPOSE := docker compose --profile ha
 
 failover-up: ## Build and start the Raft-coordinated control plane (3 schedulers, API, 2 workers) for the failover demo
 	$(FAILOVER_COMPOSE) up -d --build
@@ -268,7 +298,7 @@ failover-down: ## Stop and remove the failover demo's containers (volumes are ke
 	$(FAILOVER_COMPOSE) down
 
 # The secure profile (09.01): the failover stack plus the AI service with every FlowForge link on mTLS.
-SECURE_COMPOSE := docker compose -f docker-compose.yml -f docker-compose.secure.yml --profile core --profile raft --profile ai
+SECURE_COMPOSE := docker compose -f docker-compose.yml -f docker-compose.secure.yml --profile ha --profile ai
 
 secure-certs: ## Write a throwaway dev CA and per-service certificates to deploy/certs (gitignored)
 	scripts/dev/gen-certs.sh
@@ -284,7 +314,7 @@ secure-down: ## Stop and remove the secure profile's containers (volumes are kep
 	$(SECURE_COMPOSE) down
 
 trace-up: ## The full Compose stack with Jaeger, Prometheus and Grafana (08.01, 08.02): 127.0.0.1:16686, :9090 and :3000
-	FF_DEV_AI_OTLP_ENDPOINT=http://jaeger:4318 docker compose --profile full --profile observability up -d --build
+	FF_DEV_AI_OTLP_ENDPOINT=http://jaeger:4318 docker compose --profile full up -d --build
 
 trace-demo: ## One run, one trace: runs a failing workflow and its AI investigation, prints the Jaeger URL (needs make trace-up)
 	scripts/dev/trace-demo.sh

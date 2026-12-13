@@ -23,8 +23,8 @@ Alert (08.03): **WorkerLeaseExpirySpike** (ticket: 3 or more worker leases expir
 KEY=ff_devcompose27_ZGV2LW9ubHktY29tcG9zZS1hZG1pbi1rZXktMDQuMDc   # the Compose demo's dev-only admin key
 curl -fsS -H "Authorization: Bearer $KEY" http://127.0.0.1:8080/api/v1/workers
 curl -fsS -H "Authorization: Bearer $KEY" http://127.0.0.1:8080/api/v1/cluster/status   # workers.alive, raft.available
-docker compose --profile core --profile raft ps worker-1 worker-2
-docker compose --profile core --profile raft logs --tail=50 worker-1
+docker compose --profile ha ps worker-1 worker-2
+docker compose --profile ha logs --tail=50 worker-1
 ```
 
 - **The process exited or the container stopped:** the worker died.
@@ -35,7 +35,7 @@ docker compose --profile core --profile raft logs --tail=50 worker-1
 
 1. **Restart or replace the worker:**
    ```bash
-   docker compose --profile core --profile raft up -d worker-1
+   docker compose --profile ha up -d worker-1
    ```
    It registers again: a new lease, and `worker.registered`.
 2. **Abandoned work needs nothing:** it is retried per each task's retry policy. Tasks whose attempts are used up go FAILED, and their runs follow `on_failure`. Rerun them if needed (`POST /api/v1/runs/{id}/rerun`).

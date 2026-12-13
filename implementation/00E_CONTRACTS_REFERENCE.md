@@ -388,14 +388,20 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_DEV_GRAFANA_PASSWORD` (08.02) | `admin` | `docker-compose.yml`: Grafana's admin password; anonymous users are viewers (local dev only) |
 | `FF_DEV_ALERTMANAGER_PORT` (08.03) | `9093` | `docker-compose.yml`: Alertmanager's host port, profile `observability` (local dev only) |
 | `FF_DEV_AI_OTLP_ENDPOINT` (08.01) | unset | `docker-compose.yml`: the AI service's OTLP/HTTP endpoint; `make trace-up` sets `http://jaeger:4318` (local dev only) |
+| `FF_DEV_WEB_PORT` (09.02) | `8088` | `docker-compose.yml`: the dashboard's host port, profile `ui` (local dev only) |
+| `FF_VERSION` / `FF_COMMIT` (09.02) | `dev` / `unknown` | `docker-compose.yml`: the version and commit stamped into the images (build args `VERSION`, `COMMIT`); `make stack-up` and `make demo` pass `git describe` and the short commit |
+| `FF_HEALTH_URL` (09.02) | the service's own `http://127.0.0.1:<port>/readyz` (image build arg `HEALTH_URL`; empty for `flowforge-migrate` and `flowforgectl`) | `flowforge-healthcheck`, the Go images' `HEALTHCHECK`: exit 0 only on a 2xx; an `https://` URL is verified against `FF_TLS_CA` |
+| `FF_WEB_RESOLVER` (09.02) | `127.0.0.11` (Docker's embedded DNS) | `deploy/docker/Dockerfile.web`: the DNS server nginx resolves `FF_WEB_API_UPSTREAM` with, per request |
+| `FF_DEMO_SKIP_UP` (09.02) | unset | `scripts/demo/demo.sh`: `1` runs the demo on the stack that is already up (tooling only) |
+| `FF_CLONE_URL` / `FF_CLONE_REF` (09.02) | this checkout / its `HEAD` | `scripts/ci/fresh-clone-check.sh`: what to clone and check out (tooling only) |
 | `FF_TEST_PG_DSN` / `FF_TEST_MD_DSN` | unset (start containers) | `internal/testutil`: admin DSN (URL form) of an existing server (tests only) |
 | `FF_FAILPOINTS` | unset (test builds with tag `failpoint` only: `name=error|panic,…`) | crash-consistency tests (03.04) |
 | `FF_TEST_REQUIRE_DOCKER` | unset (skip without Docker) | `internal/testutil`: fail instead of skip when containers can't start (tests only; CI sets it) |
 | `FF_FAULT_RESULTS` / `FF_FAULT_CONTAINERS` / `FF_FAULT_ARTIFACTS` | unset (no results file / in-process scenarios only / temp dir) | `test/fault/raft` (tests only, 04.08): results file, run the container-level scenarios (`1`), where non-linearizable histories are kept |
 | `FF_WEB_API_URL` (07.01) | `http://127.0.0.1:8080` | `web/vite.config.ts`: the API the dashboard's dev and preview servers proxy `/api` to (local dev only) |
-| `FF_WEB_API_UPSTREAM` (07.01) | `http://api:8080` | `deploy/docker/Dockerfile.web`: the API nginx proxies `/api` to |
+| `FF_WEB_API_UPSTREAM` (07.01) | `http://api:8080` | `deploy/docker/Dockerfile.web`: the API nginx proxies `/api` to (Compose sets `http://flowforge-api:8080`) |
 | `FF_WEB_E2E_KEY` / `FF_WEB_E2E_BASE_URL` (07.01) | unset (smoke test skipped) / the Vite dev server | `web/e2e` (Playwright only): an operator or admin key for the smoke flow (`make web-e2e` passes the dev Compose admin key); a dashboard already running to test instead |
-| `FF_WEB_E2E_COMPOSE` / `FF_WEB_E2E_SCREENSHOTS` / `FF_WEB_E2E_MD_PAUSE` / `FF_WEB_E2E_MD_RESUME` (07.02) | unset (the chaos and market-data specs skip; no screenshots) | `web/e2e` (Playwright only): the Compose command the cluster chaos tests kill and restart services with (e.g. `docker compose --profile core --profile raft`); a folder for the guide's screenshots; shell commands that pause and resume a market-data processor |
+| `FF_WEB_E2E_COMPOSE` / `FF_WEB_E2E_SCREENSHOTS` / `FF_WEB_E2E_MD_PAUSE` / `FF_WEB_E2E_MD_RESUME` (07.02) | unset (the chaos and market-data specs skip; no screenshots) | `web/e2e` (Playwright only): the Compose command the cluster chaos tests kill and restart services with (e.g. `docker compose --profile ha`); a folder for the guide's screenshots; shell commands that pause and resume a market-data processor |
 | `FF_E2E_UI` / `FF_WEB_E2E_AI_DEFINITION` (07.03) | unset (the dashboard incident loop skips) | tooling only: `FF_E2E_UI=1` runs `TestUIIncidentLoop` (`make test-e2e-ui`, with `FF_E2E_AI_SERVICE=1`), which starts the 06.07 stack and runs `web/e2e/incident-loop.spec.ts` with `FF_WEB_E2E_AI_DEFINITION` set to the registered `market-data-demo` definition id |
 
 Config precedence: defaults < config file (optional `FF_CONFIG_FILE`) < env. Secrets never logged (§ redaction). Loader, file format and validation rules: `docs/configuration.md` (task 01.03).

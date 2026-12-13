@@ -1,14 +1,59 @@
-# Local development stack (task 01.02). Credentials are dev-only constants (00C §10.4).
-# Profiles: core = postgres; streaming = timescaledb + kafka (05.01); ai = postgres for aiops;
-# raft = the 3-node Raft KV (04.06), plus with core the Raft-coordinated control plane (04.07);
-# ui and obs are reserved for later tasks; full = everything. Map: docs/development.md.
-# Image tags are pinned; keep them in step with internal/testutil and docs/decisions/versions.md.
+# FlowForge in Compose (task 01.02, restructured into profiles in 09.02). Credentials are dev-only
+# constants (00C §10.4); nothing secret is baked into an image. Profiles (docs/development.md):
+#
+#   core           postgres, timescaledb, both migrations, the API and one scheduler (FF_COORDINATION=local),
+#                  two workers. No Kafka, no Raft. 2 GiB of memory limits.
+#   ha             the control plane on Raft instead: raft-1..3, the API and three schedulers that elect one
+#                  leader (FF_COORDINATION=raft), two workers (04.07). Use it instead of core, not with it.
+#   streaming      kafka, its topics, the marketdata migration and flowforge-processor (05.x).
+#   producer       flowforge-producer, on demand: docker compose --profile streaming --profile producer up -d producer
+#   ai             ai-ops in mock mode (06.x), after its migration and knowledge-base sync (ai-init).
+#   ui             the dashboard (07.x) on 127.0.0.1:${FF_DEV_WEB_PORT:-8088}.
+#   observability  prometheus, grafana, jaeger, alertmanager and the exporters (08.x).
+#   full           everything: ha + streaming + ai + ui + observability. 7 GiB of limits; give Docker 8 GB.
+#   raft           only raft-1..3, for the Raft KV on its own (make raft-up, the Raft tests).
+#
+# core and ha both run an API that answers as flowforge-api and both publish 8080, so starting them
+# together fails on the port instead of mixing coordination modes. Moving from ha/full back to core
+# needs fresh volumes (make dev-reset): a database fenced by a Raft epoch refuses a local scheduler.
+#
+# `make dev-up` starts only the databases and Kafka, for running services on the host. The whole
+# stack: make stack-up STACK=core (or ha, full, ...); the demo: make demo.
+#
+# Every FlowForge container runs as a non-root user with a read-only root filesystem, no added
+# privileges and no capabilities, with a memory limit; its image has a HEALTHCHECK, and services
+# start in order on depends_on conditions. Image tags are pinned; keep them in step with
+# internal/testutil and docs/decisions/versions.md.
 name: flowforge
+
+x-hardened: &hardened
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+x-go-build: &go-build
+  context: .
+  dockerfile: deploy/docker/Dockerfile.service
+  args: &go-build-args
+    VERSION: ${FF_VERSION:-dev}
+    COMMIT: ${FF_COMMIT:-unknown}
+
+x-dev-keys:
+  # Dev-only keys (never use them anywhere else). The admin key seeds an admin API key on first start;
+  # the ai-readonly key is what ai-ops reads /internal/v1 with (06.02); FF_AI_TOKEN is the key the
+  # API and the workers send to ai-ops, which accepts it as FF_AI_SERVICE_KEY.
+  - &admin-key ${FF_ADMIN_BOOTSTRAP_KEY:-ff_devcompose27_ZGV2LW9ubHktY29tcG9zZS1hZG1pbi1rZXktMDQuMDc}
+  - &ai-read-key ${FF_AI_READ_KEY:-ff_aidevcompose_ZGV2LW9ubHktY29tcG9zZS1haS1yZWFkb25seS0wNjI}
+  - &ai-token ${FF_AI_TOKEN:-dev-only-ai-key}
+
+x-pg-dsn: &pg-dsn postgres://flowforge:flowforge@postgres:5432/flowforge?sslmode=disable
+x-md-dsn: &md-dsn postgres://md:md@timescaledb:5432/marketdata?sslmode=disable
 
 services:
   postgres:
     image: pgvector/pgvector:0.8.7-pg16
-    profiles: [core, ai, raft, full] # raft: the control plane on Raft needs it (04.07)
+    profiles: [core, ha, ai, full]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -24,10 +69,11 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+    mem_limit: 512m
 
   timescaledb:
     image: timescale/timescaledb:2.31.0-pg16
-    profiles: [streaming, full]
+    profiles: [core, ha, streaming, full]
     environment:
       POSTGRES_USER: md
       POSTGRES_PASSWORD: md
@@ -42,11 +88,12 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+    mem_limit: 512m
 
   # Single-broker Kafka in KRaft mode (task 05.01, ADR-010): broker and controller in one process.
   # Containers use kafka:9092; the host uses localhost:19092 (FF_KAFKA_BROKERS for host-run tools,
-  # `make topics`). Topics are never auto-created: `make topics` creates them from
-  # deploy/kafka/topics.yaml, so a misspelt topic fails loudly. Map: docs/architecture/event-schemas.md.
+  # `make topics`). Topics are never auto-created: kafka-topics (below) or `make topics` creates them
+  # from deploy/kafka/topics.yaml, so a misspelt topic fails loudly. Map: docs/architecture/event-schemas.md.
   kafka:
     image: apache/kafka:4.1.1
     profiles: [streaming, full]
@@ -73,21 +120,75 @@ services:
       - kafkadata:/var/lib/kafka/data
     healthcheck:
       # Ready once the broker answers an API-versions request on its in-network listener.
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      # The probe starts its own JVM: a small heap keeps it inside mem_limit next to the broker, and the
+      # timeout allows for a loaded machine (JVM start alone took 11 s there with the 10 s it had).
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS=-Xmx64m /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
       interval: 5s
-      timeout: 10s
+      timeout: 20s
       start_period: 10s
       retries: 30
+    mem_limit: 1g
+
+  # One-shot jobs (09.02): the schema of each database and the Kafka topics. Each is idempotent and
+  # exits 0, and the services that need it wait for service_completed_successfully.
+  flowforge-migrate:
+    <<: *hardened
+    build: {<<: *go-build, args: {<<: *go-build-args, SERVICE: flowforge-migrate}}
+    image: flowforge-migrate:dev
+    profiles: [core, ha, full]
+    command: ["up"]
+    healthcheck: {disable: true} # a one-shot job: dependants wait for it to exit 0
+    environment:
+      FF_PG_DSN: *pg-dsn
+      FF_LOG_FORMAT: text
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: "no"
+    mem_limit: 128m
+
+  flowforge-migrate-md:
+    <<: *hardened
+    image: flowforge-migrate:dev # built by flowforge-migrate; same build, so either can build it
+    build: {<<: *go-build, args: {<<: *go-build-args, SERVICE: flowforge-migrate}}
+    profiles: [core, ha, streaming, full]
+    command: ["--db", "marketdata", "up"]
+    healthcheck: {disable: true} # a one-shot job: dependants wait for it to exit 0
+    environment:
+      FF_MD_PG_DSN: *md-dsn
+      FF_LOG_FORMAT: text
+    depends_on:
+      timescaledb: {condition: service_healthy}
+    restart: "no"
+    mem_limit: 128m
+
+  kafka-topics:
+    <<: *hardened
+    build: {<<: *go-build, args: {<<: *go-build-args, SERVICE: flowforgectl}}
+    image: flowforgectl:dev
+    profiles: [streaming, full]
+    command: ["topics", "ensure", "-f", "/srv/flowforge/topics.yaml"]
+    healthcheck: {disable: true} # a one-shot job: dependants wait for it to exit 0
+    environment:
+      FF_KAFKA_BROKERS: kafka:9092
+    volumes:
+      - ./deploy/kafka/topics.yaml:/srv/flowforge/topics.yaml:ro
+    depends_on:
+      kafka: {condition: service_healthy}
+    restart: "no"
+    mem_limit: 128m
 
   # 3-node Raft KV (task 04.06): static peers on the internal network. The client port 7000 is
   # published on the host as 7001-7003; the peer port 7100 is never published. The admin token is
-  # a dev-only default (FF_RAFT_ADMIN_TOKEN). Map: docs/architecture/raft-operations.md.
+  # a dev-only default (FF_RAFT_ADMIN_TOKEN). Healthy when READY (the image's HEALTHCHECK).
+  # Map: docs/architecture/raft-operations.md.
   raft-1: &raft
+    <<: *hardened
     build:
       context: .
       dockerfile: deploy/docker/Dockerfile.raft
+      args: *go-build-args
     image: flowforge-raft:dev
-    profiles: [raft, full]
+    profiles: [ha, raft, full]
     environment: &raft-env
       FF_RAFT_NODE_ID: "1"
       FF_RAFT_PEERS: 1=raft-1:7100,2=raft-2:7100,3=raft-3:7100
@@ -110,6 +211,7 @@ services:
       retries: 30
       start_period: 5s
     restart: "no"
+    mem_limit: 256m
 
   raft-2:
     <<: *raft
@@ -131,42 +233,30 @@ services:
     volumes:
       - raft3data:/data
 
-  # Control plane on Raft, the failover demo (task 04.07): migrate once, then the API, three
-  # schedulers that elect one leader through raft-1..3 (FF_COORDINATION=raft), and two workers.
-  # Run with both profiles: docker compose --profile core --profile raft up -d --build
-  # (make failover-up). The admin key is a dev-only default; the workers' key is created at
-  # startup by worker-bootstrap. A scheduler deposed mid-decision exits on STALE_EPOCH and is
-  # restarted as a candidate. Map: docs/architecture/leadership-and-fencing.md.
-  flowforge-migrate:
-    build: {context: ., dockerfile: deploy/docker/Dockerfile.service, args: {SERVICE: flowforge-migrate}}
-    image: flowforge-migrate:dev
-    profiles: [raft, full]
-    command: ["up"]
-    environment:
-      FF_PG_DSN: postgres://flowforge:flowforge@postgres:5432/flowforge?sslmode=disable
-      FF_LOG_FORMAT: text
-    depends_on:
-      postgres: {condition: service_healthy}
-    restart: "no"
-
-  flowforge-api:
-    build: {context: ., dockerfile: deploy/docker/Dockerfile.service, args: {SERVICE: flowforge-api}}
+  # The API (profile ha/full: on Raft). Three schedulers elect one leader through raft-1..3
+  # (FF_COORDINATION=raft); a scheduler deposed mid-decision exits on STALE_EPOCH and is restarted
+  # as a candidate. Map: docs/architecture/leadership-and-fencing.md.
+  flowforge-api: &api
+    <<: *hardened
+    build: {<<: *go-build, args: {<<: *go-build-args, SERVICE: flowforge-api, HEALTH_URL: "http://127.0.0.1:8080/readyz"}}
     image: flowforge-api:dev
-    profiles: [raft, full]
+    profiles: [ha, full]
     environment: &control-plane
       FF_ENV: dev
       FF_LOG_FORMAT: text
-      FF_PG_DSN: postgres://flowforge:flowforge@postgres:5432/flowforge?sslmode=disable
+      FF_PG_DSN: *pg-dsn
+      FF_MD_PG_DSN: *md-dsn
+      FF_KAFKA_BROKERS: kafka:9092
+      FF_PROCESSOR_STATS_URL: http://processor:8085/stats
       FF_COORDINATION: raft
       FF_RAFT_ENDPOINTS: raft-1:7000,raft-2:7000,raft-3:7000
       # A takeover takes about TTL + renew; 6s/2s keeps it under the 10 s target (defaults 10s/3s).
       FF_LEADER_TTL: 6s
       FF_LEADER_RENEW: 2s
-      FF_ADMIN_BOOTSTRAP_KEY: ${FF_ADMIN_BOOTSTRAP_KEY:-ff_devcompose27_ZGV2LW9ubHktY29tcG9zZS1hZG1pbi1rZXktMDQuMDc} # dev-only
-      # The ai-readonly key "aiops" (task 06.02) that ai-ops reads /internal/v1 with. Dev-only.
-      FF_AI_BOOTSTRAP_KEY: ${FF_AI_READ_KEY:-ff_aidevcompose_ZGV2LW9ubHktY29tcG9zZS1haS1yZWFkb25seS0wNjI}
-      # The API's operator proxy to ai-ops (07.03, POST /api/v1/investigations); the schedulers ignore it. Dev only.
-      FF_AI_TOKEN: ${FF_AI_TOKEN:-dev-only-ai-key}
+      FF_ADMIN_BOOTSTRAP_KEY: *admin-key
+      FF_AI_BOOTSTRAP_KEY: *ai-read-key
+      # The API's operator proxy to ai-ops (07.03, POST /api/v1/investigations); the schedulers ignore it.
+      FF_AI_TOKEN: *ai-token
       # Traces go to Jaeger (profile observability, 08.01); without it they are counted as dropped.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
     ports:
@@ -177,16 +267,19 @@ services:
       raft-2: {condition: service_healthy}
       raft-3: {condition: service_healthy}
     restart: unless-stopped
+    mem_limit: 256m
 
   scheduler-1: &scheduler
-    build: {context: ., dockerfile: deploy/docker/Dockerfile.service, args: {SERVICE: flowforge-scheduler}}
+    <<: *hardened
+    build: {<<: *go-build, args: {<<: *go-build-args, SERVICE: flowforge-scheduler, HEALTH_URL: "http://127.0.0.1:8081/readyz"}}
     image: flowforge-scheduler:dev
-    profiles: [raft, full]
+    profiles: [ha, full]
     environment:
       <<: *control-plane
       FF_SCHED_NODE_ID: scheduler-1
     depends_on: *control-plane-deps
     restart: unless-stopped
+    mem_limit: 256m
 
   scheduler-2:
     <<: *scheduler
@@ -200,32 +293,70 @@ services:
       <<: *control-plane
       FF_SCHED_NODE_ID: scheduler-3
 
-  # Creates a worker-role API key through the API and leaves it in a config file the workers read
-  # (FF_CONFIG_FILE). Dev only: each start creates a new key.
+  # The API and its one scheduler without Raft (profile core): FF_COORDINATION=local. The API answers
+  # as flowforge-api too (a network alias), so the workers, ai-ops and the dashboard find either one.
+  flowforge-api-local:
+    <<: *api
+    profiles: [core]
+    environment:
+      <<: *control-plane
+      FF_COORDINATION: local
+    networks:
+      default: {aliases: [flowforge-api]}
+    depends_on: &local-deps
+      flowforge-migrate: {condition: service_completed_successfully}
+
+  scheduler-local:
+    <<: *scheduler
+    profiles: [core]
+    environment:
+      <<: *control-plane
+      FF_COORDINATION: local
+      FF_SCHED_NODE_ID: scheduler-local
+    depends_on: *local-deps
+
+  # Leaves a worker-role API key in a config file the workers read (FF_CONFIG_FILE). It keeps the key
+  # from an earlier start while the API still lists it active (not revoked or expiring), so a second
+  # `up` does not swap the workers' key under their live registrations; otherwise it creates one.
+  # Dev only. It waits for whichever API runs. FF_BOOTSTRAP_API/FF_BOOTSTRAP_CURL: the secure override.
   worker-bootstrap:
     image: curlimages/curl:8.11.1
-    profiles: [raft, full]
+    profiles: [core, ha, full]
     user: "0"
     environment:
-      FF_ADMIN_BOOTSTRAP_KEY: ${FF_ADMIN_BOOTSTRAP_KEY:-ff_devcompose27_ZGV2LW9ubHktY29tcG9zZS1hZG1pbi1rZXktMDQuMDc} # dev-only
+      FF_ADMIN_BOOTSTRAP_KEY: *admin-key
+      FF_BOOTSTRAP_API: http://flowforge-api:8080
+      FF_BOOTSTRAP_CURL: ""
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        until body=$$(curl -fsS -X POST -H "Authorization: Bearer $$FF_ADMIN_BOOTSTRAP_KEY" -H 'Content-Type: application/json' \
-            -d '{"name":"compose-workers","role":"worker"}' http://flowforge-api:8080/api/v1/api-keys); do sleep 1; done
+        admin="Authorization: Bearer $$FF_ADMIN_BOOTSTRAP_KEY"
+        key=$$(sed -n 's/^FF_WORKER_TOKEN: //p' /bootstrap/worker.yaml 2>/dev/null)
+        id=$${key#ff_}; id=$${id%%_*}
+        if [ -n "$$key" ] && list=$$(curl -fsS $$FF_BOOTSTRAP_CURL -H "$$admin" "$$FF_BOOTSTRAP_API/api/v1/api-keys?limit=200") &&
+            echo "$$list" | grep -o "{[^{}]*\"id\":\"$$id\"[^{}]*}" | grep -v -e '"revoked_at"' -e '"expires_at"' | grep -q .; then
+          echo "keeping the workers' key $$id"; exit 0
+        fi
+        until body=$$(curl -fsS $$FF_BOOTSTRAP_CURL -X POST -H "$$admin" -H 'Content-Type: application/json' \
+            -d '{"name":"compose-workers","role":"worker"}' "$$FF_BOOTSTRAP_API/api/v1/api-keys"); do sleep 1; done
         echo "$$body" | sed -n 's/.*"key":"\([^"]*\)".*/FF_WORKER_TOKEN: \1/p' > /bootstrap/worker.yaml
         chmod 644 /bootstrap/worker.yaml
         test -s /bootstrap/worker.yaml
     volumes:
       - workerbootstrap:/bootstrap
     depends_on:
-      flowforge-api: {condition: service_started}
+      flowforge-api: {condition: service_healthy, required: false}
+      flowforge-api-local: {condition: service_healthy, required: false}
     restart: "no"
+    mem_limit: 64m
 
+  # Workers run every task type: the market-data handlers (FF_MD_PG_DSN, Kafka; they fail at run
+  # time without the streaming profile) and AI_INVESTIGATION (FF_AI_TOKEN; needs the ai profile).
   worker-1: &worker
-    build: {context: ., dockerfile: deploy/docker/Dockerfile.service, args: {SERVICE: flowforge-worker}}
+    <<: *hardened
+    build: {<<: *go-build, args: {<<: *go-build-args, SERVICE: flowforge-worker, HEALTH_URL: "http://127.0.0.1:8082/readyz"}}
     image: flowforge-worker:dev
-    profiles: [raft, full]
+    profiles: [core, ha, full]
     environment: &worker-env
       FF_ENV: dev
       FF_LOG_FORMAT: text
@@ -234,13 +365,18 @@ services:
       FF_WORKER_QUEUES: default
       FF_WORKER_CAPACITY: "4"
       FF_API_GRPC_TARGET: flowforge-api:9090
-      FF_AI_TOKEN: ${FF_AI_TOKEN:-dev-only-ai-key} # dev only; ai-ops accepts the same value (FF_AI_SERVICE_KEY)
+      FF_MD_PG_DSN: *md-dsn
+      FF_KAFKA_BROKERS: kafka:9092
+      FF_PROCESSOR_READY_URL: http://processor:8085/readyz
+      FF_AI_TOKEN: *ai-token
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317 # 08.01
     volumes:
       - workerbootstrap:/bootstrap:ro
     depends_on:
       worker-bootstrap: {condition: service_completed_successfully}
+      flowforge-migrate-md: {condition: service_completed_successfully}
     restart: unless-stopped
+    mem_limit: 256m
 
   worker-2:
     <<: *worker
@@ -248,46 +384,116 @@ services:
       <<: *worker-env
       FF_WORKER_ID: worker-2
 
-  # The AI service (task 06.01) in mock mode: no keys, no network calls to a model. It migrates
-  # the aiops database, then serves on 127.0.0.1:${FF_DEV_AI_PORT:-8000}.
-  ai-ops:
+  # The streaming pipeline (05.x): Kafka ticks into TimescaleDB, after the topics and the schema exist.
+  processor:
+    <<: *hardened
+    build: {<<: *go-build, args: {<<: *go-build-args, SERVICE: flowforge-processor, HEALTH_URL: "http://127.0.0.1:8085/readyz"}}
+    image: flowforge-processor:dev
+    profiles: [streaming, full]
+    environment:
+      FF_ENV: dev
+      FF_LOG_FORMAT: text
+      FF_MD_PG_DSN: *md-dsn
+      FF_KAFKA_BROKERS: kafka:9092
+      FF_STREAM_PROVISIONAL_INTERVAL: 1s # the demo's windows show up within a second
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+    depends_on:
+      kafka-topics: {condition: service_completed_successfully}
+      flowforge-migrate-md: {condition: service_completed_successfully}
+    restart: unless-stopped
+    mem_limit: 512m
+
+  # A continuous synthetic tick feed (05.02), started only on request (profile producer). Workflows
+  # do not need it: GENERATE_TICKS publishes its own batch.
+  producer:
+    <<: *hardened
+    build: {<<: *go-build, args: {<<: *go-build-args, SERVICE: flowforge-producer, HEALTH_URL: "http://127.0.0.1:8084/readyz"}}
+    image: flowforge-producer:dev
+    profiles: [producer]
+    environment:
+      FF_ENV: dev
+      FF_LOG_FORMAT: text
+      FF_KAFKA_BROKERS: kafka:9092
+      FF_PRODUCER_RATE: ${FF_PRODUCER_RATE:-100}
+    depends_on:
+      kafka-topics: {condition: service_completed_successfully, required: false} # with the streaming profile
+    restart: unless-stopped
+    mem_limit: 128m
+
+  # The AI service (task 06.01) in mock mode: no keys, no network calls to a model. ai-init migrates
+  # the aiops database and syncs the knowledge base (idempotent: unchanged chunks are skipped; a
+  # failed sync is logged and the service serves the knowledge base it already has), then ai-ops
+  # serves on 127.0.0.1:${FF_DEV_AI_PORT:-8000}.
+  ai-init: &aiops
+    <<: *hardened
     build:
       context: .
       dockerfile: deploy/docker/Dockerfile.aiops
+      args: *go-build-args
     image: flowforge-aiops:dev
     profiles: [ai, full]
-    environment:
+    environment: &aiops-env
       AI_MODE: mock
       AI_DB_URL: postgresql://aiops:aiops@postgres:5432/aiops # the dev-only role of postgres-init
       AI_FLOWFORGE_URL: http://flowforge-api:8080
-      AI_FLOWFORGE_TOKEN: ${FF_AI_READ_KEY:-ff_aidevcompose_ZGV2LW9ubHktY29tcG9zZS1haS1yZWFkb25seS0wNjI} # dev-only; flowforge-api seeds it (FF_AI_BOOTSTRAP_KEY)
-      FF_AI_SERVICE_KEY: ${FF_AI_TOKEN:-dev-only-ai-key} # dev only; the worker sends FF_AI_TOKEN
+      AI_FLOWFORGE_TOKEN: *ai-read-key # flowforge-api seeds it (FF_AI_BOOTSTRAP_KEY)
+      FF_AI_SERVICE_KEY: *ai-token # the API and the workers send it as FF_AI_TOKEN
       AI_KB_PATH: /srv/flowforge/kb # the corpus and the documents its sources.yaml links (06.03)
       # 08.01: OTLP over HTTP (the Go services use gRPC, 4317). Off unless set (make trace-up sets it):
       # this exporter retries and logs every batch when no collector runs, unlike the Go one.
       OTEL_EXPORTER_OTLP_ENDPOINT: ${FF_DEV_AI_OTLP_ENDPOINT:-}
-    # Migrate, sync the knowledge base (idempotent: unchanged chunks are skipped), then serve. A failed
-    # sync is logged and the service serves the knowledge base it already has.
-    command: ["sh", "-c", "alembic upgrade head && { python -m aiops.kb.ingest --path /srv/flowforge/kb || echo 'knowledge base sync failed; serving the stored one' >&2; } && exec uvicorn --factory aiops.api.main:build --host 0.0.0.0 --port 8000"]
+    command: ["sh", "-c", "alembic upgrade head && { python -m aiops.kb.ingest --path /srv/flowforge/kb || echo 'knowledge base sync failed; serving the stored one' >&2; }"]
     volumes:
       - ./kb:/srv/flowforge/kb:ro
       - ./docs:/srv/flowforge/docs:ro
       - ./implementation:/srv/flowforge/implementation:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: "no"
+    mem_limit: 512m
+
+  ai-ops:
+    <<: *aiops
+    command: ["uvicorn", "--factory", "aiops.api.main:build", "--host", "0.0.0.0", "--port", "8000"]
     ports:
       - "127.0.0.1:${FF_DEV_AI_PORT:-8000}:8000"
     depends_on:
-      postgres:
-        condition: service_healthy
+      ai-init: {condition: service_completed_successfully}
+    restart: unless-stopped
+
+  # The dashboard (07.x): nginx serves the app and proxies /api to flowforge-api (either variant).
+  web:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.web
+      args: *go-build-args
+    image: flowforge-web:dev
+    profiles: [ui, full]
+    environment:
+      FF_WEB_API_UPSTREAM: http://flowforge-api:8080
+    # nginx (uid 101) renders its config into conf.d and writes temp files: the tmpfs mounts are its own.
+    tmpfs: ["/tmp:uid=101,gid=101", "/var/cache/nginx:uid=101,gid=101", "/etc/nginx/conf.d:uid=101,gid=101"]
+    ports:
+      - "127.0.0.1:${FF_DEV_WEB_PORT:-8088}:8080"
+    restart: unless-stopped
+    mem_limit: 64m
 
   # Traces (task 08.01): Jaeger v2 all-in-one takes OTLP directly (it is an OTel Collector build) and
   # keeps traces in memory. UI and query API on 127.0.0.1:${FF_DEV_JAEGER_PORT:-16686}.
-  # Run with: docker compose --profile full --profile observability up -d --build
   jaeger:
     image: jaegertracing/jaeger:2.23.0
-    profiles: [observability]
+    profiles: [observability, full]
     ports:
       - "127.0.0.1:${FF_DEV_JAEGER_PORT:-16686}:16686"
     restart: unless-stopped
+    mem_limit: 512m
+    healthcheck: # third-party image: its own busybox wget
+      test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:13133/status"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 12
 
   # Metrics (task 08.02): Prometheus scrapes every service (deploy/prometheus/prometheus.yml, 7 days
   # kept) and Grafana shows the generated dashboards (deploy/grafana). Prometheus on
@@ -296,7 +502,7 @@ services:
   # profile can run alone, and a target that is not up reads up=0. Map: docs/architecture/observability.md.
   prometheus:
     image: prom/prometheus:v3.17.0
-    profiles: [observability]
+    profiles: [observability, full]
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -307,28 +513,49 @@ services:
     ports:
       - "127.0.0.1:${FF_DEV_PROMETHEUS_PORT:-9090}:9090"
     restart: unless-stopped
+    mem_limit: 512m
+    healthcheck: # third-party image: its own busybox wget
+      test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 12
 
   # Alertmanager (task 08.03): routes Prometheus's alerts by severity to alert-sink, which only
   # logs them (`docker compose logs -f alert-sink`). Rules: deploy/prometheus/alerts.yml.
   alertmanager:
     image: prom/alertmanager:v0.35.1
-    profiles: [observability]
+    profiles: [observability, full]
     volumes:
       - ./deploy/alertmanager:/etc/alertmanager:ro
     ports:
       - "127.0.0.1:${FF_DEV_ALERTMANAGER_PORT:-9093}:9093"
     restart: unless-stopped
+    mem_limit: 128m
+    healthcheck: # third-party image: its own busybox wget
+      test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:9093/-/ready"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 12
 
   alert-sink:
     image: mendhak/http-https-echo:43 # logs each webhook it receives; the demo's pager
-    profiles: [observability]
+    profiles: [observability, full]
     environment:
       LOG_IGNORE_PATH: /health
     restart: unless-stopped
+    mem_limit: 128m
+    healthcheck: # third-party image: its own busybox wget
+      test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 12
 
   grafana:
     image: grafana/grafana:13.3.3
-    profiles: [observability]
+    profiles: [observability, full]
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${FF_DEV_GRAFANA_PASSWORD:-admin} # dev only
       GF_AUTH_ANONYMOUS_ENABLED: "true"
@@ -343,19 +570,40 @@ services:
     ports:
       - "127.0.0.1:${FF_DEV_GRAFANA_PORT:-3000}:3000"
     restart: unless-stopped
+    mem_limit: 256m
+    healthcheck: # third-party image: its own busybox wget
+      test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 5s
+      start_period: 180s # migrations on first start; slower on a loaded machine
+      retries: 12
 
   kafka-exporter:
     image: danielqsj/kafka-exporter:v1.12.0
-    profiles: [observability]
+    profiles: [full] # it exits without a Kafka to scrape, so only where Kafka always runs
     command: ["--kafka.server=kafka:9092"]
-    restart: unless-stopped # it exits until Kafka (profile streaming) answers
+    restart: unless-stopped
+    mem_limit: 64m
+    healthcheck: # third-party image: its own busybox wget
+      test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:9308/metrics"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
 
   postgres-exporter: &pg-exporter
     image: prometheuscommunity/postgres-exporter:v0.21.1
-    profiles: [observability]
+    profiles: [observability, full]
     environment:
       DATA_SOURCE_NAME: postgresql://flowforge:flowforge@postgres:5432/flowforge?sslmode=disable # dev-only role
     restart: unless-stopped
+    mem_limit: 64m
+    healthcheck: # third-party image: its own busybox wget
+      test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:9187/"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 12
 
   timescaledb-exporter:
     <<: *pg-exporter

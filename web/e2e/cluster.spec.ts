@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { compose, composeCmd, getJSON, key, shot, signIn } from "./helpers";
 
 // 07.02: the Workers & Cluster page. The chaos tests kill containers, so they also need
-// FF_WEB_E2E_COMPOSE (for example "docker compose --profile core --profile raft"); the nightly job
+// FF_WEB_E2E_COMPOSE (for example "docker compose --profile ha"); the nightly job
 // sets it, a laptop run usually does not.
 test.skip(!key, "set FF_WEB_E2E_KEY (an operator or admin key) to run against a live control plane");
 

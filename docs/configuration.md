@@ -146,6 +146,11 @@ Not read through `internal/config`:
 - `FF_DEV_PROMETHEUS_PORT`, `FF_DEV_GRAFANA_PORT`, `FF_DEV_GRAFANA_PASSWORD`: Prometheus's and Grafana's host ports (defaults `9090`, `3000`) and Grafana's admin password (default `admin`; dev only), Compose profile `observability` ([observability](architecture/observability.md)).
 - `FF_DEV_ALERTMANAGER_PORT`: Alertmanager's host port (default `9093`), Compose profile `observability`; its notifications go to the `alert-sink` container's log ([alerting](architecture/alerting.md)).
 - `FF_DEV_AI_OTLP_ENDPOINT`: where the AI service in Compose sends spans (unset: none; `make trace-up` sets `http://jaeger:4318`).
+- `FF_DEV_WEB_PORT`: the dashboard's host port (default `8088`), Compose profile `ui` ([quickstart](guides/quickstart.md)).
+- `FF_VERSION`, `FF_COMMIT`: the version and commit Compose stamps into the images it builds (defaults `dev`, `unknown`; `make stack-up` and `make demo` pass `git describe` and the short commit).
+- `FF_HEALTH_URL`: read by `flowforge-healthcheck`, the Go images' `HEALTHCHECK` (09.02): each image sets it to its service's `/readyz`; an `https://` URL is verified against `FF_TLS_CA` (the secure override sets the API's).
+- `FF_WEB_RESOLVER`: the DNS server the dashboard image's nginx resolves `FF_WEB_API_UPSTREAM` with (default `127.0.0.11`, Docker's embedded DNS), so it starts before the API does.
+- `FF_DEMO_SKIP_UP`, `FF_CLONE_URL`, `FF_CLONE_REF`: tooling only: `scripts/demo/demo.sh` on the stack already up (`1`), and what `scripts/ci/fresh-clone-check.sh` clones (default this checkout at `HEAD`).
 - `FF_TEST_PG_DSN`, `FF_TEST_MD_DSN`, `FF_TEST_REQUIRE_DOCKER`: read by `internal/testutil`, the one package besides `internal/config` and `cmd/**` that the lint rule lets read the environment (`00A` amendment of 01.02).
 - `FF_FAILPOINTS`: read by `internal/testutil/failpoint` in test builds with the tag `failpoint` only; `name=error|panic` items arm crash-consistency failpoints ([recovery](architecture/recovery.md)). Production builds ignore it.
 - `AI_*`, `FF_AI_SERVICE_KEY`: the Python AI service's own settings, read by `aiops.core.config.Settings` ([below](#ai-service)).

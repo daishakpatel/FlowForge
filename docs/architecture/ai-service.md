@@ -113,4 +113,4 @@ CI runs all four in the `aiops` job of `.github/workflows/go.yml`. The image is 
 
 - `GET /ai/v1/investigations` takes `limit` only; `next_cursor` is always null until a later task adds cursor paging.
 - In `AI_MODE=mock`, `MockLLM` answers an unrecorded analysis or recommendations prompt from the prompt's own evidence (06.07), so an investigation of a failed run completes with a `retry_task` proposal; it does not diagnose causes.
-- `AI_FLOWFORGE_URL` points at `flowforge-api`, which Compose runs only in the `raft` and `full` profiles: with `--profile ai` alone the tools (06.04) have no FlowForge to call.
+- `AI_FLOWFORGE_URL` points at `flowforge-api`, which Compose runs in the `core`, `ha` and `full` profiles: with `--profile ai` alone the tools (06.04) have no FlowForge to call.

@@ -3,7 +3,7 @@
 # worker gRPC, the schedulers' and workers' connections, and the AI service in both directions.
 # The certificates are a throwaway dev PKI from scripts/dev/gen-certs.sh in deploy/certs.
 #
-#   make secure-up      # gen-certs, then: docker compose -f docker-compose.yml -f docker-compose.secure.yml --profile raft --profile ai up -d --build
+#   make secure-up      # gen-certs, then: docker compose -f docker-compose.yml -f docker-compose.secure.yml --profile ha --profile ai up -d --build
 #
 # Still dev: FF_ENV=dev, the dev keys, and Postgres and the observability endpoints in plain text
 # inside the Compose network (docs/security/hardening.md lists what production adds).
@@ -26,8 +26,10 @@ services:
     environment: {<<: *tls, FF_TLS_CERT: /certs/raft-3.pem, FF_TLS_KEY: /certs/raft-3-key.pem}
     volumes: [*certs]
 
+  # FF_HEALTH_URL: the image's healthcheck probes /readyz over HTTPS, trusting FF_TLS_CA (09.02).
   flowforge-api:
-    environment: {<<: *tls, FF_TLS_CERT: /certs/flowforge-api.pem, FF_TLS_KEY: /certs/flowforge-api-key.pem}
+    environment: {<<: *tls, FF_TLS_CERT: /certs/flowforge-api.pem, FF_TLS_KEY: /certs/flowforge-api-key.pem,
+                  FF_HEALTH_URL: "https://127.0.0.1:8080/readyz"}
     volumes: [*certs]
   scheduler-1: &scheduler
     environment: {<<: *tls, FF_TLS_CERT: /certs/scheduler.pem, FF_TLS_KEY: /certs/scheduler-key.pem}
@@ -35,15 +37,11 @@ services:
   scheduler-2: *scheduler
   scheduler-3: *scheduler
 
-  # The bootstrap's own call to the API, now over HTTPS.
+  # The bootstrap's own calls to the API, now over HTTPS.
   worker-bootstrap:
-    command:
-      - |
-        until body=$$(curl -fsS --cacert /certs/ca.pem -X POST -H "Authorization: Bearer $$FF_ADMIN_BOOTSTRAP_KEY" -H 'Content-Type: application/json' \
-            -d '{"name":"compose-workers","role":"worker"}' https://flowforge-api:8080/api/v1/api-keys); do sleep 1; done
-        echo "$$body" | sed -n 's/.*"key":"\([^"]*\)".*/FF_WORKER_TOKEN: \1/p' > /bootstrap/worker.yaml
-        chmod 644 /bootstrap/worker.yaml
-        test -s /bootstrap/worker.yaml
+    environment:
+      FF_BOOTSTRAP_API: https://flowforge-api:8080
+      FF_BOOTSTRAP_CURL: --cacert /certs/ca.pem
     volumes: [*certs]
   worker-1:
     environment: {<<: *tls, FF_TLS_CERT: /certs/worker.pem, FF_TLS_KEY: /certs/worker-key.pem}
@@ -63,3 +61,6 @@ services:
       UVICORN_SSL_CA_CERTS: /certs/ca.pem
       UVICORN_SSL_CERT_REQS: "2"
     volumes: [*certs]
+    # The image's healthcheck speaks plain HTTP; here /readyz is HTTPS and wants a client certificate.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl, sys, urllib.request as u; c = ssl.create_default_context(cafile='/certs/ca.pem'); c.load_cert_chain('/certs/client.pem', '/certs/client-key.pem'); sys.exit(0 if u.urlopen('https://127.0.0.1:8000/readyz', context=c, timeout=3).status == 200 else 1)"]

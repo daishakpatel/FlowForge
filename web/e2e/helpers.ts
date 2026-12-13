@@ -26,8 +26,8 @@ export async function getJSON<T>(request: APIRequestContext, path: string): Prom
 }
 
 /**
- * compose runs `$FF_WEB_E2E_COMPOSE <args>` (for example "docker compose --profile core --profile
- * raft"), the chaos specs' way to kill and restart services. It runs without a shell.
+ * compose runs `$FF_WEB_E2E_COMPOSE <args>` (for example "docker compose --profile ha"),
+ * the chaos specs' way to kill and restart services. It runs without a shell.
  */
 export const composeCmd = process.env.FF_WEB_E2E_COMPOSE ?? "";
 export function compose(...args: string[]): void {
