@@ -557,7 +557,7 @@ Tick when the task's completion report exists and all acceptance criteria are me
 **Phase 09 — Hardening, Deployment, Load and Chaos**
 
 - [x] `09.01` Security hardening: TLS/mTLS, secrets handling, key rotation, dependency scanning — `phase-09-hardening-deployment/09.01_security_hardening_tls.md`
-- [ ] `09.02` Container images, full-stack Compose profiles and one-command demo — `phase-09-hardening-deployment/09.02_containers_compose_demo.md`
+- [x] `09.02` Container images, full-stack Compose profiles and one-command demo — `phase-09-hardening-deployment/09.02_containers_compose_demo.md`
 - [ ] `09.03` Load tests and benchmark methodology with honest performance reporting — `phase-09-hardening-deployment/09.03_load_tests_benchmarks.md`
 - [ ] `09.04` System-wide chaos suite, degraded-behavior matrix and graceful-shutdown verification — `phase-09-hardening-deployment/09.04_system_chaos_degraded_matrix.md`
 - [ ] `09.05` Documentation set: README, runbooks (≥ 9), API docs, limitations and operator guides — `phase-09-hardening-deployment/09.05_documentation_runbooks_api_docs.md`

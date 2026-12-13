@@ -97,3 +97,22 @@ Every key change and every refused request is a row in `audit_log`.
 Scanner versions are pinned in the workflow and in [versions](../decisions/versions.md).
 
 **Exceptions.** A Go or npm finding is fixed, never excepted. A pip-audit or trivy finding with no fixed release may go in `.security/allowlist.yaml` with its id, tool, package, reason and an `expires` date at most 90 days ahead. When an entry expires CI fails, and the entry is fixed, or reviewed and renewed. `.gitleaks.toml` allowlists only reviewed non-secrets: the published dev keys (refused in production), made-up keys in test code, and one line of spec prose. A real secret that reaches git is rotated, never allowlisted.
+
+## Container images
+
+Every service image (task 09.02; the list is in the [quickstart](../guides/quickstart.md#images)):
+
+- **Build:** multi-stage, with base images pinned by tag and digest ([versions](../decisions/versions.md)).
+- **Go binaries:** static, built with `-trimpath`, stripped, and stamped with their version and commit.
+- **Runtime:** a non-root UID (65532 for distroless, 10001 for the AI service, 101 for nginx), no shell in the Go images, and a `HEALTHCHECK`.
+- **Compose:** runs them with a read-only root filesystem, a tmpfs `/tmp`, `no-new-privileges`, every capability dropped and a memory limit.
+- **Secrets:** none are baked into an image. They come from the environment or `_FILE` paths at run time; the Compose keys are the published dev-only ones.
+
+`.github/workflows/images.yml` runs on every push and pull request to `main` and `develop`, and weekly:
+
+| Job | Checks | Fails on |
+|---|---|---|
+| hadolint + compose config | every `deploy/docker/Dockerfile.*`; `docker compose config` for each profile and the secure override | any hadolint finding; an invalid profile |
+| build, non-root, scan, boot core | every image builds; its `USER` is not root and it has a `HEALTHCHECK` (sizes go to the job summary); `trivy image --ignore-unfixed` on each; profile `core` boots with every container healthy and every process non-root, and no Kafka or Raft; profile `ui` boots healthy | a root image or a missing healthcheck; a high or critical finding that has a fixed package and is not in `.security/allowlist.yaml`; an unhealthy, crash-looping or root container |
+
+**Base-image findings.** The AI service and dashboard images upgrade their OS packages at build time, so every published fix is in the image; the Go images are distroless and static. A finding with no fixed package yet (Debian marks it `affected`, `will_not_fix` or `fix_deferred`) cannot be removed by a rebuild, so the scan skips it (`--ignore-unfixed`) and the weekly run fails as soon as a fix is published. A finding that has a fix but cannot take it yet goes in the allowlist with a reason and an expiry, as above. On 2026-12-13 the AI service image carried 47 high and 0 critical unfixed findings in Debian 13 packages, and the other nine images none.

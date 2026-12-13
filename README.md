@@ -6,8 +6,11 @@ A distributed workflow runtime and AI operations platform: a Go control plane wi
 
 ```bash
 git clone https://github.com/daishakpatel/FlowForge.git && cd FlowForge
+make demo               # everything in Compose, then a workflow over Kafka, a Raft failover and the AI incident loop (docs/guides/quickstart.md; Docker with 8 GB)
+make stack-up STACK=core   # Compose profiles: core, ha, streaming, ai, ui, observability, full (default); stack-down, demo-failure
+make images-check       # build every image; non-root, HEALTHCHECK, sizes; compose-check validates every profile
 make lint test          # needs Go and golangci-lint
-make dev-up             # local Postgres (flowforge, aiops), TimescaleDB (marketdata) and Kafka (localhost:19092); needs Docker
+make dev-up             # only the databases and Kafka for host-run services: Postgres (flowforge, aiops), TimescaleDB (marketdata), Kafka (localhost:19092); dev-down, dev-reset
 make topics             # create the Kafka topics of deploy/kafka/topics.yaml (idempotent)
 FF_KAFKA_BROKERS=localhost:19092 go run ./cmd/flowforge-producer --clock simulated --count 10000   # publish synthetic ticks
 make raft-up            # 3-node Raft KV cluster (raft-1..3, clients on 127.0.0.1:7001-7003); raft-status, raft-kill N=, raft-restart N=, raft-down
