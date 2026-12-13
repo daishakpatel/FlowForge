@@ -30,6 +30,23 @@ func writeFile(t *testing.T, body string, env map[string]string) map[string]stri
 	return env
 }
 
+// prodAPI is an FF_ENV=prod API environment that passes every prod rule (09.01: TLS, TLS-only
+// non-default DSNs, a bootstrap key), with set applied and unset removed, so a test sees only the
+// rule it is about.
+func prodAPI(set map[string]string, unset ...string) map[string]string {
+	env := map[string]string{
+		"FF_ENV": "prod", "FF_ADMIN_BOOTSTRAP_KEY": "k",
+		"FF_PG_DSN":    "postgres://ff:pw@db:5432/flowforge?sslmode=verify-full",
+		"FF_MD_PG_DSN": "postgres://md:pw@md:5432/marketdata?sslmode=verify-full",
+		"FF_TLS_CERT":  "c.pem", "FF_TLS_KEY": "k.pem", "FF_TLS_CA": "ca.pem", "FF_TLS_CLIENT_AUTH": "require",
+	}
+	maps.Copy(env, set)
+	for _, k := range unset {
+		delete(env, k)
+	}
+	return env
+}
+
 // validationFields returns the variable names in err, failing unless it is a *ValidationError.
 func validationFields(t *testing.T, err error) []string {
 	t.Helper()
@@ -244,11 +261,11 @@ func TestLoad_ParseErrors(t *testing.T) {
 
 func TestLoad_ProdRequiresAdminBootstrapKey(t *testing.T) {
 	t.Parallel()
-	_, err := Load[API](envOpts(map[string]string{"FF_ENV": "prod"}))
+	_, err := Load[API](envOpts(prodAPI(nil, "FF_ADMIN_BOOTSTRAP_KEY")))
 	if got := validationFields(t, err); !slices.Equal(got, []string{"FF_ADMIN_BOOTSTRAP_KEY"}) {
 		t.Errorf("fields = %v, want [FF_ADMIN_BOOTSTRAP_KEY]", got)
 	}
-	if _, err := Load[API](envOpts(map[string]string{"FF_ENV": "prod", "FF_ADMIN_BOOTSTRAP_KEY": "k"})); err != nil {
+	if _, err := Load[API](envOpts(prodAPI(nil))); err != nil {
 		t.Errorf("prod with key: %v", err)
 	}
 	if _, err := Load[API](envOpts(map[string]string{"FF_ENV": "dev"})); err != nil {
@@ -258,7 +275,7 @@ func TestLoad_ProdRequiresAdminBootstrapKey(t *testing.T) {
 
 func TestLoad_AuthDisabledRejectedInProd(t *testing.T) {
 	t.Parallel()
-	_, err := Load[API](envOpts(map[string]string{"FF_ENV": "prod", "FF_ADMIN_BOOTSTRAP_KEY": "k", "FF_AUTH_DISABLED": "true"}))
+	_, err := Load[API](envOpts(prodAPI(map[string]string{"FF_AUTH_DISABLED": "true"})))
 	if got := validationFields(t, err); !slices.Equal(got, []string{"FF_AUTH_DISABLED"}) {
 		t.Errorf("fields = %v, want [FF_AUTH_DISABLED]", got)
 	}
@@ -405,6 +422,7 @@ func TestLoad_WorkerShutdownAndCrashHandler(t *testing.T) {
 	}
 	prod := maps.Clone(base)
 	prod["FF_ENV"], prod["FF_WORKER_ENABLE_CRASH_HANDLER"] = "prod", "true"
+	prod["FF_WORKER_TOKEN"], prod["FF_TLS_CA"], prod["FF_TLS_CERT"], prod["FF_TLS_KEY"] = "t", "ca.pem", "c.pem", "k.pem" // 09.01 prod rules
 	_, err = Load[Worker](envOpts(prod))
 	if got := validationFields(t, err); !slices.Equal(got, []string{"FF_WORKER_ENABLE_CRASH_HANDLER"}) {
 		t.Errorf("crash handler in prod: fields = %v", got)
@@ -467,7 +485,7 @@ func TestLoad_AIRead(t *testing.T) {
 		t.Errorf("patterns = %q, %v", cfg.RedactPatterns(), err)
 	}
 	// The demo ai-readonly key is for dev and test only.
-	_, err = Load[API](envOpts(map[string]string{"FF_ENV": "prod", "FF_ADMIN_BOOTSTRAP_KEY": "k", "FF_AI_BOOTSTRAP_KEY": "ff_x"}))
+	_, err = Load[API](envOpts(prodAPI(map[string]string{"FF_AI_BOOTSTRAP_KEY": "ff_x"})))
 	if got := validationFields(t, err); !slices.Equal(got, []string{"FF_AI_BOOTSTRAP_KEY"}) {
 		t.Errorf("FF_AI_BOOTSTRAP_KEY in prod: invalid fields %v", got)
 	}
@@ -489,7 +507,7 @@ func TestLoad_OTelSampler(t *testing.T) {
 		want float64
 	}{
 		{nil, 1},
-		{map[string]string{"FF_ENV": "prod", "FF_ADMIN_BOOTSTRAP_KEY": "k"}, 0.1},
+		{prodAPI(nil), 0.1},
 		{map[string]string{"FF_OTEL_SAMPLER": "0.25"}, 0.25},
 		{map[string]string{"FF_OTEL_SAMPLER": "0"}, 0},
 	} {
