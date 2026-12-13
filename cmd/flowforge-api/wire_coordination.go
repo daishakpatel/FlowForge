@@ -34,7 +34,11 @@ func newCoordination(cfg config.API, reg *obs.Registry, pool *pgxpool.Pool) (wor
 	if err != nil {
 		return nil, info, nil, err
 	}
-	cl, err := client.New(client.Config{Endpoints: cfg.RaftEndpoints})
+	raftTLS, err := cfg.TLS.ClientConfig() // mTLS to the Raft nodes when FF_TLS_CA is set (09.01)
+	if err != nil {
+		return nil, info, nil, err
+	}
+	cl, err := client.New(client.Config{Endpoints: cfg.RaftEndpoints, TLS: raftTLS})
 	if err != nil {
 		return nil, info, nil, fmt.Errorf("raft client: %w", err)
 	}

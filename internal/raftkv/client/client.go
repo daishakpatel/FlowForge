@@ -17,6 +17,7 @@ package client
 import (
 	"context"
 	crand "crypto/rand"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -29,6 +30,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
 
@@ -50,7 +52,10 @@ type Config struct {
 	MaxBackoff  time.Duration
 	// Timeout is a call's overall deadline when its ctx has none, default 10s.
 	Timeout time.Duration
-	// DialOptions replace the default (plaintext until TLS is wired in 09.01, with keepalive).
+	// TLS secures the connections (09.01): it verifies the nodes against its roots and presents its
+	// certificate for mTLS; nil is plaintext. Ignored when DialOptions is set.
+	TLS *tls.Config
+	// DialOptions replace the default (TLS or plaintext, with keepalive).
 	DialOptions []grpc.DialOption
 	Clock       clock.Clock // backoff sleeps; default clock.Real
 	Rand        *rand.Rand  // backoff jitter; default seeded from crypto/rand
@@ -127,8 +132,12 @@ func withDefaults(cfg Config) Config {
 		cfg.Timeout = 10 * time.Second
 	}
 	if cfg.DialOptions == nil {
+		creds := insecure.NewCredentials()
+		if cfg.TLS != nil {
+			creds = credentials.NewTLS(cfg.TLS)
+		}
 		cfg.DialOptions = []grpc.DialOption{
-			grpc.WithTransportCredentials(insecure.NewCredentials()),
+			grpc.WithTransportCredentials(creds),
 			grpc.WithKeepaliveParams(keepaliveParams),
 			grpc.WithConnectParams(connectParams),
 		}

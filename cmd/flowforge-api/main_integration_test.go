@@ -8,16 +8,153 @@ import (
 	crand "crypto/rand"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
 
 	"github.com/daishakpatel/flowforge/internal/api/auth"
+	"github.com/daishakpatel/flowforge/internal/clock"
 	"github.com/daishakpatel/flowforge/internal/config"
+	"github.com/daishakpatel/flowforge/internal/devcerts"
+	workerv1 "github.com/daishakpatel/flowforge/internal/gen/proto/worker/v1"
 	"github.com/daishakpatel/flowforge/internal/testutil"
+	"github.com/daishakpatel/flowforge/internal/worker/runtime"
 )
+
+// TestRun_TLSListeners (09.01 §8): with FF_TLS_* the REST API is served over TLS without client
+// certificates, and the worker gRPC API, with FF_TLS_CLIENT_AUTH=require, completes a call (its
+// auth then answers UNAUTHENTICATED for the missing key) only for a client certificate from the
+// CA: none, an expired one, another CA's and plaintext are refused at the transport (UNAVAILABLE).
+func TestRun_TLSListeners(t *testing.T) {
+	db := testutil.NewFlowforgeDB(t)
+	dir := t.TempDir()
+	now := clock.Real{}.Now()
+	ca, err := devcerts.NewCA("api test CA", now.Add(-time.Hour), now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := devcerts.NewCA("other CA", now.Add(-time.Hour), now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	caFile := filepath.Join(dir, "ca.pem")
+	if err := os.WriteFile(caFile, ca.CertPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	issue := func(a *devcerts.CA, name string, from, to time.Time) config.TLS {
+		t.Helper()
+		cert, key, err := a.IssueFiles(dir, name, []string{"127.0.0.1", "localhost"}, from, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return config.TLS{Cert: cert, Key: key, CA: caFile, ClientAuth: "require"}
+	}
+	server := issue(ca, "api", now.Add(-time.Hour), now.Add(time.Hour))
+
+	httpAddr, grpcAddr := make(chan string, 1), make(chan string, 1)
+	listen := func(ctx context.Context, network, a string) (net.Listener, error) {
+		ln, err := (&net.ListenConfig{}).Listen(ctx, network, "127.0.0.1:0")
+		if err == nil {
+			switch a {
+			case ":8080":
+				httpAddr <- ln.Addr().String()
+			case ":9090":
+				grpcAddr <- ln.Addr().String()
+			}
+		}
+		return ln, err
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	var logs bytes.Buffer
+	env := map[string]string{"FF_PG_DSN": db.DSN, "FF_TLS_CERT": server.Cert, "FF_TLS_KEY": server.Key, "FF_TLS_CA": caFile, "FF_TLS_CLIENT_AUTH": "require"}
+	go func() { done <- run(ctx, envOpts(env), &logs, listen) }()
+	defer func() {
+		stop()
+		if err := <-done; err != nil {
+			t.Errorf("run = %v", err)
+		}
+	}()
+	var base, target string
+	for base == "" || target == "" {
+		select {
+		case a := <-httpAddr:
+			base = "https://" + a
+		case a := <-grpcAddr:
+			target = a
+		case err := <-done:
+			t.Fatalf("run exited early: %v\n%s", err, logs.String())
+		case <-time.After(30 * time.Second): //nolint:forbidigo // bounded startup wait
+			t.Fatal("server did not start")
+		}
+	}
+
+	// REST: TLS against the CA, no client certificate needed; plaintext HTTP never reaches the API
+	// (Go answers 400 "HTTP request to an HTTPS server" itself, where the API would answer 401).
+	rootsOnly := server
+	rootsOnly.Cert, rootsOnly.Key = "", ""
+	tc, err := rootsOnly.ClientConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	https := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: tc}}
+	testutil.WaitFor(t, func() bool { return status(t, https, base+"/api/v1/runs") == http.StatusUnauthorized }, 20*time.Second)
+	if code := status(t, &http.Client{Timeout: 5 * time.Second}, strings.Replace(base, "https://", "http://", 1)+"/api/v1/runs"); code != 0 && code != http.StatusBadRequest {
+		t.Errorf("plaintext HTTP answered %d, want 400 or no response", code)
+	}
+
+	// Worker gRPC: mTLS.
+	call := func(s config.TLS) codes.Code {
+		t.Helper()
+		tc, err := s.ClientConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := runtime.Dial(target, "", tc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		_, err = workerv1.NewWorkerServiceClient(conn).Heartbeat(cctx, &workerv1.HeartbeatRequest{})
+		return grpcstatus.Code(err)
+	}
+	if got := call(issue(ca, "worker", now.Add(-time.Hour), now.Add(time.Hour))); got != codes.Unauthenticated {
+		t.Errorf("worker certificate: %v, want Unauthenticated (TLS passed, no API key)", got)
+	}
+	for name, s := range map[string]config.TLS{
+		"no certificate": rootsOnly,
+		"expired":        issue(ca, "expired", now.Add(-2*time.Hour), now.Add(-time.Hour)),
+		"another CA":     issue(other, "stranger", now.Add(-time.Hour), now.Add(time.Hour)),
+		"plaintext":      {},
+	} {
+		if got := call(s); got != codes.Unavailable {
+			t.Errorf("%s: %v, want Unavailable (refused at the transport)", name, got)
+		}
+	}
+}
+
+// status returns the response code of a GET, or 0 when no response came.
+func status(t *testing.T, c *http.Client, url string) int {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.Do(req)
+	if err != nil {
+		return 0
+	}
+	_ = res.Body.Close()
+	return res.StatusCode
+}
 
 func envOpts(env map[string]string) config.Options {
 	return config.Options{LookupEnv: func(k string) (string, bool) { v, ok := env[k]; return v, ok }}
@@ -164,7 +301,9 @@ func TestRun_BootstrapIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := map[string]string{"FF_PG_DSN": db.DSN, "FF_ENV": "prod", "FF_ADMIN_BOOTSTRAP_KEY": k.Token}
+	env := map[string]string{"FF_PG_DSN": db.DSN, "FF_ENV": "prod", "FF_ADMIN_BOOTSTRAP_KEY": k.Token,
+		// 09.01 prod rules: the test database is plaintext, and the market-data DSN must not be the dev default.
+		"FF_ALLOW_PLAINTEXT": "true", "FF_MD_PG_DSN": "postgres://md:test@127.0.0.1:1/marketdata?sslmode=disable"}
 	for i := range 2 {
 		base, logs, stop := startAPI(t, env)
 		if code := get(t, base+"/api/v1/runs", k.Token); code != 200 {

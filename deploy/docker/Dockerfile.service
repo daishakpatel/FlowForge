@@ -5,7 +5,7 @@
 # root) is task 09.02. Image tags are pinned; keep them in step with docs/decisions/versions.md.
 # Build: docker build -f deploy/docker/Dockerfile.service --build-arg SERVICE=flowforge-api -t flowforge-api:dev .
 
-FROM golang:1.27.3-bookworm AS build
+FROM golang:1.27.5-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

@@ -75,7 +75,11 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer,
 	if err != nil {
 		return err
 	}
-	conn, err := runtime.Dial(cfg.APIGRPCTarget, cfg.Token.Reveal())
+	tc, err := cfg.TLS.ClientConfig() // TLS to the worker API, mTLS when it requires certificates (09.01)
+	if err != nil {
+		return err
+	}
+	conn, err := runtime.Dial(cfg.APIGRPCTarget, cfg.Token.Reveal(), tc)
 	if err != nil {
 		return fmt.Errorf("dial %s: %w", cfg.APIGRPCTarget, err)
 	}
@@ -124,7 +128,11 @@ func newRegistry(cfg config.Worker, exit func(int), logger *slog.Logger, md mark
 		hs = append(hs, marketdata.All(md)...)
 	}
 	if tok := cfg.AIToken.Reveal(); tok != "" { // 06.06: only a worker that can call the AI service
-		hs = append(hs, &aiinvestigation.Handler{URL: cfg.AIURL, Token: tok})
+		tc, err := cfg.TLS.ClientConfig() // trusts FF_TLS_CA for an https FF_AI_URL (09.01)
+		if err != nil {
+			return nil, err
+		}
+		hs = append(hs, &aiinvestigation.Handler{URL: cfg.AIURL, Token: tok, TLS: tc})
 	}
 	r := handlers.NewRegistry()
 	for _, h := range hs {

@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/keepalive"
 
 	"github.com/daishakpatel/flowforge/internal/config"
@@ -156,7 +157,15 @@ func wire(cfg config.Raft, peers []node.Peer, cluster uint64, st storage.Storage
 	if err != nil {
 		return nil, err
 	}
-	tr, err := transport.New(transport.Config{ID: cfg.NodeID, ClusterID: cluster, Peers: addrs, Logger: logger}, n)
+	tc, err := cfg.TLS.ClientConfig() // peers verify each other and present this node's certificate (09.01)
+	if err != nil {
+		return nil, err
+	}
+	var peerCreds credentials.TransportCredentials
+	if tc != nil {
+		peerCreds = credentials.NewTLS(tc)
+	}
+	tr, err := transport.New(transport.Config{ID: cfg.NodeID, ClusterID: cluster, Peers: addrs, Logger: logger, Creds: peerCreds}, n)
 	if err != nil {
 		return nil, err
 	}
@@ -185,9 +194,18 @@ func (s *stack) serve(ctx context.Context, cfg config.Raft, listen listenFunc) e
 		_, _ = peerLis.Close(), clientLis.Close()
 		return fmt.Errorf("listen on %s: %w", cfg.HTTPAddr, err)
 	}
-	peerSrv := grpc.NewServer(serverKeepalive, keepalivePolicy)
+	sc, err := cfg.TLS.ServerConfig(true) // peer and client gRPC: mTLS with FF_TLS_CLIENT_AUTH=require (09.01)
+	if err != nil {
+		_, _, _ = peerLis.Close(), clientLis.Close(), httpLis.Close()
+		return err
+	}
+	var secure grpc.ServerOption = grpc.EmptyServerOption{}
+	if sc != nil {
+		secure = grpc.Creds(credentials.NewTLS(sc))
+	}
+	peerSrv := grpc.NewServer(secure, serverKeepalive, keepalivePolicy)
 	s.tr.Register(peerSrv)
-	clientSrv := grpc.NewServer(grpc.ChainUnaryInterceptor(s.srv.UnaryInterceptor()), serverKeepalive, keepalivePolicy)
+	clientSrv := grpc.NewServer(secure, grpc.ChainUnaryInterceptor(s.srv.UnaryInterceptor()), serverKeepalive, keepalivePolicy)
 	s.srv.Register(clientSrv)
 	httpSrv := obs.NewServer("", s.reg, obs.ReadinessCheck{Name: "raft", Check: func(context.Context) error {
 		if s.stopping.Load() {

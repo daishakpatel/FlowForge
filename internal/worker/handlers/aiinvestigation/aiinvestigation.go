@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/daishakpatel/flowforge/internal/clock"
@@ -52,9 +54,13 @@ type Handler struct {
 	URL    string       // the AI service's base URL (FF_AI_URL)
 	Token  string       // its bearer token (FF_AI_TOKEN)
 	Client *http.Client // nil: a client with a 10 s timeout per request
+	TLS    *tls.Config  // the default client's TLS for an https FF_AI_URL (09.01); nil: system roots
 	// Poll is the first delay between status reads; it doubles up to 5 s. 0: one second.
 	Poll  time.Duration
 	Clock clock.Clock // nil: clock.Real{}
+
+	once sync.Once
+	def  *http.Client // the default client, built once so connections are reused
 }
 
 // Result is the task result: the report and what identifies it. The API keeps a slim copy
@@ -206,6 +212,22 @@ func (h *Handler) Fetch(ctx context.Context, id string) (string, json.RawMessage
 
 // do sends one request and returns the body of a 2xx response; anything else is an error with
 // the code the task fails with.
+// client is Client, or the default one: DefaultTransport's settings (proxy, timeouts, keep-alive)
+// with TLS as its TLS configuration.
+func (h *Handler) client() *http.Client {
+	if h.Client != nil {
+		return h.Client
+	}
+	h.once.Do(func() {
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		if h.TLS != nil {
+			tr.TLSClientConfig = h.TLS
+		}
+		h.def = &http.Client{Timeout: requestTimeout, Transport: tr}
+	})
+	return h.def
+}
+
 func (h *Handler) do(ctx context.Context, method, path string, body []byte) ([]byte, error) {
 	rctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
@@ -216,11 +238,7 @@ func (h *Handler) do(ctx context.Context, method, path string, body []byte) ([]b
 	req.Header.Set("Authorization", "Bearer "+h.Token)
 	req.Header.Set("Content-Type", "application/json")
 	tracing.Inject(ctx, req.Header) // the AI service continues the run's trace (08.01)
-	c := h.Client
-	if c == nil {
-		c = &http.Client{Timeout: requestTimeout}
-	}
-	resp, err := c.Do(req)
+	resp, err := h.client().Do(req)
 	if err != nil {
 		if ctx.Err() != nil { // the task's deadline, not the AI service
 			return nil, timeout("")

@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     db_url: SecretStr | None = Field(None, validation_alias=AliasChoices("AI_DB_URL"))
     flowforge_url: str = Field("http://flowforge-api:8080", validation_alias=AliasChoices("AI_FLOWFORGE_URL"))
     flowforge_token: SecretStr | None = Field(None, validation_alias=AliasChoices("AI_FLOWFORGE_TOKEN"))
+    # The CA that signed FlowForge's certificate when AI_FLOWFORGE_URL is https (09.01). Unset: the
+    # system roots.
+    flowforge_ca: Path | None = Field(None, validation_alias=AliasChoices("AI_FLOWFORGE_CA"))
     prom_url: str | None = Field(None, validation_alias=AliasChoices("AI_PROM_URL"))
     # The knowledge-base corpus directory (kb/) that POST /ai/v1/knowledge/ingest reads. Unset: only
     # inline documents can be ingested (task 06.03).
@@ -72,14 +75,18 @@ class Settings(BaseSettings):
             raise ValueError("AI_LLM_PROVIDER=openai_compat needs AI_OPENAI_BASE_URL")
         if self.embed_provider == "openai" and not (self.openai_base_url and self.embed_model):
             raise ValueError("AI_EMBED_PROVIDER=openai needs AI_OPENAI_BASE_URL and AI_EMBED_MODEL")
+        if self.flowforge_ca is not None and not self.flowforge_ca.is_file():
+            raise ValueError(f"AI_FLOWFORGE_CA: {self.flowforge_ca} is not a readable file")
         return self
 
     @classmethod
     def load(cls, env: Mapping[str, str]) -> "Settings":
         """Validates env; any problem is a ConfigError naming the variables."""
         names = {a for f in cls.model_fields.values() for a in _aliases(f.validation_alias)}
+        values = {k: v for k, v in env.items() if k in names}
+        values.update(_secret_files(env))
         try:
-            return cls.model_validate({k: v for k, v in env.items() if k in names})
+            return cls.model_validate(values)
         except ValidationError as e:
             problems = "; ".join(
                 f"{'.'.join(str(p) for p in err['loc']) or 'settings'}: {err['msg']}" for err in e.errors()
@@ -94,6 +101,26 @@ class Settings(BaseSettings):
             shown = "***" if isinstance(value, SecretStr) else ("" if value is None else str(value))
             out[next(iter(_aliases(field.validation_alias)), name)] = shown
         return out
+
+
+def _secret_files(env: Mapping[str, str]) -> dict[str, str]:
+    """Task 09.01: each secret setting X may come from the file named by X_FILE (Docker and
+    Kubernetes secrets), trailing newlines trimmed. Errors name the variable, never the content."""
+    out: dict[str, str] = {}
+    for field in Settings.model_fields.values():
+        if SecretStr not in getattr(field.annotation, "__args__", (field.annotation,)):
+            continue
+        for name in _aliases(field.validation_alias):
+            path = env.get(name + "_FILE")
+            if not path:
+                continue
+            if env.get(name):  # an empty X counts as unset, as in the Go loader
+                raise ConfigError(f"invalid AI service configuration: set either {name} or {name}_FILE, not both")
+            try:
+                out[name] = Path(path).read_text().rstrip("\r\n")
+            except OSError as e:
+                raise ConfigError(f"invalid AI service configuration: cannot read {name}_FILE: {e.strerror}") from None
+    return out
 
 
 def _aliases(alias: object) -> list[str]:

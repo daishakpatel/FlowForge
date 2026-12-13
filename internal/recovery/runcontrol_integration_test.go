@@ -236,7 +236,7 @@ func (e *env) realWorker(t *testing.T, id string, h handlers.Handler) func() {
 	if err := reg.Register(h); err != nil {
 		t.Fatal(err)
 	}
-	conn, err := runtime.Dial(e.srv.Addr, e.srv.Token)
+	conn, err := runtime.Dial(e.srv.Addr, e.srv.Token, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

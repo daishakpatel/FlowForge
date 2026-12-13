@@ -14,6 +14,7 @@ the investigation's time budget matters more than one answer.
 import asyncio
 import random
 import re
+import ssl
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from types import TracebackType
@@ -115,6 +116,7 @@ class FlowForgeClient:
         max_attempts: int = 3,
         max_backoff_s: float = 5.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        verify: ssl.SSLContext | bool = True,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         rng: random.Random | None = None,
     ) -> None:
@@ -123,6 +125,7 @@ class FlowForgeClient:
             headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
             timeout=timeout_s,
             transport=transport,
+            verify=verify,
             follow_redirects=False,
         )
         tracing.instrument_client(self._http)  # FlowForge's /internal/v1 continues the run's trace (08.01)
@@ -136,6 +139,8 @@ class FlowForgeClient:
         """A client for AI_FLOWFORGE_URL with the ai-readonly key AI_FLOWFORGE_TOKEN."""
         if s.flowforge_token is None:
             raise ConfigError("AI_FLOWFORGE_TOKEN is not set: the tools need an ai-readonly key")
+        if s.flowforge_ca is not None:  # FlowForge over TLS with a private CA (09.01)
+            kw.setdefault("verify", ssl.create_default_context(cafile=str(s.flowforge_ca)))
         return cls(s.flowforge_url, s.flowforge_token.get_secret_value(), **kw)
 
     async def get(

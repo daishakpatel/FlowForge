@@ -60,7 +60,11 @@ func newLeadership(ctx context.Context, cfg config.Scheduler, reg *obs.Registry,
 	if err != nil {
 		return nil, err
 	}
-	cl, err := client.New(client.Config{Endpoints: cfg.RaftEndpoints})
+	raftTLS, err := cfg.TLS.ClientConfig() // mTLS to the Raft nodes when FF_TLS_CA is set (09.01)
+	if err != nil {
+		return nil, err
+	}
+	cl, err := client.New(client.Config{Endpoints: cfg.RaftEndpoints, TLS: raftTLS})
 	if err != nil {
 		return nil, fmt.Errorf("raft client: %w", err)
 	}

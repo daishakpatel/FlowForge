@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	crand "crypto/rand"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 
 	"github.com/daishakpatel/flowforge/internal/api/auth"
 	"github.com/daishakpatel/flowforge/internal/api/internalread"
@@ -158,8 +160,12 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		DB:        pool, Tx: txm, Repo: pg.NewApprovalRepo(gen), Events: rec, Clock: clock.Real{}, Logger: logger,
 		Exec: &approvals.Executor{Runs: approvals.RunControl{Svc: runService, Defs: defs, DB: pool}, Clock: clock.Real{}},
 	}
+	clientTLS, err := cfg.TLS.ClientConfig() // trusts FF_TLS_CA for an https FF_AI_URL (09.01)
+	if err != nil {
+		return err
+	}
 	if tok := cfg.AIToken.Reveal(); tok != "" { // 07.03: the operator proxy takes the worker's path to the AI service
-		approvalSvc.AI = &aiinvestigation.Handler{URL: cfg.AIURL, Token: tok}
+		approvalSvc.AI = &aiinvestigation.Handler{URL: cfg.AIURL, Token: tok, TLS: clientTLS}
 	}
 	redactor, err := internalread.NewRedactor(cfg.RedactPatterns()) // the patterns were validated by config.Load
 	if err != nil {
@@ -223,6 +229,13 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 	ln, err := listen(ctx, "tcp", cfg.HTTPAddr)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.HTTPAddr, err)
+	}
+	restTLS, err := cfg.TLS.ServerConfig(false)
+	if err != nil {
+		return err
+	}
+	if restTLS != nil { // REST over TLS (09.01); browsers and the AI service need no client certificate
+		ln = tls.NewListener(ln, restTLS)
 	}
 	srv := &http.Server{
 		Handler:           router,
@@ -335,7 +348,15 @@ func newWorkerServer(reg *obs.Registry, authn auth.Authenticator, gen ids.Genera
 		Waker: waker, Wake: pg.SchedulerRepo{}, Results: results, Clock: clock.Real{}, LeaseTTL: cfg.WorkerLeaseTTL,
 		HeartbeatInterval: cfg.WorkerHeartbeat, StaleRejections: stale.WithLabelValues(),
 	}
-	srv := grpc.NewServer(
+	grpcTLS, err := cfg.TLS.ServerConfig(true)
+	if err != nil {
+		return nil, nil, err
+	}
+	var secure grpc.ServerOption = grpc.EmptyServerOption{}
+	if grpcTLS != nil { // worker API: TLS, with client certificates when FF_TLS_CLIENT_AUTH=require (09.01)
+		secure = grpc.Creds(credentials.NewTLS(grpcTLS))
+	}
+	srv := grpc.NewServer(secure,
 		grpc.MaxRecvMsgSize(maxGRPCMessage), grpc.MaxSendMsgSize(maxGRPCMessage),
 		grpc.ChainUnaryInterceptor(ic.Unary), grpc.ChainStreamInterceptor(ic.Stream),
 		tracing.GRPCServerOption(), // continues the worker's attempt trace (08.01)

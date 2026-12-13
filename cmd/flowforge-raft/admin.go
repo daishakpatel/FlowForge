@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -36,12 +37,14 @@ const adminTimeout = 10 * time.Second
 
 type adminConfig struct {
 	AdminToken config.Secret `env:"FF_RAFT_ADMIN_TOKEN" default:""`
+	TLS        config.TLS    // the node's FF_TLS_* (09.01): the Compose healthcheck runs in its container
 }
 
 type adminCall struct {
 	addrs []string
 	to    uint64
 	token string
+	creds credentials.TransportCredentials
 	out   io.Writer
 }
 
@@ -64,7 +67,13 @@ func runAdmin(ctx context.Context, args []string, opts config.Options, out, errO
 	}
 	ctx, cancel := context.WithTimeout(ctx, adminTimeout)
 	defer cancel()
-	c := adminCall{addrs: strings.Split(*addr, ","), to: *to, token: cfg.AdminToken.Reveal(), out: out}
+	c := adminCall{addrs: strings.Split(*addr, ","), to: *to, token: cfg.AdminToken.Reveal(), out: out, creds: insecure.NewCredentials()}
+	if tc, err := cfg.TLS.ClientConfig(); err != nil {
+		_, _ = fmt.Fprintln(errOut, "flowforge-raft:", err)
+		return 2
+	} else if tc != nil {
+		c.creds = credentials.NewTLS(tc)
+	}
 	err = dispatch(ctx, args[0], c)
 	switch {
 	case errors.Is(err, errUnknownSubcommand):
@@ -82,7 +91,7 @@ var errUnknownSubcommand = errors.New("unknown subcommand")
 func dispatch(ctx context.Context, name string, c adminCall) error {
 	switch name {
 	case "status":
-		return withConn(c.addrs[0], func(conn *grpc.ClientConn) error {
+		return withConn(c.addrs[0], c.creds, func(conn *grpc.ClientConn) error {
 			st, err := pb.NewClusterClient(conn).Status(ctx, &pb.StatusRequest{})
 			if err != nil {
 				return err
@@ -90,7 +99,7 @@ func dispatch(ctx context.Context, name string, c adminCall) error {
 			return printJSON(c.out, st)
 		})
 	case "health":
-		return withConn(c.addrs[0], func(conn *grpc.ClientConn) error {
+		return withConn(c.addrs[0], c.creds, func(conn *grpc.ClientConn) error {
 			h, err := pb.NewClusterClient(conn).Health(ctx, &pb.HealthRequest{})
 			if err != nil {
 				return err
@@ -123,7 +132,7 @@ func dispatch(ctx context.Context, name string, c adminCall) error {
 
 func dumpStateHash(ctx context.Context, c adminCall) error {
 	for _, a := range c.addrs {
-		err := withConn(a, func(conn *grpc.ClientConn) error {
+		err := withConn(a, c.creds, func(conn *grpc.ClientConn) error {
 			st, err := pb.NewClusterClient(conn).Status(ctx, &pb.StatusRequest{})
 			if err != nil {
 				return err
@@ -138,8 +147,8 @@ func dumpStateHash(ctx context.Context, c adminCall) error {
 	return nil
 }
 
-func withConn(addr string, f func(*grpc.ClientConn) error) error {
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+func withConn(addr string, creds credentials.TransportCredentials, f func(*grpc.ClientConn) error) error {
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(creds))
 	if err != nil {
 		return fmt.Errorf("dial %s: %w", addr, err)
 	}
@@ -153,7 +162,7 @@ func withAdmin(ctx context.Context, c adminCall, f func(context.Context, pb.Admi
 		return errors.New("FF_RAFT_ADMIN_TOKEN is not set")
 	}
 	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+c.token)
-	return withConn(c.addrs[0], func(conn *grpc.ClientConn) error {
+	return withConn(c.addrs[0], c.creds, func(conn *grpc.ClientConn) error {
 		res, err := f(ctx, pb.NewAdminClient(conn))
 		if err != nil {
 			return err

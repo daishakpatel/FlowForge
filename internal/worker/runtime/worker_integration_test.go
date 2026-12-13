@@ -75,7 +75,7 @@ func startWorker(t *testing.T, srv *workerapitest.Server, hs []handlers.Handler,
 			t.Fatal(err)
 		}
 	}
-	conn, err := Dial(srv.Addr, srv.Token)
+	conn, err := Dial(srv.Addr, srv.Token, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

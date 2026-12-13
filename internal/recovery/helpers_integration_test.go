@@ -176,7 +176,7 @@ type sim struct {
 
 func (e *env) worker(t *testing.T, id string) *sim {
 	t.Helper()
-	conn, err := runtime.Dial(e.srv.Addr, e.srv.Token)
+	conn, err := runtime.Dial(e.srv.Addr, e.srv.Token, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,13 +2,17 @@ package aiinvestigation
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -79,6 +83,32 @@ func code(t *testing.T, err error) (string, bool) {
 		t.Fatalf("error %v is not a handlers.Error", err)
 	}
 	return he.Code, he.Retryable
+}
+
+// TestExecute_TLSReusesOneConnection (09.01 review): with TLS set and no Client, the handler builds
+// its client once, so polling an https AI service reuses one connection instead of a handshake
+// (and an idle connection left behind) per request.
+func TestExecute_TLSReusesOneConnection(t *testing.T) {
+	t.Parallel()
+	f := &fakeAI{pending: 3, result: report}
+	srv := httptest.NewUnstartedServer(f)
+	var conns atomic.Int32
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	pool := x509.NewCertPool()
+	pool.AddCert(srv.Certificate())
+	h := &Handler{URL: srv.URL, Token: "tok", TLS: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}, Poll: time.Millisecond}
+	if _, err := h.Execute(t.Context(), task(`{"question":"why"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if n := conns.Load(); f.gets < 4 || n != 1 {
+		t.Errorf("%d requests over %d connections, want one connection", f.gets+1, n)
+	}
 }
 
 func TestExecute_ReturnsTheReportAfterPolling(t *testing.T) {

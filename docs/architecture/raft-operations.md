@@ -25,7 +25,7 @@ flowchart LR
 | Data | One named volume per node (`raft1data`–`raft3data`) at `/data`. The first start with an empty volume bootstraps the static membership; later starts reuse the storage |
 | Healthcheck | `flowforge-raft health --addr 127.0.0.1:7000`, which exits 0 only when the node is READY |
 | Admin token | `FF_RAFT_ADMIN_TOKEN`, with the dev-only default `dev-only-raft-admin-token` |
-| Image | Multi-stage (`golang:1.27.3-bookworm` → `gcr.io/distroless/static-debian12:nonroot`): a static binary run as uid 65532 with no shell. Hardening is 09.02's |
+| Image | Multi-stage (`golang:1.27.5-bookworm` → `gcr.io/distroless/static-debian12:nonroot`): a static binary run as uid 65532 with no shell. Hardening is 09.02's |
 
 ### Make targets
 

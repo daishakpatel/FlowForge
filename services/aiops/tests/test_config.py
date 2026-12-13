@@ -1,9 +1,55 @@
 """Settings (task 06.01): defaults, validation and secret handling."""
 
+from pathlib import Path
+
 import pytest
 
 from aiops.core.config import Settings
 from aiops.core.errors import ConfigError
+from aiops.tools.client import FlowForgeClient
+
+# Task 09.01: secrets from files (Docker/Kubernetes secrets) and the CA for FlowForge over TLS.
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_secret_files_are_read_and_trimmed(tmp_path: Path) -> None:
+    f = tmp_path / "token"
+    f.write_text("ff_from_file\n")
+    s = Settings.load({"AI_FLOWFORGE_TOKEN_FILE": str(f)})
+    assert s.flowforge_token is not None
+    assert s.flowforge_token.get_secret_value() == "ff_from_file"
+    assert "ff_from_file" not in str(s.redacted())
+
+
+def test_secret_file_problems_name_the_variable(tmp_path: Path) -> None:
+    f = tmp_path / "token"
+    f.write_text("x")
+    with pytest.raises(ConfigError, match="AI_FLOWFORGE_TOKEN or AI_FLOWFORGE_TOKEN_FILE"):
+        Settings.load({"AI_FLOWFORGE_TOKEN": "x", "AI_FLOWFORGE_TOKEN_FILE": str(f)})
+    with pytest.raises(ConfigError, match="AI_DB_URL_FILE"):
+        Settings.load({"AI_DB_URL_FILE": str(tmp_path / "missing")})
+    # An empty X is unset, as in the Go loader: X="" with X_FILE reads the file.
+    assert Settings.load({"AI_FLOWFORGE_TOKEN": "", "AI_FLOWFORGE_TOKEN_FILE": str(f)}).flowforge_token is not None
+    # Only secret settings take _FILE: a file for a plain setting is ignored, not read.
+    assert Settings.load({"AI_MODE_FILE": str(f)}).mode == "mock"
+
+
+def test_flowforge_ca_is_trusted_by_the_tools_client() -> None:
+    s = Settings.load(
+        {
+            "AI_FLOWFORGE_URL": "https://api:8080",
+            "AI_FLOWFORGE_TOKEN": "t",
+            "AI_FLOWFORGE_CA": str(FIXTURES / "test-ca.pem"),
+        }
+    )
+    client = FlowForgeClient.from_settings(s)
+    ctx = client._http._transport._pool._ssl_context  # httpx keeps the SSL context here
+    assert any(("commonName", "aiops-test-ca") in rdn for c in ctx.get_ca_certs() for rdn in c["subject"])
+
+
+def test_flowforge_ca_must_be_readable(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="AI_FLOWFORGE_CA"):
+        Settings.load({"AI_FLOWFORGE_CA": str(tmp_path / "nope.pem")})
 
 
 def test_defaults_are_mock_mode() -> None:

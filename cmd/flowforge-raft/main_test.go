@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,7 +25,9 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
+	"github.com/daishakpatel/flowforge/internal/clock"
 	"github.com/daishakpatel/flowforge/internal/config"
+	"github.com/daishakpatel/flowforge/internal/devcerts"
 	"github.com/daishakpatel/flowforge/internal/raftkv/client"
 	"github.com/daishakpatel/flowforge/internal/testutil"
 )
@@ -56,7 +61,10 @@ func loopback(t *testing.T) net.Listener {
 }
 
 // startCluster runs three processes and stops them in t.Cleanup.
-func startCluster(t *testing.T) []*proc {
+func startCluster(t *testing.T) []*proc { t.Helper(); return startClusterEnv(t, nil) }
+
+// startClusterEnv is startCluster with extra environment for every node.
+func startClusterEnv(t *testing.T, extra map[string]string) []*proc {
 	t.Helper()
 	procs := make([]*proc, 3)
 	var peers []string
@@ -74,6 +82,7 @@ func startCluster(t *testing.T) []*proc {
 	}
 	for _, p := range procs {
 		p.env["FF_RAFT_PEERS"] = strings.Join(peers, ",")
+		maps.Copy(p.env, extra)
 		opts := config.Options{LookupEnv: func(k string) (string, bool) { v, ok := p.env[k]; return v, ok }}
 		ctx, cancel := context.WithCancel(context.Background())
 		p.cancel = cancel
@@ -267,6 +276,76 @@ func TestAdminAndMetrics_AgainstACluster(t *testing.T) {
 		if !bytes.Contains(body, []byte("\n"+name)) {
 			t.Errorf("/metrics lacks %s", name)
 		}
+	}
+}
+
+// TestRun_MutualTLS (09.01 §8): with FF_TLS_* and FF_TLS_CLIENT_AUTH=require the peers elect a
+// leader over mTLS and a client with a certificate from the CA reads and writes, while a client
+// with no certificate, an expired one, another CA's, or plaintext is refused.
+func TestRun_MutualTLS(t *testing.T) {
+	dir := t.TempDir()
+	now := clock.Real{}.Now()
+	ca, err := devcerts.NewCA("raft test CA", now.Add(-time.Hour), now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := devcerts.NewCA("other CA", now.Add(-time.Hour), now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	caFile := filepath.Join(dir, "ca.pem")
+	if err := os.WriteFile(caFile, ca.CertPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	issue := func(a *devcerts.CA, name string, from, to time.Time) config.TLS {
+		t.Helper()
+		cert, key, err := a.IssueFiles(dir, name, []string{"127.0.0.1", "localhost"}, from, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return config.TLS{Cert: cert, Key: key, CA: caFile, ClientAuth: "require"}
+	}
+	node := issue(ca, "node", now.Add(-time.Hour), now.Add(time.Hour))
+	procs := startClusterEnv(t, map[string]string{"FF_TLS_CERT": node.Cert, "FF_TLS_KEY": node.Key, "FF_TLS_CA": caFile, "FF_TLS_CLIENT_AUTH": "require"})
+	var eps []string
+	for _, p := range procs {
+		eps = append(eps, p.env["FF_RAFT_CLIENT_ADDR"])
+	}
+	dial := func(s config.TLS) *client.Client {
+		t.Helper()
+		tc, err := s.ClientConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cl, err := client.New(client.Config{Endpoints: eps, TLS: tc, MaxAttempts: 2, BaseBackoff: 50 * time.Millisecond, MaxBackoff: 100 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = cl.Close() })
+		return cl
+	}
+	good := dial(issue(ca, "client", now.Add(-time.Hour), now.Add(time.Hour)))
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	testutil.WaitFor(t, func() bool { st, err := good.Status(ctx); return err == nil && st.GetLeaderId() != 0 }, 20*time.Second)
+	if _, err := good.Put(ctx, "k", []byte("v")); err != nil {
+		t.Fatalf("Put over mTLS: %v", err)
+	}
+
+	noCert := node
+	noCert.Cert, noCert.Key = "", ""
+	stranger := issue(other, "stranger", now.Add(-time.Hour), now.Add(time.Hour)) // trusts the cluster's CA, signed by another
+	for name, cl := range map[string]*client.Client{
+		"no certificate": dial(noCert),
+		"expired":        dial(issue(ca, "expired", now.Add(-2*time.Hour), now.Add(-time.Hour))),
+		"another CA":     dial(stranger),
+		"plaintext":      dial(config.TLS{}),
+	} {
+		cctx, ccancel := context.WithTimeout(ctx, 5*time.Second)
+		if _, err := cl.Get(cctx, "k"); err == nil {
+			t.Errorf("%s: read accepted", name)
+		}
+		ccancel()
 	}
 }
 

@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"crypto/tls"
 	"math/rand/v2"
 	"sync"
 	"time"
@@ -10,19 +11,24 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
 	"github.com/daishakpatel/flowforge/internal/obs/tracing"
 )
 
-// Dial opens the connection to flowforge-api's WorkerService (FF_API_GRPC_TARGET). It is
-// plaintext, as the API serves it (TLS arrives with the deployment hardening tasks), and sends
-// token as "authorization: Bearer <token>" on every call. grpc-go reconnects on its own, backing
+// Dial opens the connection to flowforge-api's WorkerService (FF_API_GRPC_TARGET): over TLS with
+// tc (09.01; it presents the worker's certificate when the API requires mTLS), plaintext when tc
+// is nil, sending token as "authorization: Bearer <token>" on every call. grpc-go reconnects on its own, backing
 // off from 100 ms up to 5 s, so a restarted API is found again within seconds.
-func Dial(target, token string) (*grpc.ClientConn, error) {
+func Dial(target, token string, tc *tls.Config) (*grpc.ClientConn, error) {
+	creds := insecure.NewCredentials()
+	if tc != nil {
+		creds = credentials.NewTLS(tc)
+	}
 	return grpc.NewClient(target,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithTransportCredentials(creds),
 		grpc.WithPerRPCCredentials(bearer(token)),
 		tracing.GRPCDialOption(), // sends the attempt's traceparent (08.01)
 		grpc.WithConnectParams(grpc.ConnectParams{
