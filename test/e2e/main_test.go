@@ -22,6 +22,10 @@ var binDir string
 // binaries are built from cmd/<name>.
 var binaries = []string{"flowforge-api", "flowforge-scheduler", "flowforge-worker", "flowforgectl", "flowforge-raft", "flowforge-processor"}
 
+// buildFlags are go build's flags for the binaries: the race detector, except for the 09.03 load
+// scenarios (load tag), which measure the binaries as shipped.
+var buildFlags = []string{"-race"}
+
 func TestMain(m *testing.M) {
 	code, err := buildAndRun(m)
 	if err != nil {
@@ -40,7 +44,8 @@ func buildAndRun(m *testing.M) (int, error) {
 	_, file, _, _ := runtime.Caller(0)
 	root := filepath.Join(filepath.Dir(file), "..", "..")
 	for _, b := range binaries {
-		cmd := exec.CommandContext(context.Background(), "go", "build", "-race", "-o", filepath.Join(dir, b), "./cmd/"+b) //nolint:gosec // fixed binary names
+		args := append(append([]string{"build"}, buildFlags...), "-o", filepath.Join(dir, b), "./cmd/"+b)
+		cmd := exec.CommandContext(context.Background(), "go", args...) //nolint:gosec // fixed binary names and flags
 		cmd.Dir, cmd.Stdout, cmd.Stderr = root, os.Stderr, os.Stderr
 		if err := cmd.Run(); err != nil {
 			return 0, fmt.Errorf("build %s: %w", b, err)
