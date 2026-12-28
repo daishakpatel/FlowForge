@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -69,5 +70,51 @@ func TestServe_DrainsInFlightRequestOnShutdown(t *testing.T) {
 	}
 	if err := <-served; err != nil {
 		t.Errorf("serve = %v, want nil after a graceful drain", err)
+	}
+}
+
+// TestNotReadyFirst_ReadinessFailsBeforeTheServerStops (09.04): after the stop signal the API
+// keeps serving for the shutdown delay with draining set (so /readyz answers 503 and load
+// balancers move traffic away), and only then does serve's context end.
+func TestNotReadyFirst_ReadinessFailsBeforeTheServerStops(t *testing.T) {
+	var draining atomic.Bool
+	ctx, stop := context.WithCancel(context.Background())
+	serveCtx, cancel := notReadyFirst(ctx, &draining, 300*time.Millisecond)
+	defer cancel()
+	if draining.Load() {
+		t.Fatal("draining before the signal")
+	}
+	stopped := time.Now()
+	stop() // SIGTERM
+	deadline := time.Now().Add(time.Second)
+	for !draining.Load() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond) //nolint:forbidigo // bounded poll of an atomic
+	}
+	if !draining.Load() {
+		t.Fatal("not draining after the signal")
+	}
+	if serveCtx.Err() != nil {
+		t.Fatal("serve's context ended at once; want it to last the delay")
+	}
+	<-serveCtx.Done()
+	if d := time.Since(stopped); d < 300*time.Millisecond {
+		t.Errorf("serve's context ended %s after the signal, want at least the 300 ms delay", d)
+	}
+}
+
+// TestNotReadyFirst_ZeroDelayEndsWithTheSignal: the default (0) keeps the earlier behavior.
+func TestNotReadyFirst_ZeroDelayEndsWithTheSignal(t *testing.T) {
+	var draining atomic.Bool
+	ctx, stop := context.WithCancel(context.Background())
+	serveCtx, cancel := notReadyFirst(ctx, &draining, 0)
+	defer cancel()
+	stop()
+	select {
+	case <-serveCtx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("serve's context outlived the signal with no delay")
+	}
+	if !draining.Load() {
+		t.Error("draining not set")
 	}
 }

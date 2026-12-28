@@ -38,9 +38,12 @@ type Config struct {
 	// ShutdownGrace is how long running attempts may finish after shutdown starts before they
 	// are cancelled (FF_WORKER_SHUTDOWN_GRACE); 30 s.
 	ShutdownGrace time.Duration
-	PollWait      time.Duration // PollTask wait_ms; 10 s
-	RPCTimeout    time.Duration // per unary call; 10 s
-	LogLines      int           // log lines kept per attempt, oldest dropped first; 1000
+	// Abandon (FF_WORKER_SHUTDOWN_POLICY=abandon, 09.04) skips the grace: running attempts are
+	// handed back at once, reported WORKER_SHUTDOWN (retryable), so another worker retries them.
+	Abandon    bool
+	PollWait   time.Duration // PollTask wait_ms; 10 s
+	RPCTimeout time.Duration // per unary call; 10 s
+	LogLines   int           // log lines kept per attempt, oldest dropped first; 1000
 }
 
 // Deps are the worker's collaborators.

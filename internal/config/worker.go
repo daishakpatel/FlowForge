@@ -17,6 +17,9 @@ type Worker struct {
 	HTTPAddr      string        `env:"FF_WORKER_HTTP_ADDR" default:":8082" validate:"addr"` // /metrics, /healthz, /readyz
 	// ShutdownGrace is how long running attempts may finish after SIGTERM before they are cancelled.
 	ShutdownGrace time.Duration `env:"FF_WORKER_SHUTDOWN_GRACE" default:"30s" validate:"positive"`
+	// ShutdownPolicy (09.04) is drain (running attempts get ShutdownGrace to finish) or abandon
+	// (they are handed back at once, reported WORKER_SHUTDOWN, retryable).
+	ShutdownPolicy string `env:"FF_WORKER_SHUTDOWN_POLICY" default:"drain" validate:"oneof=drain abandon"`
 	// EnableCrashHandler ("true"/"false") registers the crash handler, which exits the process,
 	// for chaos tests. Rejected when FF_ENV=prod.
 	EnableCrashHandler string   `env:"FF_WORKER_ENABLE_CRASH_HANDLER" default:"false" validate:"oneof=true false"`

@@ -62,6 +62,7 @@ Defaults are dev-only. "—" means there is no default.
 | `FF_MD_PG_DSN` | `postgres://md:md@localhost:5433/marketdata?sslmode=disable` | dsn, secret | `Processor`, `API` (analytics), `Worker` (market-data tasks; unset disables them), `Migrate` |
 | `FF_API_HTTP_ADDR` | `:8080` | addr | `API` |
 | `FF_API_GRPC_ADDR` | `:9090` | addr | `API` |
+| `FF_API_SHUTDOWN_DELAY` | `0s` | duration; after SIGTERM, `/readyz` answers 503 this long while requests are still served, so a load balancer stops routing before the listener closes (set it to the balancer's probe interval, e.g. `5s`); `0s` closes at once | `API` |
 | `FF_ADMIN_BOOTSTRAP_KEY` | — | required_in_prod, secret | `API` |
 | `FF_AUTH_DISABLED` | `false` | oneof `true false`; `true` rejected when `FF_ENV=prod` | `API` |
 | `FF_CANCEL_GRACE` | `30s` | positive; how long workers get to stop a cancelled run's RUNNING attempts before they are force-cancelled ([run control](architecture/run-control.md)) | `API` |
@@ -121,6 +122,7 @@ Defaults are dev-only. "—" means there is no default.
 | `FF_WORKER_TOKEN` | — | secret | `Worker` |
 | `FF_WORKER_HTTP_ADDR` | `:8082` | addr; serves `/metrics`, `/healthz`, `/readyz` | `Worker` |
 | `FF_WORKER_SHUTDOWN_GRACE` | `30s` | positive; running attempts may finish this long after SIGTERM | `Worker` |
+| `FF_WORKER_SHUTDOWN_POLICY` | `drain` | `drain` or `abandon`; on SIGTERM, `drain` lets running attempts finish within the grace, `abandon` hands them back at once (reported `WORKER_SHUTDOWN`, retryable, so another worker retries them) | `Worker` |
 | `FF_WORKER_ENABLE_CRASH_HANDLER` | `false` | oneof `true false`; `true` rejected when `FF_ENV=prod` | `Worker` |
 | `FF_AI_URL` | `http://ai-ops:8000` | url | `Worker`, `API` (the operator proxy, 07.03) |
 | `FF_AI_TOKEN` | — | secret | `Worker` (the `AI_INVESTIGATION` task, 06.06; unset disables it), `API` (`POST /api/v1/investigations`, 07.03; unset answers 503) |

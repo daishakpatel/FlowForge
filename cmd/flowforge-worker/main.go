@@ -4,7 +4,8 @@
 // with FF_WORKER_ENABLE_CRASH_HANDLER=true) and the market-data handlers (05.10; configured by
 // FF_MD_PG_DSN, wire_marketdata.go). It serves /metrics, /healthz and /readyz on
 // FF_WORKER_HTTP_ADDR. On SIGTERM or SIGINT it stops polling, lets running attempts finish for
-// FF_WORKER_SHUTDOWN_GRACE, cancels the rest, deregisters and exits 0. Configuration: 00E §6.
+// FF_WORKER_SHUTDOWN_GRACE (none with FF_WORKER_SHUTDOWN_POLICY=abandon), cancels the rest,
+// deregisters and exits 0. Configuration: 00E §6.
 package main
 
 import (
@@ -103,7 +104,7 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer,
 	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0))
 	w := runtime.New(runtime.Config{
 		ID: cfg.ID, Queues: cfg.Queues, Capacity: cfg.Capacity, Version: version.Version(),
-		Heartbeat: cfg.Heartbeat, ShutdownGrace: cfg.ShutdownGrace,
+		Heartbeat: cfg.Heartbeat, ShutdownGrace: cfg.ShutdownGrace, Abandon: cfg.ShutdownPolicy == "abandon",
 	}, runtime.Deps{
 		Client: workerv1.NewWorkerServiceClient(conn), Registry: registry, Clock: clock.Real{},
 		Logger: logger, Metrics: metrics, Rand: rng,

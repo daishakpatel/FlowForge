@@ -317,6 +317,7 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_LOG_LEVEL` / `FF_LOG_FORMAT` | `info` / `json` | all |
 | `FF_PG_DSN` | `postgres://flowforge:flowforge@localhost:5432/flowforge?sslmode=disable` | api, scheduler, flowforge-migrate |
 | `FF_API_HTTP_ADDR` / `FF_API_GRPC_ADDR` | `:8080` / `:9090` | api |
+| `FF_API_SHUTDOWN_DELAY` | `0s` (after SIGTERM, `/readyz` answers 503 this long while requests are still served, then the listener closes and in-flight requests drain; 09.04) | api |
 | `FF_ADMIN_BOOTSTRAP_KEY` | (required in prod) | api |
 | `FF_AUTH_DISABLED` | `false` (`true` only in `dev`/`test`; every request runs as the dev admin) | api |
 | `FF_CANCEL_GRACE` | `30s` (cancel: grace before RUNNING attempts are force-cancelled; 03.05) | api |
@@ -352,6 +353,7 @@ Election tick 10 × 100 ms = 1 s heartbeat tick 1 (100 ms); `PreVote` and `Check
 | `FF_WORKER_ID`, `FF_WORKER_QUEUES`, `FF_WORKER_CAPACITY`, `FF_API_GRPC_TARGET`, `FF_WORKER_TOKEN` | — | worker |
 | `FF_WORKER_HTTP_ADDR` | `:8082` (`/metrics`, `/healthz`, `/readyz`) | worker |
 | `FF_WORKER_SHUTDOWN_GRACE` | `30s` | worker |
+| `FF_WORKER_SHUTDOWN_POLICY` | `drain` (`drain` lets running attempts finish within the grace; `abandon` hands them back at once, reported `WORKER_SHUTDOWN`, retryable; 09.04) | worker |
 | `FF_WORKER_ENABLE_CRASH_HANDLER` | `false` (`true` rejected in `prod`; registers the `crash` chaos handler) | worker |
 | `FF_KAFKA_BROKERS` | `localhost:9092` (Compose: `kafka:9092` in the network, `localhost:19092` from the host; 05.01) | relay, worker, processor, flowforgectl topics |
 | `FF_KAFKA_CLIENT_ID` | `flowforge` (the Kafka client id; services set their own name; 05.01) | Kafka clients (`internal/kafka`) |

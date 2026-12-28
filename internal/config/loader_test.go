@@ -434,6 +434,40 @@ func TestLoad_WorkerShutdownAndCrashHandler(t *testing.T) {
 	}
 }
 
+// TestLoad_WorkerShutdownPolicy: FF_WORKER_SHUTDOWN_POLICY is drain (the default, the earlier
+// behavior) or abandon (09.04); anything else is rejected.
+func TestLoad_WorkerShutdownPolicy(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{"FF_WORKER_ID": "w-1", "FF_WORKER_QUEUES": "default", "FF_WORKER_CAPACITY": "2", "FF_API_GRPC_TARGET": "localhost:9090"}
+	if w, err := Load[Worker](envOpts(base)); err != nil || w.ShutdownPolicy != "drain" {
+		t.Fatalf("default: %q, %v", w.ShutdownPolicy, err)
+	}
+	abandon := maps.Clone(base)
+	abandon["FF_WORKER_SHUTDOWN_POLICY"] = "abandon"
+	if w, err := Load[Worker](envOpts(abandon)); err != nil || w.ShutdownPolicy != "abandon" {
+		t.Fatalf("abandon: %q, %v", w.ShutdownPolicy, err)
+	}
+	bad := maps.Clone(base)
+	bad["FF_WORKER_SHUTDOWN_POLICY"] = "linger"
+	_, err := Load[Worker](envOpts(bad))
+	if got := validationFields(t, err); !slices.Equal(got, []string{"FF_WORKER_SHUTDOWN_POLICY"}) {
+		t.Errorf("linger: fields = %v", got)
+	}
+}
+
+// TestLoad_APIShutdownDelay: FF_API_SHUTDOWN_DELAY (09.04) defaults to 0, the earlier behavior.
+func TestLoad_APIShutdownDelay(t *testing.T) {
+	t.Parallel()
+	api, err := Load[API](envOpts(nil))
+	if err != nil || api.ShutdownDelay != 0 {
+		t.Fatalf("default: %s, %v", api.ShutdownDelay, err)
+	}
+	api, err = Load[API](envOpts(map[string]string{"FF_API_SHUTDOWN_DELAY": "5s"}))
+	if err != nil || api.ShutdownDelay != 5*time.Second {
+		t.Fatalf("5s: %s, %v", api.ShutdownDelay, err)
+	}
+}
+
 // TestLoad_Coordination: FF_COORDINATION selects local (the default, single-scheduler mode) or
 // raft, and raft mode needs a worker lease TTL of at least 3× the Raft election timeout (04.07).
 func TestLoad_Coordination(t *testing.T) {

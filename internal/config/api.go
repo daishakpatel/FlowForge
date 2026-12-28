@@ -10,13 +10,16 @@ import (
 // API configures flowforge-api (00E §6).
 type API struct {
 	Common
-	TLS               TLS      // FF_TLS_*, FF_ALLOW_PLAINTEXT (09.01)
-	PGDSN             Secret   `env:"FF_PG_DSN" default:"postgres://flowforge:flowforge@localhost:5432/flowforge?sslmode=disable" validate:"dsn"`
-	MDDSN             Secret   `env:"FF_MD_PG_DSN" default:"postgres://md:md@localhost:5433/marketdata?sslmode=disable" validate:"dsn"` // analytics read API
-	HTTPAddr          string   `env:"FF_API_HTTP_ADDR" default:":8080" validate:"addr"`
-	GRPCAddr          string   `env:"FF_API_GRPC_ADDR" default:":9090" validate:"addr"`
-	AdminBootstrapKey Secret   `env:"FF_ADMIN_BOOTSTRAP_KEY" validate:"required_in_prod"`
-	RaftEndpoints     []string `env:"FF_RAFT_ENDPOINTS" default:"raft-1:7000,raft-2:7000,raft-3:7000" validate:"addr"`
+	TLS      TLS    // FF_TLS_*, FF_ALLOW_PLAINTEXT (09.01)
+	PGDSN    Secret `env:"FF_PG_DSN" default:"postgres://flowforge:flowforge@localhost:5432/flowforge?sslmode=disable" validate:"dsn"`
+	MDDSN    Secret `env:"FF_MD_PG_DSN" default:"postgres://md:md@localhost:5433/marketdata?sslmode=disable" validate:"dsn"` // analytics read API
+	HTTPAddr string `env:"FF_API_HTTP_ADDR" default:":8080" validate:"addr"`
+	GRPCAddr string `env:"FF_API_GRPC_ADDR" default:":9090" validate:"addr"`
+	// ShutdownDelay (09.04): after SIGTERM, /readyz answers 503 for this long while requests are
+	// still served, so a load balancer stops routing before the listener closes; 0 closes at once.
+	ShutdownDelay     time.Duration `env:"FF_API_SHUTDOWN_DELAY" default:"0s"`
+	AdminBootstrapKey Secret        `env:"FF_ADMIN_BOOTSTRAP_KEY" validate:"required_in_prod"`
+	RaftEndpoints     []string      `env:"FF_RAFT_ENDPOINTS" default:"raft-1:7000,raft-2:7000,raft-3:7000" validate:"addr"`
 	// Coordination (task 04.07): local keeps worker leases in Postgres (worker_observations);
 	// raft keeps them as Raft leases, with Postgres still recording every heartbeat.
 	Coordination    string        `env:"FF_COORDINATION" default:"local" validate:"oneof=local raft"`

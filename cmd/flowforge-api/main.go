@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/signal"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -171,6 +172,7 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 	if err != nil {
 		return err
 	}
+	var draining atomic.Bool // set at SIGTERM: /readyz fails before the listener closes (notReadyFirst)
 	router, err := rest.NewRouter(rest.Deps{
 		Workflows: &service.WorkflowService{DB: pool, DefRepo: defs},
 		Runs:      runService,
@@ -188,6 +190,9 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		AIReadRateLimitRPS: float64(cfg.AIReadRateLimitRPS), Redactor: redactor, DBStat: pool.Stat,
 		Approvals: approvalSvc,
 		Ready: func(ctx context.Context) error {
+			if draining.Load() {
+				return errDraining
+			}
 			if err := pool.Ping(ctx); err != nil {
 				return err
 			}
@@ -208,15 +213,19 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// The background loops outlive SIGTERM until both servers drained (09.04): long polls and
+	// event streams still served during the shutdown delay keep getting their wake-ups.
+	bgCtx, stopBackground := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopBackground()
 	grpcDone, wakerDone := make(chan error, 1), make(chan struct{})
 	go func() {
 		defer close(wakerDone)
 		var wg sync.WaitGroup
-		// Both return nil once ctx is done; they log their own reconnects.
-		wg.Go(func() { _ = waker.Run(ctx) })
-		wg.Go(func() { _ = eventsWaker.Run(ctx) })
-		wg.Go(func() { finishInvestigations(ctx, approvalSvc, logger) })
-		wg.Go(func() { watchApprovals(ctx, approvalSvc, backlog, logger) })
+		// Both return nil once bgCtx is done; they log their own reconnects.
+		wg.Go(func() { _ = waker.Run(bgCtx) })
+		wg.Go(func() { _ = eventsWaker.Run(bgCtx) })
+		wg.Go(func() { finishInvestigations(bgCtx, approvalSvc, logger) })
+		wg.Go(func() { watchApprovals(bgCtx, approvalSvc, backlog, logger) })
 		wg.Wait()
 	}()
 	go func() {
@@ -246,14 +255,44 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 	}
 	srv.RegisterOnShutdown(streams.Close) // Shutdown does not cancel open event streams; Close ends them
 	logger.Info("listening", "addr", ln.Addr().String())
-	err = serve(ctx, srv, ln, shutdownTimeout)
+	serveCtx, stopServing := notReadyFirst(ctx, &draining, cfg.ShutdownDelay)
+	defer stopServing()
+	err = serve(serveCtx, srv, ln, shutdownTimeout)
 	stopGRPC(grpcSrv, shutdownTimeout)
 	if gerr := <-grpcDone; gerr != nil && err == nil {
 		err = fmt.Errorf("grpc server: %w", gerr)
 	}
+	stopBackground()
 	<-wakerDone
 	logger.Info("stopped", logging.Err(err))
 	return err
+}
+
+// errDraining is /readyz's answer once shutdown started (09.04).
+var errDraining = errors.New("shutting down")
+
+// notReadyFirst returns the context serve runs under: it ends delay after ctx does, and in
+// between draining is set, so /readyz answers 503 while requests are still served and a load
+// balancer moves traffic away before the listener closes (NFR-REL-02). With delay 0 it ends
+// with ctx. The caller calls the CancelFunc, which also ends the helper goroutine.
+func notReadyFirst(ctx context.Context, draining *atomic.Bool, delay time.Duration) (context.Context, context.CancelFunc) {
+	out, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-out.Done():
+			return
+		}
+		draining.Store(true)
+		t := time.NewTimer(delay)
+		defer t.Stop()
+		select {
+		case <-t.C:
+		case <-out.Done():
+		}
+		cancel()
+	}()
+	return out, cancel
 }
 
 // serve runs srv on ln until ctx is done, then shuts it down gracefully: no new connections,

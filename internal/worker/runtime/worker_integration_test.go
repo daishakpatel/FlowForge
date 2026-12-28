@@ -360,6 +360,27 @@ func TestWorker_GracefulShutdown(t *testing.T) {
 	})
 }
 
+// TestWorker_AbandonPolicyHandsBackAtOnce (09.04): with the abandon shutdown policy a running
+// attempt is cancelled and reported WORKER_SHUTDOWN (retryable) at once, not after the grace.
+func TestWorker_AbandonPolicyHandsBackAtOnce(t *testing.T) {
+	t.Parallel()
+	srv := workerapitest.Start(t, workerapitest.Options{})
+	r := startWorker(t, srv, builtins(nil), func(c *Config) { c.ShutdownGrace, c.Abandon = 30*time.Second, true })
+	id := srv.Queue(t, "sleep", 60, `{"duration_ms":60000}`)[0]
+	srv.WaitRunning(t, id)
+	start := time.Now() //nolint:forbidigo // measuring real elapsed time in a test
+	if err := r.stop(); err != nil {
+		t.Fatalf("Run = %v", err)
+	}
+	if d := time.Since(start); d > 10*time.Second { //nolint:forbidigo // measuring real elapsed time in a test
+		t.Errorf("shutdown took %s, want well under the 30 s grace", d)
+	}
+	wantAttempt(t, srv.WaitFinished(t, id), model.AttemptFailed, handlers.CodeWorkerShutdown, yes)
+	if srv.Scalar(t, `SELECT status FROM worker_observations WHERE worker_id = $1`, r.w.cfg.ID) != "DEREGISTERED" {
+		t.Error("worker did not deregister")
+	}
+}
+
 func TestWorker_LogsShippedAndOverflowDropsOldest(t *testing.T) {
 	t.Parallel()
 	srv := workerapitest.Start(t, workerapitest.Options{})
