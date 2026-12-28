@@ -1,6 +1,7 @@
 """Investigations run in the background through the API (task 06.05, §4 and §8): status polling,
 persisted steps and results, idempotency by investigation_id, resume after a crash."""
 
+import asyncio
 from typing import Any
 
 import httpx
@@ -213,3 +214,27 @@ async def test_finish_refuses_a_status_that_is_not_final() -> None:
     await store.create("inv_x", {})
     with pytest.raises(ValueError, match="finished"):
         await store.finish("inv_x", "running", {}, [])
+
+
+async def test_a_shutdown_mid_investigation_leaves_it_running_for_the_next_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Task 09.04 §S6: on SIGTERM the lifespan's runner.aclose cancels an investigation in flight; the
+    store keeps it running (never failed or lost) and the next start resumes it to completion."""
+    w = await _world()
+    started = asyncio.Event()
+
+    async def hang(investigation_id: str, request: dict[str, Any]) -> Any:
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(w.runner, "_investigate", hang)
+    assert (await w.post("inv_term")).status_code == 202
+    await asyncio.wait_for(started.wait(), 5)
+    await asyncio.wait_for(w.runner.aclose(), 5)
+    rec = await w.store.get("inv_term")
+    assert rec is not None
+    assert rec.status == "running"
+
+    restarted = InvestigationRunner(w.store, lambda i: w._made[i], w.metrics)
+    assert await restarted.resume_unfinished() == 1
+    await restarted.wait()
+    assert (await w.get("inv_term"))["status"] == "completed"

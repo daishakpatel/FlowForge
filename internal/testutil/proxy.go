@@ -67,6 +67,9 @@ func ProxyDSN(t testing.TB, dsn string) (*Proxy, string) {
 	return p, u.String()
 }
 
+// Addr is the proxy's listening address (host:port), to give a client in place of the target's.
+func (p *Proxy) Addr() string { return p.ln.Addr().String() }
+
 // Cut drops every open connection and refuses new ones until Restore.
 func (p *Proxy) Cut() {
 	p.mu.Lock()
