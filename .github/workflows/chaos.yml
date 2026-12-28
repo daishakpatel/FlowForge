@@ -1,0 +1,33 @@
+name: chaos
+
+# The 5-minute random single-fault soak (task 09.04) on pull requests labelled "chaos"; the full
+# suite and the 30-minute soak run nightly (nightly.yml).
+on:
+  pull_request:
+    types: [labeled, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  chaos-soak:
+    if: contains(github.event.pull_request.labels.*.name, 'chaos')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FF_TEST_REQUIRE_DOCKER: "1"
+      FF_CHAOS_ARTIFACTS: ${{ github.workspace }}/chaos-artifacts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: make chaos-soak FF_CHAOS_SOAK=5m
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chaos-soak-artifacts
+          path: chaos-artifacts
+          if-no-files-found: ignore

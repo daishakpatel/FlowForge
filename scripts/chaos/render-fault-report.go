@@ -244,11 +244,19 @@ func main() {
 	mdOut := flag.String("md", "docs/testing/raft-fault-report.md", "report to write")
 	runs := flag.Int("runs", 0, "runs every scenario should have reported (0: don't check)")
 	notes := flag.String("notes", "", "hand-written analysis appended to the report as ## Analysis (optional)")
+	matrixPath := flag.String("matrix", "", "render the consolidated fault report from this matrix (and the results files beside it) to -md instead")
 	h := raftHeader()
 	flag.StringVar(&h.title, "title", h.title, "the report's title")
 	flag.StringVar(&h.about, "about", h.about, "the paragraph under the title")
 	flag.StringVar(&h.ttr, "ttr", h.ttr, "what time-to-recover measures")
 	flag.Parse()
+	if *matrixPath != "" {
+		if err := consolidate(*matrixPath, *mdOut); err != nil {
+			fmt.Fprintln(os.Stderr, "render-fault-report:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := renderWith(*in, *jsonOut, *mdOut, *runs, *notes, h); err != nil {
 		fmt.Fprintln(os.Stderr, "render-fault-report:", err)
 		os.Exit(1)
