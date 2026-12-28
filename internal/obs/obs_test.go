@@ -203,3 +203,23 @@ func TestServer_TimeoutsSet(t *testing.T) {
 		t.Errorf("POST /healthz = %d, want 405", rec.Code)
 	}
 }
+
+func TestWithPprof_ServesProfilesOnlyWhenEnabled(t *testing.T) {
+	t.Parallel()
+	app := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "app") })
+	get := func(h http.Handler, path string) (int, string) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
+		return rec.Code, rec.Body.String()
+	}
+	if code, body := get(WithPprof(app, false), "/debug/pprof/"); code != http.StatusOK || body != "app" {
+		t.Errorf("disabled: /debug/pprof/ = %d %q, want the app's own handler", code, body)
+	}
+	on := WithPprof(app, true)
+	if code, body := get(on, "/debug/pprof/heap?debug=1"); code != http.StatusOK || !strings.Contains(body, "heap profile") {
+		t.Errorf("enabled: heap = %d %.80q", code, body)
+	}
+	if code, body := get(on, "/metrics"); code != http.StatusOK || body != "app" {
+		t.Errorf("enabled: other paths = %d %q, want the app", code, body)
+	}
+}

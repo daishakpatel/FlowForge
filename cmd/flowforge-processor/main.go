@@ -131,7 +131,7 @@ func process(ctx context.Context, lookup func(string) (string, bool), stderr io.
 		return err
 	}
 	defer stopGauges()
-	stopServer, err := serve(ctx, cfg.HTTPAddr, reg, statsHandler(metrics),
+	stopServer, err := serve(ctx, cfg.HTTPAddr, cfg.Pprof == "true", reg, statsHandler(metrics),
 		obs.ReadinessCheck{Name: "timescale", Check: pool.Ping}, obs.ReadinessCheck{Name: "pipeline", Check: p.Ready})
 	if err != nil {
 		return err
@@ -191,7 +191,7 @@ func runStages(ctx context.Context, clk clock.Clock, p *processor.Pipeline, cons
 }
 
 // serve starts /metrics, /healthz, /readyz and /stats on addr; the returned func shuts them down.
-func serve(ctx context.Context, addr string, reg *obs.Registry, stats http.Handler, ready ...obs.ReadinessCheck) (func(), error) {
+func serve(ctx context.Context, addr string, pprof bool, reg *obs.Registry, stats http.Handler, ready ...obs.ReadinessCheck) (func(), error) {
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("listen on %s: %w", addr, err)
@@ -200,8 +200,8 @@ func serve(ctx context.Context, addr string, reg *obs.Registry, stats http.Handl
 	mux := http.NewServeMux()
 	mux.Handle("GET /stats", stats)
 	mux.Handle("/", srv.Handler)
-	srv.Handler = mux
-	go func() { _ = srv.Serve(ln) }() // ends with ErrServerClosed at shutdown
+	srv.Handler = obs.WithPprof(mux, pprof) // 09.03 profiling, never in prod
+	go func() { _ = srv.Serve(ln) }()       // ends with ErrServerClosed at shutdown
 	return func() {
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()

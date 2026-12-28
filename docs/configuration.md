@@ -56,6 +56,7 @@ Defaults are dev-only. "—" means there is no default.
 | `FF_LOG_FORMAT` | `json` | oneof `json text` | all (`Common`) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://otel-collector:4317` | url | all (`Common`) |
 | `FF_OTEL_SAMPLER` | — (`1`, or `0.1` when `FF_ENV=prod`) | ratio: 0 to 1; the share of new traces kept, parent-based (08.01) | all (`Common`) |
+| `FF_PPROF_ENABLED` | `false` | `true` or `false`; serves `net/http/pprof` under `/debug/pprof/` on the service's HTTP listener for profiling (09.03). Unauthenticated, so refused when `FF_ENV=prod` | all (`Common`) |
 | `FF_CONFIG_FILE` | — | file path | `Load` itself (`<Prefix>_CONFIG_FILE`) |
 | `FF_PG_DSN` | `postgres://flowforge:flowforge@localhost:5432/flowforge?sslmode=disable` | dsn, secret | `API`, `Scheduler`, `Migrate` |
 | `FF_MD_PG_DSN` | `postgres://md:md@localhost:5433/marketdata?sslmode=disable` | dsn, secret | `Processor`, `API` (analytics), `Worker` (market-data tasks; unset disables them), `Migrate` |
@@ -104,7 +105,7 @@ Defaults are dev-only. "—" means there is no default.
 | `FF_STREAM_PROVISIONAL_INTERVAL` | `5s` | positive; how often the aggregator recomputes dirty windows ([stream aggregation](architecture/stream-aggregation.md)) | `Processor` |
 | `FF_STREAM_DIRTY_MAX` | `100000` | positive; dirty windows at which the processor's batches wait (backpressure) | `Processor` |
 | `FF_STREAM_QUEUE_DEPTH` | `4` | positive; batches each stage worker's queue holds; fetch pauses at 3/4 of the total, resumes at 1/4 ([backpressure](architecture/stream-backpressure.md)) | `Processor` |
-| `FF_STREAM_DECODE_WORKERS` | `2` | positive; decode workers (a partition always goes to the same one) ([backpressure](architecture/stream-backpressure.md)) | `Processor` |
+| `FF_STREAM_DECODE_WORKERS` | `2` | positive; decode workers (a partition always goes to the same one) ([backpressure](architecture/stream-backpressure.md)). Near 5,000 events/s set this and `FF_STREAM_PERSIST_WORKERS` to the partition count, so no partition shares a worker ([L5a](testing/performance-report.md)) | `Processor` |
 | `FF_STREAM_PERSIST_WORKERS` | `4` | positive; persist workers: the bound on concurrent TimescaleDB writes ([backpressure](architecture/stream-backpressure.md)) | `Processor` |
 | `FF_STREAM_COMMIT_INTERVAL` | `1s` | positive; offsets are committed at most this often (and on revoke and shutdown) ([backpressure](architecture/stream-backpressure.md)) | `Processor` |
 | `FF_SHUTDOWN_TIMEOUT` | `30s` | positive; the drain's bound on SIGTERM and on a partition revoke ([backpressure](architecture/stream-backpressure.md)) | `Processor` |
@@ -157,6 +158,7 @@ Not read through `internal/config`:
 - `FF_WEB_API_URL`, `FF_WEB_API_UPSTREAM`, `FF_WEB_E2E_KEY`, `FF_WEB_E2E_BASE_URL`: the dashboard's tooling (07.01): the API the Vite dev server proxies to, the API the `Dockerfile.web` nginx proxies to, and the Playwright smoke flow's key and target ([web dashboard](architecture/web-ui.md)).
 - `FF_WEB_E2E_COMPOSE`, `FF_WEB_E2E_SCREENSHOTS`, `FF_WEB_E2E_MD_PAUSE`, `FF_WEB_E2E_MD_RESUME`: the 07.02 Playwright specs, tooling only. The Compose command the cluster chaos tests kill and restart `scheduler-N` and `worker-N` with (unset: those tests skip); a folder to save the dashboard guide's screenshots in; and the shell commands that pause and resume a market-data processor (unset: `marketdata.spec` skips, as in Compose, which runs no processor).
 - `FF_E2E_UI`, `FF_WEB_E2E_AI_DEFINITION`: the 07.03 dashboard gate, tooling only. `make test-e2e-ui` sets `FF_E2E_UI=1` (and `FF_E2E_AI_SERVICE=1`) to run `TestUIIncidentLoop`, which starts FlowForge, the market-data pipeline with its processor paused and the AI service in mock mode, then runs `web/e2e/incident-loop.spec.ts` with the `market-data-demo` definition id in `FF_WEB_E2E_AI_DEFINITION` and a `kill -CONT` command in `FF_WEB_E2E_MD_RESUME`. Unset, both skip.
+- `FF_BENCH_WARMUP`, `FF_BENCH_DURATION`, `FF_BENCH_REPS`, `FF_BENCH_TRIALS`, `FF_BENCH_EVENTS`, `FF_BENCH_OUT`, `FF_BENCH_COMMIT`, `FF_BENCH_PROFILE`, `FF_BENCH_REPORT`: the 09.03 load scenarios, tooling only, read by `test/load` and `scripts/bench/run-all.sh`. Defaults are the methodology's (60 s warm-up, 5 min window, 3 reps, 20 failover trials, a 1,000,000-event replay, results in `docs/testing/results`); `make bench-smoke` shortens them all. `FF_BENCH_PROFILE` names a directory for CPU and heap profiles and turns on `FF_PPROF_ENABLED` in the services it starts. See [benchmark-methodology.md](testing/benchmark-methodology.md).
 
 ## AI service
 

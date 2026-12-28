@@ -216,6 +216,7 @@ func (s *stack) serve(ctx context.Context, cfg config.Raft, listen listenFunc) e
 		}
 		return nil
 	}})
+	httpSrv.Handler = obs.WithPprof(httpSrv.Handler, cfg.Pprof == "true") // 09.03 profiling, never in prod
 
 	var wg sync.WaitGroup
 	errc := make(chan error, 3)

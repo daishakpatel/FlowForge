@@ -523,3 +523,22 @@ func TestLoad_OTelSampler(t *testing.T) {
 		}
 	}
 }
+
+// FF_PPROF_ENABLED (09.03) serves unauthenticated profiles, so prod refuses it on every service.
+func TestLoad_PprofRejectedInProd(t *testing.T) {
+	t.Parallel()
+	_, err := Load[API](envOpts(prodAPI(map[string]string{"FF_PPROF_ENABLED": "true"})))
+	if got := validationFields(t, err); !slices.Equal(got, []string{"FF_PPROF_ENABLED"}) {
+		t.Errorf("fields = %v, want [FF_PPROF_ENABLED]", got)
+	}
+	cfg, err := Load[Scheduler](envOpts(map[string]string{"FF_PPROF_ENABLED": "true"}))
+	if err != nil || cfg.Pprof != "true" {
+		t.Errorf("dev with pprof = %q, %v", cfg.Pprof, err)
+	}
+	if cfg, err := Load[Scheduler](envOpts(nil)); err != nil || cfg.Pprof != "false" {
+		t.Errorf("default pprof = %q, %v; want false", cfg.Pprof, err)
+	}
+	if _, err := Load[API](envOpts(map[string]string{"FF_PPROF_ENABLED": "yes"})); err == nil {
+		t.Error("FF_PPROF_ENABLED=yes accepted, want oneof true false")
+	}
+}

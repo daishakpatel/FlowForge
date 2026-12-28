@@ -238,7 +238,7 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		ln = tls.NewListener(ln, restTLS)
 	}
 	srv := &http.Server{
-		Handler:           router,
+		Handler:           obs.WithPprof(router, cfg.Pprof == "true"), // 09.03 profiling, never in prod
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       rest.RequestTimeout,
 		WriteTimeout:      rest.RequestTimeout + 5*time.Second,

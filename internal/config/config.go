@@ -37,6 +37,9 @@ type Common struct {
 	LogFormat    string `env:"FF_LOG_FORMAT" default:"json" validate:"oneof=json text"`
 	OTLPEndpoint string `env:"OTEL_EXPORTER_OTLP_ENDPOINT" default:"http://otel-collector:4317" validate:"url"`
 	OTelSampler  string `env:"FF_OTEL_SAMPLER" validate:"ratio"` // "": 1.0, or 0.1 when FF_ENV=prod (08.01)
+	// Pprof serves net/http/pprof on the service's HTTP listener (09.03 profiling). The endpoints
+	// are unauthenticated, so Load refuses "true" when FF_ENV=prod.
+	Pprof string `env:"FF_PPROF_ENABLED" default:"false" validate:"oneof=true false,false_in_prod"`
 }
 
 // SampleRatio is the share of new traces kept (parent-based: a sampled caller's trace is always

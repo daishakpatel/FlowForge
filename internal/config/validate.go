@@ -63,6 +63,10 @@ func checkRule(name, arg string, v reflect.Value, env string) string {
 		if env == EnvProd && v.IsZero() {
 			return "required when FF_ENV=" + EnvProd
 		}
+	case "false_in_prod":
+		if env == EnvProd && v.String() == "true" {
+			return "must not be true when FF_ENV=" + EnvProd
+		}
 	case "positive":
 		if (v.CanInt() && v.Int() <= 0) || (v.CanUint() && v.Uint() == 0) {
 			return "must be greater than 0"

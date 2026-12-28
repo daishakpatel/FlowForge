@@ -100,7 +100,7 @@ func produce(ctx context.Context, args []string, lookup func(string) (string, bo
 	if err != nil {
 		return err
 	}
-	stopServer, err := serve(ctx, cfg.HTTPAddr, reg)
+	stopServer, err := serve(ctx, cfg.HTTPAddr, cfg.Pprof == "true", reg)
 	if err != nil {
 		return err
 	}
@@ -256,13 +256,14 @@ func splitList(s string) []string {
 }
 
 // serve exposes /metrics, /healthz and /readyz on addr until the returned function is called.
-func serve(ctx context.Context, addr string, reg *obs.Registry) (func(), error) {
+func serve(ctx context.Context, addr string, pprof bool, reg *obs.Registry) (func(), error) {
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("listen on %s: %w", addr, err)
 	}
 	srv := obs.NewServer("", reg)
-	go func() { _ = srv.Serve(ln) }() // ends with ErrServerClosed at shutdown
+	srv.Handler = obs.WithPprof(srv.Handler, pprof) // 09.03 profiling, never in prod
+	go func() { _ = srv.Serve(ln) }()               // ends with ErrServerClosed at shutdown
 	return func() {
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()

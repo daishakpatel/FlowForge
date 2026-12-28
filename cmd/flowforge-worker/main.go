@@ -93,7 +93,8 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer,
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.HTTPAddr, err)
 	}
-	srv := obs.NewServer("", reg) // ready once the process serves; Register proves the API
+	srv := obs.NewServer("", reg)                                 // ready once the process serves; Register proves the API
+	srv.Handler = obs.WithPprof(srv.Handler, cfg.Pprof == "true") // 09.03 profiling, never in prod
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 	logger.Info("listening", "addr", ln.Addr().String())

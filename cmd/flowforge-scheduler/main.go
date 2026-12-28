@@ -171,6 +171,7 @@ func run(ctx context.Context, opts config.Options, logOut io.Writer, listen func
 		}
 		return migrate.RequireLatest(ctx, dsn, migrate.Flowforge)
 	}})
+	srv.Handler = obs.WithPprof(srv.Handler, cfg.Pprof == "true") // 09.03 profiling, never in prod
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 	logger.Info("listening", "addr", ln.Addr().String())
