@@ -1,0 +1,8 @@
+{
+  "scenario": "L6b",
+  "title": "Raft failover sample",
+  "runs": [
+    {"rep": 1, "at": "2026-12-13T11:00:00Z", "params": {"trials": 20}, "metrics": {"failover_max_ms": 1800, "failover_p50_ms": 1200}, "valid": true},
+    {"rep": 2, "at": "2026-12-13T11:05:00Z", "params": {"trials": 20}, "metrics": {"failover_max_ms": 2400, "failover_p50_ms": 1300}, "valid": true}
+  ]
+}

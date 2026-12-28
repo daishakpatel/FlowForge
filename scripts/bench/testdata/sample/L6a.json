@@ -1,0 +1,8 @@
+{
+  "scenario": "L6a",
+  "title": "Raft latency sample",
+  "runs": [
+    {"rep": 1, "at": "2026-12-13T12:00:00Z", "params": {"write_per_s": 200}, "metrics": {"write_p99_ms": 9000}, "valid": true},
+    {"rep": 1, "at": "2026-12-13T12:10:00Z", "params": {"write_per_s": 25}, "metrics": {"write_p99_ms": 30}, "valid": true}
+  ]
+}

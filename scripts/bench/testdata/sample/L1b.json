@@ -1,0 +1,9 @@
+{
+  "scenario": "L1b",
+  "title": "Throughput sample",
+  "runs": [
+    {"rep": 1, "at": "2026-12-13T10:00:00Z", "params": {"workers": 8}, "metrics": {"tasks_per_s": 190.5, "dispatch_p95_ms": 80}, "valid": true},
+    {"rep": 2, "at": "2026-12-13T10:10:00Z", "params": {"workers": 8}, "metrics": {"tasks_per_s": 230}, "valid": true},
+    {"rep": 3, "at": "2026-12-13T10:20:00Z", "params": {"workers": 8}, "metrics": {"tasks_per_s": 50}, "valid": false, "notes": "generator: behind"}
+  ]
+}

@@ -19,3 +19,8 @@ services/aiops/eval_results.json
 
 # Dev PKI for the secure Compose profile (task 09.01, scripts/dev/gen-certs.sh)
 deploy/certs/
+
+# Load-test smoke runs and profiles (09.03: make bench-smoke, make profile-*); committed results are docs/testing/results
+/tmp/
+*.pprof
+/docs/testing/results/*.log
