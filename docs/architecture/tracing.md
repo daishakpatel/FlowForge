@@ -96,8 +96,8 @@ Jaeger's UI is on `http://127.0.0.1:16686` (`FF_DEV_JAEGER_PORT`). Jaeger v2 tak
 so Compose runs no separate OpenTelemetry Collector: the Go services send OTLP/gRPC to
 `jaeger:4317`, the AI service OTLP/HTTP to `jaeger:4318`. The AI service exports only when
 `FF_DEV_AI_OTLP_ENDPOINT` is set (`make trace-up` sets it): its exporter retries and logs every
-batch when no collector runs. Compose runs no market-data processor,
-so `processor.batch` spans appear only where a processor runs.
+batch when no collector runs. Compose runs the market-data
+processor in the `streaming` and `full` profiles; `processor.batch` spans appear only where it runs.
 
 ## Code
 

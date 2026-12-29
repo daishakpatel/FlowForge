@@ -29,7 +29,7 @@ STACK_COMPOSE         := docker compose $(addprefix --profile ,$(STACK))
 ALL_COMPOSE           := docker compose --profile '*'
 KAFKA_TOPICS_FILE     ?= deploy/kafka/topics.yaml
 
-.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai test-e2e-ui lint lint-selftest test-fault-raft test-fault-streaming test-chaos chaos-smoke chaos-soak fault-report fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline web-install web-lint web-test web-build web-dev web-api web-api-check web-e2e clean dev-up dev-down dev-reset stack-up stack-down demo demo-failure images-check compose-check psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down trace-up trace-demo dashboards test-metrics metrics-check obs-smoke test-alerts alert-failover-check log-audit observability-check secure-certs secure-up secure-down secure-smoke test-e2e-secure bench bench-one bench-smoke bench-report profile-engine profile-stream
+.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai test-e2e-ui lint lint-selftest test-fault-raft test-fault-streaming test-chaos chaos-smoke chaos-soak fault-report fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline web-install web-lint web-test web-build web-dev web-api web-api-check web-e2e clean dev-up dev-down dev-reset stack-up stack-down demo demo-failure images-check compose-check psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down trace-up trace-demo dashboards test-metrics metrics-check obs-smoke test-alerts alert-failover-check log-audit observability-check secure-certs secure-up secure-down secure-smoke test-e2e-secure bench bench-one bench-smoke bench-report profile-engine profile-stream docs-gen docs-check docs-links docs-mermaid docs-api docs-qa backup restore backup-restore-check
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -379,6 +379,37 @@ log-audit: ## The log audit (08.03): the whole platform logs JSON; every line va
 
 observability-check: test-alerts test-metrics log-audit ## Every observability gate (08.x): catalogue, dashboard and alert-rule checks, promtool tests, the metrics audit and the log audit (needs uv)
 	go test -count=1 ./internal/obs/... ./internal/logging/...
+
+# Documentation (task 09.05): the generated references, the docs QA checks, the rendered API
+# reference and the backup/restore procedure of docs/operations.md. Redoc, lychee and mermaid-cli
+# run in Docker, pinned in docs/decisions/versions.md.
+REDOC_IMAGE ?= redocly/cli:2.99.0@sha256:6f343e8c70bb5a1419abe420ab89f83d644acfbadd9a87ac90fb0699f5ec121b
+docs-gen: ## Regenerate the config reference (docs/operations.md), the metrics table (observability.md) and the gRPC reference (docs/api/grpc.md)
+	go run ./scripts/docs config
+	go run ./scripts/docs metrics
+	@mkdir -p tmp && PATH="$(GOBIN_DIR):$$PATH" buf build -o tmp/protos.binpb && go run ./scripts/docs grpc -in tmp/protos.binpb
+docs-check: ## Docs checks without Docker: generated references up to date, runbook completeness, alert links, ADR index
+	go run ./scripts/docs config -check
+	go run ./scripts/docs metrics -check
+	@mkdir -p tmp && PATH="$(GOBIN_DIR):$$PATH" buf build -o tmp/protos.binpb && go run ./scripts/docs grpc -in tmp/protos.binpb -check
+	go test -count=1 -run 'TestRunbooks_Complete|TestCheckRunbook|TestAlertRules' ./internal/obs/dashboards/
+	go test -count=1 ./scripts/docs/
+docs-links: ## Every repository link and #fragment in README.md and docs/ resolves (lychee, offline)
+	scripts/docs/check-links.sh
+docs-mermaid: ## Every mermaid block in README.md and docs/ renders (mermaid-cli)
+	scripts/docs/check-mermaid.sh
+docs-api: ## Render the REST, internal read API and AI service OpenAPI specs to static HTML with Redoc, into tmp/docs/api
+	@mkdir -p tmp/docs/api
+	@for s in flowforge.v1.yaml internal.v1.yaml aiops.v1.json; do \
+		docker run --rm -v "$(CURDIR):/spec" $(REDOC_IMAGE) build-docs "/spec/api/openapi/$$s" -o "/spec/tmp/docs/api/$${s%%.*}.html" || exit 1; \
+	done; ls -l tmp/docs/api
+docs-qa: docs-check docs-links docs-mermaid docs-api ## Every docs check of task 09.05
+backup: ## Back up the running Compose stack (Postgres, TimescaleDB, Raft) into DIR (default tmp/backup)
+	scripts/ops/backup.sh $(or $(DIR),tmp/backup)
+restore: ## Restore DIR (default tmp/backup) into the running Compose stack; what was written since the backup is lost
+	scripts/ops/restore.sh $(or $(DIR),tmp/backup)
+backup-restore-check: ## After make demo: back up, destroy the stack and its volumes, restore, compare every table's rows, run a workflow
+	scripts/ops/backup-restore-check.sh
 
 # Load tests and benchmarks (task 09.03, docs/testing/benchmark-methodology.md). Each scenario runs
 # the shipped binaries (no race detector) on its own containers; FF_BENCH_* in test/load sets the

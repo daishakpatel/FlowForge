@@ -582,6 +582,8 @@ services:
     image: danielqsj/kafka-exporter:v1.12.0
     profiles: [full] # it exits without a Kafka to scrape, so only where Kafka always runs
     command: ["--kafka.server=kafka:9092"]
+    depends_on: # it exits while the broker is down; without this it races Kafka's start and up --wait can catch it unhealthy
+      kafka: {condition: service_healthy}
     restart: unless-stopped
     mem_limit: 64m
     healthcheck: # third-party image: its own busybox wget

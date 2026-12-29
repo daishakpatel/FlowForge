@@ -36,3 +36,10 @@ The backlog falls and the oldest age drops to seconds; the alerts resolve.
 ## Escalation
 
 A backlog that does not drain with Kafka and a leader healthy: escalate with the relay's logs.
+
+## Related alerts
+
+- **OutboxBacklogGrowing** (ticket, after 10m): The event outbox backlog is over 100 and has grown over both 10 minutes and 1 hour
+- **OutboxOldestAgeHigh** (page, after 5m): The oldest unpublished event is over 5 minutes old
+
+The rules are in `deploy/prometheus/alerts.yml`; how they route and how they are tested: [`alerting.md`](../architecture/alerting.md).

@@ -29,11 +29,11 @@ sequenceDiagram
   Note over A: SIGSTOP / GC pause / partition
   R-->>R: A's lease expires (leader clock)
   B->>R: grant lease, IncrCounter → 8, CAS leader key {B, 8}
-  B->>PG: SetEpochIfGreater(8) + scheduler.leader_changed (one tx; waits for A's open tx)
+  B->>PG: SetEpochIfGreater(8) + scheduler.leader_changed (one tx, waits for A's open tx)
   B->>B: term starts: loops run, each tx asserts epoch 8
   Note over A: wakes up, still believes it leads
   A->>PG: tx: AssertEpoch(7) → STALE_EPOCH, rolled back
-  A->>A: loop returns STALE_EPOCH → process exits; restarted as a candidate
+  A->>A: loop returns STALE_EPOCH → process exits, restarted as a candidate
 ```
 
 1. **The Raft layer.** Only the CAS winner holds `/cluster/scheduler/leader`, and its epoch comes from the monotonic counter `/counters/scheduler_epoch`. A leader stops believing it leads `SafetyMargin` (TTL/3) before the server could expire its lease (04.05).

@@ -1,67 +1,207 @@
 # FlowForge
 
-A distributed workflow runtime and AI operations platform: a Go control plane with Postgres state and Raft-backed coordination, a Kafka and TimescaleDB market-data pipeline, a Python AI copilot with read-only tools, and a React dashboard. It is being built task by task from the blueprint below.
+A distributed workflow runtime with an AI operations copilot. A Go control plane runs workflows
+(DAGs of tasks) on a pool of workers, keeps its state in Postgres and its coordination in a 3-node
+Raft cluster; a Kafka and TimescaleDB pipeline turns market ticks into OHLCV windows; a Python AI
+service investigates failed runs with read-only tools and proposes recovery actions that an
+operator approves; a React dashboard shows all of it.
+
+## Why
+
+Workflow engines are easy to demo and hard to trust: a worker dies mid-task, two schedulers both
+think they lead, the event bus goes down, a retry runs a side effect twice. FlowForge is built to
+show those failures handled on purpose: state in one transactional store, coordination in Raft,
+every leader and attempt fenced, events through an outbox, at-least-once execution stated plainly,
+and every failure it claims to survive exercised by a test and reported with what was observed.
+The AI copilot is held to the same standard: it reads, cites evidence and proposes; it never acts
+on its own.
+
+## Features
+
+| Area | Shipped | Optional, not built ([spec §15](implementation/00_MASTER_PROJECT_SPEC.md)) |
+|---|---|---|
+| Workflows | DAG definitions with validation and versions; retries with backoff; timeouts; `run_if` branches; result passing; cancel, pause, resume; remediation reruns; cron triggers; idempotent run start | Priority queues; workflow version migration |
+| Execution | Pull-based dispatch (`SKIP LOCKED`); per-run and per-queue limits; worker leases; recovery of lost workers; graceful shutdown (drain or abandon) | Worker autoscaling |
+| Coordination | 3-node Raft KV (etcd raft): CAS, leases, counters, linearizable reads; scheduler leader election with epoch fencing in Postgres | Dynamic Raft membership |
+| Events | Transactional outbox to Kafka; SSE stream; JSON Schema envelopes with compatibility checks | Schema registry |
+| Market data | Tick generator and file loader; validating, deduplicating processor with backpressure; OHLCV, VWAP and indicators in TimescaleDB; replay and backfill | Flink variant, live market feeds |
+| AI copilot | Knowledge base over the runbooks and docs; LangGraph investigation with typed read-only tools; evidence-grounded reports; operator approvals executed by FlowForge; an evaluation gate | Real-model evaluation in CI |
+| Operations | REST API with API keys, roles, rate limits and an audit log; dashboard; Prometheus, Grafana, Jaeger, Alertmanager with alert rules and runbooks; TLS/mTLS; backup and restore | Kubernetes manifests (task 09.06); multi-tenancy and quotas; audit hash chain |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  ui[Dashboard] --> api[flowforge-api]
+  cli[flowforgectl] --> api
+  api --> pg[(Postgres<br/>state + outbox)]
+  sched[schedulers ×3<br/>one leader] --> pg
+  sched -- leader election, epochs --> raft[(Raft KV ×3)]
+  api -- worker leases --> raft
+  workers[workers] -- claim, report --> api
+  sched -- outbox relay --> kafka[(Kafka)]
+  producer[producer] --> kafka --> processor[processor] --> ts[(TimescaleDB)]
+  workers -- AI_INVESTIGATION --> ai[ai-ops]
+  ai -- read-only --> api
+```
+
+**Postgres owns state, Raft owns coordination, fencing keeps them consistent** (ADR-003): a new
+scheduler leader raises an epoch in Postgres before acting, so a deposed leader's late write is
+rejected, and every attempt carries a fencing token, so a lost worker's late report is too. The
+full picture, data flows and failure semantics: [`docs/architecture/overview.md`](docs/architecture/overview.md).
+
+## Components
+
+| Component | Responsibility |
+|---|---|
+| `flowforge-api` | REST API, SSE events, the worker gRPC API, approvals |
+| `flowforge-scheduler` | Promotes and queues tasks, finishes runs, retries, timeouts, recovery, cron, the outbox relay; one leader among several |
+| `flowforge-worker` | Claims tasks for its queues and runs the handlers |
+| `flowforge-raft` | The Raft KV: leader key, epochs, worker leases |
+| `flowforge-producer`, `flowforge-processor` | Market ticks into Kafka; validated ticks and windows into TimescaleDB |
+| `ai-ops` | Investigations, reports and proposals (Python, FastAPI, LangGraph, pgvector) |
+| `web` | The dashboard (React) |
+| `flowforgectl` | CLI: workflows, runs, API keys, topics, replay |
+
+## Technology
+
+Go 1.27 (pgx and sqlc, goose, gRPC, etcd raft, franz-go, OpenTelemetry), Postgres 16 with pgvector,
+TimescaleDB, Kafka (KRaft), Python 3.12 (FastAPI, LangGraph), React and TypeScript, Prometheus,
+Grafana, Jaeger, Docker Compose. Every version is pinned in
+[`docs/decisions/versions.md`](docs/decisions/versions.md).
 
 ## Quick start
 
 ```bash
 git clone https://github.com/daishakpatel/FlowForge.git && cd FlowForge
-make demo               # everything in Compose, then a workflow over Kafka, a Raft failover and the AI incident loop (docs/guides/quickstart.md; Docker with 8 GB)
-make stack-up STACK=core   # Compose profiles: core, ha, streaming, ai, ui, observability, full (default); stack-down, demo-failure
-make images-check       # build every image; non-root, HEALTHCHECK, sizes; compose-check validates every profile
-make lint test          # needs Go and golangci-lint
-make dev-up             # only the databases and Kafka for host-run services: Postgres (flowforge, aiops), TimescaleDB (marketdata), Kafka (localhost:19092); dev-down, dev-reset
-make topics             # create the Kafka topics of deploy/kafka/topics.yaml (idempotent)
-FF_KAFKA_BROKERS=localhost:19092 go run ./cmd/flowforge-producer --clock simulated --count 10000   # publish synthetic ticks
-make raft-up            # 3-node Raft KV cluster (raft-1..3, clients on 127.0.0.1:7001-7003); raft-status, raft-kill N=, raft-restart N=, raft-down
-make failover-up        # the control plane on Raft: 3 schedulers (one leader), API on 127.0.0.1:8080, 2 workers; failover-down
-make test-e2e-raft      # the e2e suite with FF_COORDINATION=raft (make test-e2e runs it in local mode)
-make test-fault-raft    # the Raft fault-injection suite (5 runs; FF_FAULT_CONTAINERS=1 adds the Compose scenarios) → docs/testing/raft-fault-report.md
-make test-fault-streaming  # the streaming fault suite (10 scenarios, 3 runs; Docker) → docs/testing/streaming-fault-report.md
-scripts/demo/market-data.sh  # the market-data workflow: a successful run, then a stalled processor and the failure branch
-make migrate-up         # create the flowforge schema (make migrate-status shows the version)
-make test-integration   # integration tests against real databases
-make test-crash         # crash-consistency tests with failpoints compiled in (docs/architecture/recovery.md)
-make openapi-check      # OpenAPI spec, route parity and contract tests
-make ai-lint ai-test    # the Python AI service (services/aiops; needs uv): lint and types, unit tests with no network; ai-test-integration, ai-openapi-check, ai-schema, ai-migrate
-make ai-eval            # the AI evaluation gate (17 labelled incidents, mock mode; fails on a regression) → docs/testing/ai-eval-report.md
-make web-lint web-test  # the dashboard (web/; needs Node 24): lint and strict types, unit tests; web-build, web-api-check, web-dev, and web-e2e after make failover-up
-make test-e2e-ai        # the AI phase gate: stall → failure → AI report → approval → recovery (needs uv and Docker)
-make secure-up          # the stack over TLS/mTLS (docker-compose.secure.yml; dev CA from make secure-certs); secure-smoke, secure-down; test-e2e-secure runs it in-process
-make proto              # lint protos, generate internal/gen (needs the pinned buf + plugins; see docs/decisions/versions.md)
-
-# Run the API: the first start in dev prints an admin API key once (docs/api/authentication.md)
-go run ./cmd/flowforge-api &
-go run ./cmd/flowforge-scheduler &   # queues tasks and finishes runs; /metrics on :8081
-FF_WORKER_ID=worker-1 FF_WORKER_QUEUES=default FF_WORKER_CAPACITY=4 FF_API_GRPC_TARGET=localhost:9090 \
-  FF_WORKER_TOKEN=ff_… go run ./cmd/flowforge-worker &   # runs the built-in handlers; needs a worker-role key
-curl -s -X POST localhost:8080/api/v1/workflows -H "Authorization: Bearer ff_…" -H 'Content-Type: application/json' \
-  --data @internal/workflow/model/testdata/market-data-hourly.json
+make demo      # needs Docker with 8 GB: builds and starts everything, then runs the demo below
 ```
 
-The REST API (errors, pagination, idempotent run start, examples) is described in [`docs/api/README.md`](docs/api/README.md), API keys, roles, rate limits and the audit log in [`docs/api/authentication.md`](docs/api/authentication.md); the contract is [`api/openapi/flowforge.v1.yaml`](api/openapi/flowforge.v1.yaml).
+Then open the dashboard at <http://127.0.0.1:8088>, Grafana at <http://127.0.0.1:3000> and Jaeger at
+<http://127.0.0.1:16686>. Smaller stacks (`make stack-up STACK=core`; profiles `core`, `ha`,
+`streaming`, `ai`, `ui`, `observability`, `full`), the images and troubleshooting:
+[`docs/guides/quickstart.md`](docs/guides/quickstart.md). Running services on the host for
+development: [`docs/development.md`](docs/development.md).
 
-Toolchain requirements, ports, profiles and troubleshooting are in [`docs/development.md`](docs/development.md); environment variables and config files in [`docs/configuration.md`](docs/configuration.md); logging, errors, IDs, clock and metrics conventions in [`docs/architecture/cross-cutting.md`](docs/architecture/cross-cutting.md); definitions, validation and state machines in [`docs/architecture/workflow-semantics.md`](docs/architecture/workflow-semantics.md); repositories, transactions and event recording in [`docs/architecture/persistence.md`](docs/architecture/persistence.md); the worker gRPC protocol in [`docs/architecture/worker-protocol.md`](docs/architecture/worker-protocol.md); the scheduler loop, leadership gate, limits and fairness in [`docs/architecture/scheduler.md`](docs/architecture/scheduler.md); the worker runtime, handler SDK and idempotency guidance in [`docs/architecture/handlers.md`](docs/architecture/handlers.md); retries, timeouts, worker-loss recovery and crash consistency in [`docs/architecture/recovery.md`](docs/architecture/recovery.md); cancel, pause, resume and the workflow timeout in [`docs/architecture/run-control.md`](docs/architecture/run-control.md); result passing, `run_if` expressions and reruns in [`docs/architecture/templating-and-rerun.md`](docs/architecture/templating-and-rerun.md); the outbox relay, the SSE event stream and retention in [`docs/architecture/events.md`](docs/architecture/events.md); publishing events to Kafka, dead letters and `flowforge-eventtail` in [`docs/architecture/event-publishing.md`](docs/architecture/event-publishing.md); the event envelope, JSON Schemas, compatibility rules, Kafka topics and client in [`docs/architecture/event-schemas.md`](docs/architecture/event-schemas.md); market-data windows, OHLCV/VWAP, indicators, lateness and the Timescale schema in [`docs/architecture/market-data-math.md`](docs/architecture/market-data-math.md); the tick generator, file loader and producer in [`docs/architecture/market-data-generator.md`](docs/architecture/market-data-generator.md); the stream processor's ingest, DLQ, dedupe and commit rules in [`docs/architecture/stream-processor.md`](docs/architecture/stream-processor.md); its bounded stages, backpressure, ack tracker, rebalances and graceful shutdown in [`docs/architecture/stream-backpressure.md`](docs/architecture/stream-backpressure.md); window aggregation, finalization, the indicator cascade and convergence in [`docs/architecture/stream-aggregation.md`](docs/architecture/stream-aggregation.md); the `market-data-hourly` workflow, its task handlers, the golden digest and the demo in [`docs/architecture/marketdata-workflow.md`](docs/architecture/marketdata-workflow.md); replay and backfill (`flowforgectl replay`) in the runbook [`docs/runbooks/market-data-replay.md`](docs/runbooks/market-data-replay.md); cron triggers in [`docs/architecture/cron.md`](docs/architecture/cron.md); the Raft log storage and coordination protos in [`docs/architecture/raft-storage.md`](docs/architecture/raft-storage.md); the Raft node, peer transport and fault-injection harness in [`docs/architecture/raft-node.md`](docs/architecture/raft-node.md); the Raft KV state machine, its commands, leases and snapshot format in [`docs/architecture/raft-fsm.md`](docs/architecture/raft-fsm.md); the KV gRPC API, its consistency and retry guarantees, the Go client and running `flowforge-raft` in [`docs/architecture/raft-kv-api.md`](docs/architecture/raft-kv-api.md); scheduler leader election, fencing epochs and worker leases in [`docs/architecture/coordination.md`](docs/architecture/coordination.md); running the 3-node Raft cluster in Compose, its status, admin subcommands and snapshot policy in [`docs/architecture/raft-operations.md`](docs/architecture/raft-operations.md), and its quorum-loss runbook in [`docs/runbooks/raft-quorum-loss.md`](docs/runbooks/raft-quorum-loss.md); multi-scheduler leadership, the two-layer epoch fence, Raft worker leases and the failure matrix in [`docs/architecture/leadership-and-fencing.md`](docs/architecture/leadership-and-fencing.md), with the runbooks [`docs/runbooks/scheduler-failover.md`](docs/runbooks/scheduler-failover.md) and [`docs/runbooks/worker-unavailable.md`](docs/runbooks/worker-unavailable.md); the AI service, its modes, provider contracts and the `aiops` schema in [`docs/architecture/ai-service.md`](docs/architecture/ai-service.md); the `AI_INVESTIGATION` task, approval requests and their executor in [`docs/architecture/ai-approvals.md`](docs/architecture/ai-approvals.md), with the runbook [`docs/runbooks/ai-approvals.md`](docs/runbooks/ai-approvals.md); the web dashboard, its state model, API-key storage and live updates in [`docs/architecture/web-ui.md`](docs/architecture/web-ui.md); using the dashboard (runs and their task graph, logs, run actions, workers and cluster, market data) in [`docs/guides/dashboard.md`](docs/guides/dashboard.md); tracing in [`docs/architecture/tracing.md`](docs/architecture/tracing.md); the metrics catalogue, Prometheus and the Grafana dashboards in [`docs/architecture/observability.md`](docs/architecture/observability.md); the alert rules, Alertmanager, their runbooks and the log audit in [`docs/architecture/alerting.md`](docs/architecture/alerting.md) (`make observability-check` runs every observability gate); TLS and mTLS, secrets from files, production guards, API-key rotation and the security scans in [`docs/security/hardening.md`](docs/security/hardening.md), and the threat model in [`docs/security/threat-model.md`](docs/security/threat-model.md); `make help` lists every target. Licensed under MIT.
+## Demo
+
+`make demo` runs, unattended, on the full stack:
+
+1. registers the demo workflows and runs `market-data-hourly`: 6,000 ticks through Kafka into
+   TimescaleDB, windows aggregated and checked;
+2. stops the leading scheduler and shows another take over while work continues;
+3. stalls the processor so a run fails, has the AI copilot investigate it, and leaves the report
+   and its proposals in the dashboard for you to approve (`make demo-failure` repeats only this).
+
+The nightly workflow runs it on a fresh clone. Step by step: [`docs/guides/quickstart.md`](docs/guides/quickstart.md);
+the dashboard: [`docs/guides/dashboard.md`](docs/guides/dashboard.md).
+
+## Failure scenarios
+
+Each of these is injected by a test and its outcome reported, expected against observed, in
+[`docs/testing/fault-report.md`](docs/testing/fault-report.md):
+
+- a worker killed mid-task: its lease expires and the task runs elsewhere; one result is accepted;
+- the scheduler leader killed or frozen: another takes over; the old one's writes are fenced;
+- a Raft node lost, the Raft leader killed, the quorum lost and regained;
+- Postgres cut off or slowed; Kafka down while workflows run; the processor crashed mid-batch;
+- the AI service down or failing; SIGTERM to every service; a random-fault soak.
+
+What to do when they happen in operation: [`docs/runbooks/`](docs/runbooks/README.md).
+
+## Testing
+
+```bash
+make lint test          # golangci-lint with the boundary rules; unit tests with -race
+make test-integration   # real Postgres, TimescaleDB and Kafka (Docker)
+make test-e2e           # the binaries end to end; test-e2e-raft, test-e2e-ai, test-e2e-secure
+make test-fault-raft    # Raft faults and linearizability; test-fault-streaming for the pipeline
+make test-chaos         # the degraded-behavior matrix, combined faults, soak, SIGTERM
+make ai-lint ai-test ai-eval   # the AI service and its evaluation gate (needs uv)
+make web-lint web-test  # the dashboard (needs Node 24)
+make docs-qa            # generated references, runbooks, links, Mermaid, API reference
+```
+
+The pyramid, every suite, the CI map and the reports: [`docs/testing/README.md`](docs/testing/README.md).
+`make help` lists every target.
+
+## Observability
+
+Prometheus metrics from every service (catalogue: [`metrics/catalogue.yaml`](metrics/catalogue.yaml)),
+nine Grafana dashboards, OpenTelemetry traces across the API, scheduler, workers, Kafka and the AI
+service, 20 alert rules each linked to a runbook, and JSON logs with trace ids
+([`observability.md`](docs/architecture/observability.md), [`alerting.md`](docs/architecture/alerting.md)).
+Screenshots from the running demo:
+
+| Run and its task graph | Cluster: Raft and workers | AI report with evidence |
+|---|---|---|
+| ![A run's task graph](docs/guides/img/run-detail.png) | ![Cluster status](docs/guides/img/cluster.png) | ![An AI report](docs/guides/img/ai-report.png) |
+
+## Performance
+
+Twelve load scenarios measure FlowForge against the master spec's §6.1 targets on one documented
+machine, with warm-up, repetitions and the environment recorded, under a written
+[methodology](docs/testing/benchmark-methodology.md). The [performance report](docs/testing/performance-report.md)
+gives every result, puts the targets that were missed first with their cause, and claims nothing
+it did not measure.
+
+## Architecture decisions
+
+21 ADRs, each with the amendments later tasks made: indexed in
+[`docs/architecture/overview.md`](docs/architecture/overview.md#architecture-decisions), in full in
+[`implementation/00A_ARCHITECTURE_DECISIONS.md`](implementation/00A_ARCHITECTURE_DECISIONS.md).
+
+## Limitations
+
+At-least-once execution, never exactly-once; a single region with a single Postgres; static Raft
+membership; JSON events without a schema registry; an AI evaluation gate that runs a mock model;
+performance measured on one laptop. The full list: [`docs/limitations.md`](docs/limitations.md).
+
+## Roadmap
+
+Phases 1 to 9 are built (the task checklist is
+[`implementation/00B_IMPLEMENTATION_INDEX.md`](implementation/00B_IMPLEMENTATION_INDEX.md)). Next:
+optional Kubernetes manifests (09.06), then final validation and the release (10.01). The optional
+enhancements of [spec §15](implementation/00_MASTER_PROJECT_SPEC.md) never block a release.
+
+## Documentation
+
+| For | Start with |
+|---|---|
+| Understanding the system | [Architecture overview](docs/architecture/overview.md) |
+| Running it | [Quickstart](docs/guides/quickstart.md), [development](docs/development.md), [dashboard guide](docs/guides/dashboard.md) |
+| Operating it | [Operations](docs/operations.md) (configuration, upgrades, backup and restore), [runbooks](docs/runbooks/README.md), [security hardening](docs/security/hardening.md), [threat model](docs/security/threat-model.md) |
+| Using the API | [REST API](docs/api/README.md), [authentication](docs/api/authentication.md), [CLI](docs/api/cli.md), [gRPC reference](docs/api/grpc.md), [internal read API](docs/api/internal-read-api.md), [market data](docs/api/marketdata.md) |
+| Configuring it | [Configuration](docs/configuration.md), [`.env.example`](.env.example) |
+| Testing it | [Testing](docs/testing/README.md) |
+| Its limits | [Limitations](docs/limitations.md) |
+
+## Repository map
+
+| Path | Contents |
+|---|---|
+| `cmd/` | The binaries: `flowforge-api`, `-scheduler`, `-worker`, `-raft`, `-producer`, `-processor`, `-migrate`, `-eventtail`, `-healthcheck`, and `flowforgectl` |
+| `internal/` | The Go packages: API, scheduler, worker runtime, Raft KV, coordination, persistence, outbox, stream processing, observability |
+| `pkg/` | Importable packages: the event envelope and schemas (`events`) and the API client (`client`) |
+| `api/openapi/`, `proto/`, `schemas/` | The contracts: OpenAPI specs, protobufs, JSON Schemas |
+| `migrations/` | goose migrations per database |
+| `services/aiops/` | The AI service (Python) |
+| `web/` | The dashboard (React) |
+| `workflows/` | The demo workflow definitions |
+| `deploy/` | Dockerfiles, Prometheus, Grafana, Alertmanager and Kafka configuration |
+| `kb/` | The AI knowledge-base sources |
+| `metrics/` | The metrics catalogue |
+| `scripts/` | Demo, CI, bench, chaos, docs and operations scripts |
+| `test/` | E2E, fault, chaos and load suites |
+| `docs/` | Everything linked above |
+| `implementation/`, `original/` | The build plan (57 tasks, ADRs, contracts) and the source specification |
 
 ## Implementation blueprint
 
-Agent-ready build plan: 56 numbered implementation tasks in `implementation/`. To run a task with an agent, see [`prompt.md`](prompt.md).
+FlowForge was built task by task from an agent-ready plan in `implementation/`: read
+`00_MASTER_PROJECT_SPEC.md`, then `00A_ARCHITECTURE_DECISIONS.md`, `00E_CONTRACTS_REFERENCE.md` and
+`00C_AGENT_OPERATING_RULES.md`; `00B_IMPLEMENTATION_INDEX.md` has the dependency graph and the
+checklist; each task's completion report is in [`docs/implementation-reports/`](docs/implementation-reports/).
+To run a task with an agent, see [`prompt.md`](prompt.md).
 
-### Start here
-1. Read `implementation/00_MASTER_PROJECT_SPEC.md`, then `00A_ARCHITECTURE_DECISIONS.md`, `00E_CONTRACTS_REFERENCE.md`, `00C_AGENT_OPERATING_RULES.md`.
-2. Use `implementation/00B_IMPLEMENTATION_INDEX.md` to navigate (dependency graph, critical path, progress checklist).
-3. Hand an AI coding agent `implementation/phase-01-foundation/01.01_*.md` and follow each task's Handoff Instructions.
-
-### Contents
-| File | Purpose |
-|---|---|
-| `original/` | the source specification v1.0 |
-| `implementation/00_MASTER_PROJECT_SPEC.md` | audited, updated master spec (tags: existing / recommended addition / optional) |
-| `implementation/00A_ARCHITECTURE_DECISIONS.md` | ADRs |
-| `implementation/00B_IMPLEMENTATION_INDEX.md` | roadmap, dependency graph, parallel groups, checklists |
-| `implementation/00C_AGENT_OPERATING_RULES.md` | rules for implementation agents |
-| `implementation/00D_AUDIT_REPORT.md` | audit findings and resolutions |
-| `implementation/00E_CONTRACTS_REFERENCE.md` | DDL, state machines, APIs, topics, env vars |
-| `implementation/00F_COMPLETION_REPORT_TEMPLATE.md` | per-task completion report |
-| `implementation/00G_QUALITY_CONTROL_REPORT.md` | blueprint QC results |
-| `implementation/phase-*/` | numbered task files |
+Licensed under MIT.

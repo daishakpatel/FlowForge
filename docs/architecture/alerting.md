@@ -27,9 +27,9 @@ Alertmanager routes by the `severity` label: `page` to the sink's `/page` (repea
 minutes while firing), `ticket` to `/ticket` (every 4 hours). A real deployment replaces the two
 webhook receivers with a pager and a ticket queue. Two inhibit rules page for the cause, not its
 consequences: `RaftQuorumLost` silences `RaftNoLeader`, and either Raft alert silences
-`SchedulerNoLeader`, since schedulers cannot lead without Raft (master spec §6.2). Compose runs no
-processor or producer (see [observability](observability.md)), so their `ServiceDown` is routed
-nowhere there; nothing else is dropped.
+`SchedulerNoLeader`, since schedulers cannot lead without Raft (master spec §6.2). Compose runs the
+continuous producer only in an opt-in profile (see [observability](observability.md)), so its
+`ServiceDown` is routed nowhere there; nothing else is dropped.
 
 ## Rules for every alert
 

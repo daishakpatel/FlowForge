@@ -14,9 +14,11 @@ Aggregates and the dashboard's charts lag behind real time. No data is lost: Kaf
 ## Diagnosis
 
 ```bash
-curl -fsS http://127.0.0.1:8085/stats       # the processor's pipeline view (FF_PROCESSOR_HTTP_ADDR, :8085 by default)
+# a processor run on the host: its pipeline view and metrics (FF_PROCESSOR_HTTP_ADDR, :8085 by default)
+curl -fsS http://127.0.0.1:8085/stats
 curl -fsS http://127.0.0.1:8085/metrics | grep -E 'flowforge_stream_(lag|backpressure|batch_failures)'
-# and the processor's own log; Compose runs no processor (observability.md)
+# in Compose the port is not published: read the same metrics in Prometheus (job processor), and the log
+docker compose --profile full logs --tail=100 processor
 ```
 
 - **Backpressure on, dirty windows near `FF_STREAM_DIRTY_MAX`:** the aggregator cannot keep up; TimescaleDB is slow (see [`database.md`](database.md) and TimescaleDB's CPU and disk).
@@ -36,3 +38,10 @@ Lag falls back toward zero, backpressure turns off, and the alerts resolve.
 ## Escalation
 
 Lag that keeps growing at a normal input rate: escalate with `/stats` output and the processor's logs.
+
+## Related alerts
+
+- **KafkaConsumerLagGrowing** (ticket, after 10m): Processor consumer lag is over 10000 and has grown over both 15 minutes and 1 hour
+- **StreamBackpressureSustained** (ticket, after 5m): The stream processor has been under backpressure for 5 minutes
+
+The rules are in `deploy/prometheus/alerts.yml`; how they route and how they are tested: [`alerting.md`](../architecture/alerting.md).

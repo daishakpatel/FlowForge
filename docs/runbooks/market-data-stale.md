@@ -16,9 +16,13 @@ Dashboards and aggregates stop moving; downstream workflows act on old data or f
 Follow the data from the producer to the processor:
 
 ```bash
-curl -fsS http://127.0.0.1:8084/metrics | grep flowforge_producer     # is the producer sending? (its ops port, :8084 by default)
-curl -fsS http://127.0.0.1:8085/stats                                  # is the processor consuming? lag? (:8085 by default)
-docker compose logs --tail=100 kafka
+# is anything sending? (the producer, or a workflow's GENERATE_TICKS on a worker)
+curl -fsS http://127.0.0.1:9090/api/v1/query \
+  --data-urlencode 'query=sum by (job, result) (rate(flowforge_producer_events_total[5m]))'
+# is the processor consuming? its lag per partition
+curl -fsS http://127.0.0.1:9090/api/v1/query --data-urlencode 'query=flowforge_stream_lag'
+# a producer or processor run on the host serves the same on its ops port (:8084, :8085 /stats)
+docker compose --profile full logs --tail=100 kafka processor
 ```
 
 - **The producer sends nothing:** it is down or stopped (ServiceDown fires for it).
@@ -37,3 +41,9 @@ Freshness returns to seconds and the alert resolves; the next quality check pass
 ## Escalation
 
 Escalate to the market-data owner when the producer's source is the cause.
+
+## Related alerts
+
+- **MarketDataStale** (page, after 2m): The newest market-data tick is over 2 minutes old
+
+The rules are in `deploy/prometheus/alerts.yml`; how they route and how they are tested: [`alerting.md`](../architecture/alerting.md).

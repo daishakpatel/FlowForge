@@ -35,3 +35,9 @@ curl -fsS http://127.0.0.1:8000/readyz                    # 503 names the failin
 ## Escalation
 
 Provider outages (live mode): switch `AI_MODE=mock` for the demo and escalate to whoever owns the provider account.
+
+## Related alerts
+
+- **AIServiceDown** (ticket, after 2m): The AI service has been down for 2 minutes: AI investigations fail and are retried
+
+The rules are in `deploy/prometheus/alerts.yml`; how they route and how they are tested: [`alerting.md`](../architecture/alerting.md).

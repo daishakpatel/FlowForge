@@ -1,6 +1,6 @@
 # Runbook: Raft quorum loss
 
-This is the initial version (task 04.06); task 09.05 expands it. It covers the local 3-node Compose cluster, whose layout and commands are in [`raft-operations.md`](../architecture/raft-operations.md). The degraded behavior follows master spec §6.2.
+It covers the local 3-node Compose cluster, whose layout and commands are in [`raft-operations.md`](../architecture/raft-operations.md). The degraded behavior follows master spec §6.2.
 
 Alerts (08.03): **RaftQuorumLost** (page: fewer than a majority of Raft nodes up for 30 s) and **RaftNoLeader** (page: no Raft leader for 30 s); see [`alerting.md`](../architecture/alerting.md).
 
@@ -25,7 +25,7 @@ Per master spec §6.2, with quorum lost:
 ```bash
 make raft-status                                    # each node's Cluster.Status (state, leader_id, term, indexes)
 docker compose --profile raft ps raft-1 raft-2 raft-3   # which containers are down or unhealthy
-make raft-logs                                      # errors such as "stopping" or a storage error
+make raft-logs                                      # follows the logs (Ctrl-C ends it): errors such as "stopping" or a storage error
 ```
 
 - **Two or three nodes down or unreachable:** this is quorum loss; continue with Mitigation.
@@ -78,3 +78,10 @@ Escalate to the Raft owner, with `make raft-status` output and the logs of every
 - a node stops on its own with a storage or snapshot error;
 - a node refuses its data directory (`ErrPeersMismatch`, `ErrIdentityMismatch`);
 - state hashes differ at the same applied index. That points to a determinism bug: keep every data directory for analysis.
+
+## Related alerts
+
+- **RaftNoLeader** (page, after 30s): The Raft cluster has had no leader for 30 s: leases and scheduler leadership are frozen
+- **RaftQuorumLost** (page, after 30s): Fewer than a majority of Raft nodes are up: the cluster cannot commit
+
+The rules are in `deploy/prometheus/alerts.yml`; how they route and how they are tested: [`alerting.md`](../architecture/alerting.md).

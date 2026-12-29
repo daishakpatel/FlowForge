@@ -1,6 +1,6 @@
 # Runbook: scheduler failover
 
-This is the initial version (task 04.07); task 09.05 expands it. It covers `FF_COORDINATION=raft`: several schedulers, one leader elected through the Raft KV, every decision fenced by an epoch in Postgres. How it works: [`leadership-and-fencing.md`](../architecture/leadership-and-fencing.md). The commands assume the Compose demo (`make failover-up`, API on `127.0.0.1:8080`).
+It covers `FF_COORDINATION=raft`: several schedulers, one leader elected through the Raft KV, every decision fenced by an epoch in Postgres. How it works: [`leadership-and-fencing.md`](../architecture/leadership-and-fencing.md). The commands assume the Compose demo (`make failover-up`, API on `127.0.0.1:8080`).
 
 Alerts (08.03): **SchedulerNoLeader** (page: no scheduler has led for 30 s) and **SchedulerLeaderFlapping** (ticket: more than 6 leadership changes in 30 minutes); see [`alerting.md`](../architecture/alerting.md).
 
@@ -70,3 +70,10 @@ Escalate to the scheduler and Raft owners, with `status` output and every schedu
 - no leader is elected within a minute while Raft is available and Postgres is up;
 - two schedulers report `is_leader` 1 for longer than `FF_LEADER_TTL`. Their decisions are still fenced, but the clocks or the elector need investigation;
 - epochs in `scheduler.leader_changed` ever decrease.
+
+## Related alerts
+
+- **SchedulerNoLeader** (page, after 30s): No scheduler has led for 30 s: no task is being scheduled
+- **SchedulerLeaderFlapping** (ticket, after 1m): Scheduler leadership changed more than 6 times in 30 minutes
+
+The rules are in `deploy/prometheus/alerts.yml`; how they route and how they are tested: [`alerting.md`](../architecture/alerting.md).

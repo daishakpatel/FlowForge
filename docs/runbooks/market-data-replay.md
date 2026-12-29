@@ -97,3 +97,7 @@ If aggregates stay wrong after a successful replay over the whole affected range
 - **No transactional producers:** completion assumes the last offset in range holds a record (FlowForge producers are idempotent, not transactional). A transaction marker there would keep a job `running` until cancelled.
 - **Metrics:** the replay's pipeline and aggregator metrics are private to the job; its progress is the job row.
 - **`flowforgectl replay` talks to the database and the brokers directly,** not the API; there is no REST route for replays (05.10 and 06.06 use the Go service).
+
+## Related alerts
+
+None. A replay is an operator procedure, not an alert response: it is the mitigation of [`market-data-stale.md`](market-data-stale.md) and [`stream-dlq.md`](stream-dlq.md) once the cause is fixed.

@@ -1,6 +1,6 @@
 # Runbook: worker unavailable
 
-This is the initial version (task 04.07); task 09.05 expands it. It covers a worker that died, hung or lost its network while running tasks. In `FF_COORDINATION=raft` its liveness is a Raft lease renewed by its heartbeats through the API; in `local` mode it is `worker_observations.last_seen_at`. How recovery works: [`recovery.md`](../architecture/recovery.md) and [`leadership-and-fencing.md`](../architecture/leadership-and-fencing.md#worker-liveness-in-raft-mode).
+It covers a worker that died, hung or lost its network while running tasks. In `FF_COORDINATION=raft` its liveness is a Raft lease renewed by its heartbeats through the API; in `local` mode it is `worker_observations.last_seen_at`. How recovery works: [`recovery.md`](../architecture/recovery.md) and [`leadership-and-fencing.md`](../architecture/leadership-and-fencing.md#worker-liveness-in-raft-mode).
 
 Alert (08.03): **WorkerLeaseExpirySpike** (ticket: 3 or more worker leases expired in 10 minutes); one lost worker alone raises nothing, recovery handles it. See [`alerting.md`](../architecture/alerting.md).
 
@@ -53,3 +53,9 @@ Escalate to the worker runtime owner when:
 
 - workers are lost repeatedly while their processes run (heartbeats not arriving: network or API problems);
 - attempts of a live worker are abandoned while `raft.available` is true. That would be a spurious expiry: keep the API and scheduler logs and the timeline.
+
+## Related alerts
+
+- **WorkerLeaseExpirySpike** (ticket, after 0s): 3 or more worker leases expired in 10 minutes
+
+The rules are in `deploy/prometheus/alerts.yml`; how they route and how they are tested: [`alerting.md`](../architecture/alerting.md).

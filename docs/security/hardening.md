@@ -60,7 +60,7 @@ make secure-down
 make test-e2e-secure  # the same loop in-process: Raft, API, scheduler, worker and the AI service, all over mTLS
 ```
 
-`scripts/dev/gen-certs.sh [dir]` writes `ca.pem` and, for `flowforge-api`, `raft-1`…`raft-3`, `scheduler`, `worker`, `ai-ops` and `client`, a `<name>.pem` and `<name>-key.pem` valid for its Compose host names, `localhost` and `127.0.0.1`, for one year. The CA's key is never written, so to rotate the dev PKI run it again and restart the stack. The keys are mode 0644 so the non-root containers can read them; dev only.
+`scripts/dev/gen-certs.sh [dir]` writes `ca.pem` and, for `flowforge-api`, `raft-1`…`raft-3`, `scheduler`, `worker`, `ai-ops` and `client`, a `<name>.pem` and `<name>-key.pem` valid for its Compose host names, `localhost` and `127.0.0.1`, for 30 days (`go run ./scripts/dev/gencerts -days N` for another validity). The CA's key is never written, so to rotate the dev PKI run it again and restart the stack. The keys are mode 0644 so the non-root containers can read them; dev only.
 
 The profile keeps `FF_ENV=dev`, the published dev keys and plaintext Postgres, Kafka and metrics: it proves the TLS wiring, not a production deployment. Prometheus cannot scrape `flowforge-api:8080` or `ai-ops:8000` under it (they serve HTTPS).
 

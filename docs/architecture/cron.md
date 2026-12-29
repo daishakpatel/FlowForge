@@ -33,11 +33,11 @@ sequenceDiagram
   participant L as cron.Loop (leader)
   participant S as TriggerService / RunService
   participant P as Postgres
-  L->>P: tx: AssertEpoch; lock due triggers (FOR UPDATE SKIP LOCKED, ≤ 50)
+  L->>P: tx: AssertEpoch, lock due triggers (FOR UPDATE SKIP LOCKED, ≤ 50)
   L->>S: StartFire(key = cron:trg_1:1794909600)
   S->>P: own tx: INSERT run (unique idempotency_key), or find it (replay)
   Note over L: crash here → the next tick starts the same fire again → replay, no 2nd run
-  L->>P: audit cron.fire (system:cron); UPDATE trigger SET next_fire_at = … WHERE next_fire_at = old
+  L->>P: audit cron.fire (system:cron), UPDATE trigger SET next_fire_at = … WHERE next_fire_at = old
   L->>P: commit
 ```
 

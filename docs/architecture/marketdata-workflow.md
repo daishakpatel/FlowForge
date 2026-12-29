@@ -11,7 +11,7 @@ flowchart LR
   W -->|failed| AI[ai_investigation]
   Q -->|failed| AI
   AI -->|ran| N[notify]
-  G -. market.ticks .-> P[(flowforge-processor)]
+  G -.->|market.ticks| P[(flowforge-processor)]
   P -. market_aggregates .-> Q
 ```
 

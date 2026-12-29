@@ -17,7 +17,7 @@ flowchart LR
   P --> T[ack tracker]
   T -->|contiguous prefix| C[commit, ≤ 1/s]
   P -. queue ≥ 3/4 .-> PAUSE[pause fetch]
-  AGG[aggregator dirty set ≥ cap] -. .-> PAUSE
+  AGG[aggregator dirty set ≥ cap] -.-> PAUSE
 ```
 
 - **Fetch** (one goroutine) polls at most `FF_STREAM_BATCH_SIZE` records, splits them by

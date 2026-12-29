@@ -18,7 +18,7 @@ docker compose exec postgres psql -U flowforge -c \
   "SELECT state, wait_event_type, count(*) FROM pg_stat_activity GROUP BY 1, 2 ORDER BY 3 DESC;"
 docker compose exec postgres psql -U flowforge -c \
   "SELECT pid, now() - query_start AS age, left(query, 80) FROM pg_stat_activity WHERE state <> 'idle' ORDER BY age DESC LIMIT 10;"
-docker stats --no-stream postgres timescaledb
+docker stats --no-stream flowforge-postgres-1 flowforge-timescaledb-1   # container names, not service names
 ```
 
 - **Long-running or blocked statements:** a lock or a slow query; the oldest ones are at the top.
@@ -38,3 +38,11 @@ p99 latency and connection waits drop; the alerts resolve.
 ## Escalation
 
 Escalate to whoever runs the database with the `pg_stat_activity` output above.
+
+## Related alerts
+
+- **DatabaseDown** (page, after 1m): {{ $labels.job }} has not answered its exporter for 1 minute
+- **DBLatencyHigh** (ticket, after 10m): {{ $labels.job }} Postgres p99 statement latency is over 500 ms
+- **DBPoolExhausted** (page, after 5m): {{ $labels.job }} {{ $labels.instance }} is waiting for database connections: its pool is over 80% in use
+
+The rules are in `deploy/prometheus/alerts.yml`; how they route and how they are tested: [`alerting.md`](../architecture/alerting.md).

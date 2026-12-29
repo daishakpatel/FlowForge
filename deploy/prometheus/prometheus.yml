@@ -1,7 +1,7 @@
 # Prometheus for the Compose stack (task 08.02, profile observability). Each job is one catalogue
 # service (metrics/catalogue.yaml), so dashboards filter by job. Retention (7d) is a flag in
-# docker-compose.yml. The processor and producer jobs are down unless those apps run (Compose has
-# no service for them; see docs/architecture/observability.md).
+# docker-compose.yml. The producer job is down unless the opt-in `producer` profile runs; the
+# processor runs in the streaming and full profiles (docs/architecture/observability.md).
 global:
   scrape_interval: 15s
   evaluation_interval: 15s # 08.03: alert for-durations are tuned in 15 s steps (alerting.md)

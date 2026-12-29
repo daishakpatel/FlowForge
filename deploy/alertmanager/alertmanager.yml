@@ -9,9 +9,10 @@ route:
   group_interval: 1m
   repeat_interval: 4h
   routes:
-    # Compose has no processor or producer service, so their scrape targets are always down
-    # there (docs/architecture/observability.md). Drop that one known condition, nothing else.
-    - matchers: ['alertname="ServiceDown"', 'job=~"processor|producer"']
+    # Compose runs the continuous producer only in the opt-in producer profile, so its scrape
+    # target is usually down there (docs/architecture/observability.md). Drop that one known
+    # condition, nothing else; the processor runs in the streaming and full profiles (09.02).
+    - matchers: ['alertname="ServiceDown"', 'job="producer"']
       receiver: dropped
     - matchers: ['severity="page"']
       receiver: page

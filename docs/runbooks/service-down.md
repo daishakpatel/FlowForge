@@ -18,7 +18,7 @@ Alerts: **ServiceDown** (page: every target of a Prometheus job has been unreach
 | `processor`, `producer` | Market data stops ([`market-data-stale.md`](market-data-stale.md)) | — |
 | `postgres`, `timescaledb`, `kafka` | the exporter is down: dashboards lose those panels; check the database itself | — |
 
-Compose runs no processor or producer: those targets are always down there, and Compose's Alertmanager drops ServiceDown for them (`deploy/alertmanager/alertmanager.yml`).
+Compose runs the continuous producer only in the opt-in `producer` profile: its target is usually down there, and Compose's Alertmanager drops ServiceDown for it (`deploy/alertmanager/alertmanager.yml`). The processor runs in the `streaming` and `full` profiles and is alerted on like any service.
 
 ## Diagnosis
 
@@ -45,3 +45,10 @@ curl -fsS http://127.0.0.1:8080/readyz                               # the API: 
 ## Escalation
 
 Escalate to the FlowForge owner when a service keeps crashing after a restart, with its last 200 log lines.
+
+## Related alerts
+
+- **ServiceDown** (page, after 1m): Every {{ $labels.job }} target has been down for 1 minute
+- **InstanceDown** (ticket, after 2m): {{ $labels.job }} target {{ $labels.instance }} has been down for 2 minutes
+
+The rules are in `deploy/prometheus/alerts.yml`; how they route and how they are tested: [`alerting.md`](../architecture/alerting.md).

@@ -1,0 +1,52 @@
+name: docs
+
+# Task 09.05: the documentation stays true to the code. Generated references (configuration, gRPC)
+# up to date, every runbook complete and linked to its alerts, the ADR index in sync, every link and
+# Mermaid diagram valid, and the API references rendered with Redoc (kept as an artifact).
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Action versions are pinned to commit SHAs; the tag is in the trailing comment and in docs/decisions/versions.md.
+# The tool images (lychee, mermaid-cli, Redoc) are pinned in the scripts and the Makefile, and in the same file.
+jobs:
+  docs-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: go install github.com/bufbuild/buf/cmd/buf@v1.75.0 # BUF_VERSION in the Makefile
+      - run: make docs-check
+
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: make docs-links
+
+  mermaid:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: make docs-mermaid
+
+  api-reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: make docs-api
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-reference
+          path: tmp/docs/api/
+          if-no-files-found: error

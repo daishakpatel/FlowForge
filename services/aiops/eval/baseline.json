@@ -12,8 +12,8 @@
       "retrieval_recall_at_3": 0.0,
       "run_identified": true,
       "runbooks_top3": [
-        "ref-state-machines",
         "arch-run-control",
+        "ref-state-machines",
         "arch-templating-and-rerun"
       ],
       "status": "completed",
@@ -59,6 +59,7 @@
       "run_identified": true,
       "runbooks_top3": [
         "arch-tracing",
+        "runbook-ai-approvals",
         "arch-cron"
       ],
       "status": "completed",
@@ -82,7 +83,7 @@
       "runbooks_top3": [
         "db-latency",
         "arch-run-control",
-        "ref-state-machines"
+        "runbook-ai-approvals"
       ],
       "status": "completed",
       "tokens": 2400,
@@ -103,9 +104,9 @@
       "retrieval_recall_at_3": 0.0,
       "run_identified": true,
       "runbooks_top3": [
-        "arch-market-data-generator",
+        "arch-stream-backpressure",
         "runbook-market-data-replay",
-        "arch-stream-backpressure"
+        "arch-market-data-generator"
       ],
       "status": "completed",
       "tokens": 2400,
@@ -126,9 +127,9 @@
       "retrieval_recall_at_3": null,
       "run_identified": true,
       "runbooks_top3": [
+        "arch-overview",
         "arch-raft-operations",
-        "arch-stream-backpressure",
-        "arch-raft-storage"
+        "arch-stream-backpressure"
       ],
       "status": "insufficient_evidence",
       "tokens": 3600,
@@ -240,9 +241,9 @@
       "retrieval_recall_at_3": null,
       "run_identified": true,
       "runbooks_top3": [
-        "arch-cron",
-        "runbook-task-failures",
-        "arch-tracing"
+        "runbook-ai-approvals",
+        "runbook-stuck-workflow",
+        "arch-cron"
       ],
       "status": "completed",
       "tokens": 2400,
@@ -286,9 +287,9 @@
       "retrieval_recall_at_3": 0.0,
       "run_identified": true,
       "runbooks_top3": [
-        "arch-tracing",
-        "arch-cron",
-        "runbook-task-failures"
+        "runbook-ai-approvals",
+        "runbook-stuck-workflow",
+        "arch-tracing"
       ],
       "status": "completed",
       "tokens": 2400,
@@ -309,9 +310,9 @@
       "retrieval_recall_at_3": 1.0,
       "run_identified": true,
       "runbooks_top3": [
+        "runbook-market-data-stale",
         "incident-stale-market-data",
-        "runbook-stream-lag",
-        "runbook-market-data-stale"
+        "runbook-stream-lag"
       ],
       "status": "completed",
       "tokens": 2400,
@@ -355,9 +356,9 @@
       "retrieval_recall_at_3": null,
       "run_identified": true,
       "runbooks_top3": [
+        "runbook-ai-approvals",
         "arch-cron",
-        "arch-run-control",
-        "runbook-ai-approvals"
+        "runbook-stuck-workflow"
       ],
       "status": "insufficient_evidence",
       "tokens": 3600,

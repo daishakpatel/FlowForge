@@ -53,8 +53,8 @@ sequenceDiagram
   W1->>API: Heartbeat (renews the lease: worker_observations.last_seen_at)
   Note over W1: killed / paused / partitioned
   S->>S: LeaseProvider.Expired() → w1 (unseen for FF_WORKER_LEASE_TTL)
-  S->>PG: tx(epoch ok): attempt RUNNING→ABANDONED (fenced); task RUNNING→RETRY_WAIT
-  S->>PG: tx(epoch ok): w1 ACTIVE→LOST if still unseen; outbox worker.lost
+  S->>PG: tx(epoch ok): attempt RUNNING→ABANDONED (fenced), task RUNNING→RETRY_WAIT
+  S->>PG: tx(epoch ok): w1 ACTIVE→LOST if still unseen, outbox worker.lost
   S->>PG: decision loop: RETRY_WAIT→QUEUED once the delay passes
   W2->>API: PollTask → new attempt, fencing token N+1
   W1->>API: CompleteTask(token N)  [zombie]

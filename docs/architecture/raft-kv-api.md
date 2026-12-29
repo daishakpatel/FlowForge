@@ -21,7 +21,7 @@ sequenceDiagram
   L->>L: now = leader clock
   L-->>C: kv (expiry judged at now), applied_index, leader_now_ms
   C->>L: Put(key, v, client_id=c, request_id=r1)
-  L->>L: ts = leader clock; Propose(cmd{c, r1, ts}); wait for apply
+  L->>L: ts = leader clock, Propose(cmd{c, r1, ts}), wait for apply
   L-->>C: kv
   Note over C,L: a timeout and a retry with the same r1 return the original result
 ```

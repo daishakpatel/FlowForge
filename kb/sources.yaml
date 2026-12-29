@@ -4,6 +4,8 @@
 # (each file a document, doc_id = doc_id_prefix + file stem); type, tags and version as in front matter.
 
 - glob: ../docs/runbooks/*.md
+  # The index (09.05) only maps situations to runbooks; it would compete with them in retrieval.
+  exclude: [../docs/runbooks/README.md]
   doc_id_prefix: runbook-
   type: runbook
   tags: [runbook]

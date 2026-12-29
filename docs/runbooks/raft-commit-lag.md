@@ -16,7 +16,7 @@ None while a majority keeps up. If another node fails, the cluster waits for the
 ```bash
 curl -fsS 'http://127.0.0.1:9090/api/v1/query?query=flowforge_raft_commit_index-flowforge_raft_applied_index'   # lag per node
 docker compose --profile raft logs --tail=100 raft-3      # the lagging node
-docker stats --no-stream raft-1 raft-2 raft-3             # disk or CPU starvation
+docker stats --no-stream flowforge-raft-1-1 flowforge-raft-2-1 flowforge-raft-3-1   # disk or CPU starvation
 ```
 
 - **Applied flat, commit rising:** the state machine is stuck or the disk is slow (fsync).
@@ -36,3 +36,9 @@ The applied index meets the commit index and the alert resolves.
 ## Escalation
 
 A node that cannot catch up after a restart: escalate with its logs and the three nodes' `/metrics`.
+
+## Related alerts
+
+- **RaftCommitLag** (ticket, after 2m): A Raft node's applied index is more than 1000 entries behind the cluster's commit index
+
+The rules are in `deploy/prometheus/alerts.yml`; how they route and how they are tested: [`alerting.md`](../architecture/alerting.md).
