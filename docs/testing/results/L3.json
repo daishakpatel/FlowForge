@@ -1,0 +1,99 @@
+{
+  "scenario": "L3",
+  "title": "API latency: create-run at 50/s and get-run at 200/s concurrently",
+  "runs": [
+    {
+      "rep": 1,
+      "at": "2026-12-28T21:14:13.299655Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "3.37 5.13 7.18",
+      "params": {
+        "create_per_s": 50,
+        "get_per_s": 200,
+        "input_bytes": 1024,
+        "workers": 2
+      },
+      "metrics": {
+        "achieved_per_s": 49.999969126269065,
+        "create_run_max_ms": 133.01,
+        "create_run_n": 15000,
+        "create_run_p50_ms": 4.42,
+        "create_run_p95_ms": 7.22,
+        "create_run_p99_ms": 8.5,
+        "generator_max_lag_ms": 54.72,
+        "get_achieved_per_s": 199.99967150498398,
+        "get_offered_per_s": 200,
+        "get_run_max_ms": 101.98,
+        "get_run_n": 60000,
+        "get_run_p50_ms": 1.2,
+        "get_run_p95_ms": 2.22,
+        "get_run_p99_ms": 2.64,
+        "offered_per_s": 50,
+        "request_errors": 0
+      },
+      "valid": true
+    },
+    {
+      "rep": 2,
+      "at": "2026-12-28T21:20:15.351165Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "5.37 5.87 6.83",
+      "params": {
+        "create_per_s": 50,
+        "get_per_s": 200,
+        "input_bytes": 1024,
+        "workers": 2
+      },
+      "metrics": {
+        "achieved_per_s": 49.999916203890436,
+        "create_run_max_ms": 89.72,
+        "create_run_n": 15000,
+        "create_run_p50_ms": 4.39,
+        "create_run_p95_ms": 7.7,
+        "create_run_p99_ms": 14.56,
+        "generator_max_lag_ms": 51.96,
+        "get_achieved_per_s": 199.9999029167138,
+        "get_offered_per_s": 200,
+        "get_run_max_ms": 93.18,
+        "get_run_n": 60000,
+        "get_run_p50_ms": 1.09,
+        "get_run_p95_ms": 2.16,
+        "get_run_p99_ms": 3.69,
+        "offered_per_s": 50,
+        "request_errors": 0
+      },
+      "valid": true
+    },
+    {
+      "rep": 3,
+      "at": "2026-12-28T21:26:17.538358Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "5.39 6.34 6.78",
+      "params": {
+        "create_per_s": 50,
+        "get_per_s": 200,
+        "input_bytes": 1024,
+        "workers": 2
+      },
+      "metrics": {
+        "achieved_per_s": 49.99993924201827,
+        "create_run_max_ms": 257.25,
+        "create_run_n": 15000,
+        "create_run_p50_ms": 4.34,
+        "create_run_p95_ms": 7.42,
+        "create_run_p99_ms": 17.95,
+        "generator_max_lag_ms": 144,
+        "get_achieved_per_s": 199.9997428942194,
+        "get_offered_per_s": 200,
+        "get_run_max_ms": 170.22,
+        "get_run_n": 60000,
+        "get_run_p50_ms": 1.06,
+        "get_run_p95_ms": 2.07,
+        "get_run_p99_ms": 4.39,
+        "offered_per_s": 50,
+        "request_errors": 0
+      },
+      "valid": true
+    }
+  ]
+}

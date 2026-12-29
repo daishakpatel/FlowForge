@@ -1,0 +1,114 @@
+{
+  "scenario": "L1b",
+  "title": "Throughput, 8 workers × 4 slots, 10-task noop DAG offered at 30 runs/s (300 tasks/s)",
+  "runs": [
+    {
+      "rep": 1,
+      "at": "2026-12-28T23:58:13.798617Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "7.80 6.88 4.94",
+      "params": {
+        "capacity": 4,
+        "input_bytes": 1024,
+        "runs_per_s": 30,
+        "tasks_per_run": 10,
+        "workers": 8
+      },
+      "metrics": {
+        "achieved_per_s": 29.99996279862947,
+        "create_run_max_ms": 87.42,
+        "create_run_n": 9000,
+        "create_run_p50_ms": 5.23,
+        "create_run_p95_ms": 9.51,
+        "create_run_p99_ms": 13.53,
+        "dispatch_max_ms": 137.66,
+        "dispatch_n": 77669,
+        "dispatch_p50_ms": 23.85,
+        "dispatch_p95_ms": 27.99,
+        "dispatch_p99_ms": 37.1,
+        "dispatch_unstarted": 0,
+        "generator_max_lag_ms": 18.93,
+        "offered_per_s": 30,
+        "request_errors": 0,
+        "runs_per_s": 18.77,
+        "runs_unfinished_end": 4093,
+        "tasks_offered_per_s": 300,
+        "tasks_per_s": 258.94,
+        "tasks_waiting_end": 15909
+      },
+      "valid": true
+    },
+    {
+      "rep": 2,
+      "at": "2026-12-29T00:04:16.386556Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "7.96 8.37 6.40",
+      "params": {
+        "capacity": 4,
+        "input_bytes": 1024,
+        "runs_per_s": 30,
+        "tasks_per_run": 10,
+        "workers": 8
+      },
+      "metrics": {
+        "achieved_per_s": 29.99995187857719,
+        "create_run_max_ms": 105.54,
+        "create_run_n": 9000,
+        "create_run_p50_ms": 5.28,
+        "create_run_p95_ms": 9.37,
+        "create_run_p99_ms": 14.67,
+        "dispatch_max_ms": 100147.22,
+        "dispatch_n": 77595,
+        "dispatch_p50_ms": 23.75,
+        "dispatch_p95_ms": 28.45,
+        "dispatch_p99_ms": 40.86,
+        "dispatch_unstarted": 8,
+        "generator_max_lag_ms": 89.68,
+        "offered_per_s": 30,
+        "request_errors": 0,
+        "runs_per_s": 21.6,
+        "runs_unfinished_end": 2922,
+        "tasks_offered_per_s": 300,
+        "tasks_per_s": 258.68,
+        "tasks_waiting_end": 13904
+      },
+      "valid": true
+    },
+    {
+      "rep": 3,
+      "at": "2026-12-29T00:10:19.965917Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "9.98 8.88 7.25",
+      "params": {
+        "capacity": 4,
+        "input_bytes": 1024,
+        "runs_per_s": 30,
+        "tasks_per_run": 10,
+        "workers": 8
+      },
+      "metrics": {
+        "achieved_per_s": 29.999975670186398,
+        "create_run_max_ms": 92.32,
+        "create_run_n": 9000,
+        "create_run_p50_ms": 5.28,
+        "create_run_p95_ms": 9.31,
+        "create_run_p99_ms": 14.57,
+        "dispatch_max_ms": 143.77,
+        "dispatch_n": 78143,
+        "dispatch_p50_ms": 23.89,
+        "dispatch_p95_ms": 28.24,
+        "dispatch_p99_ms": 38.49,
+        "dispatch_unstarted": 0,
+        "generator_max_lag_ms": 54.29,
+        "offered_per_s": 30,
+        "request_errors": 0,
+        "runs_per_s": 20.84,
+        "runs_unfinished_end": 3163,
+        "tasks_offered_per_s": 300,
+        "tasks_per_s": 260.47,
+        "tasks_waiting_end": 13849
+      },
+      "valid": true
+    }
+  ]
+}

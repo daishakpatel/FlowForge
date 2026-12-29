@@ -1,0 +1,69 @@
+{
+  "scenario": "L7",
+  "title": "Scheduler leader failover: SIGKILL the leader of 3 → a new leader's epoch is fenced",
+  "runs": [
+    {
+      "rep": 1,
+      "at": "2026-12-28T23:43:16.63851Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "3.26 2.81 2.66",
+      "params": {
+        "leader_renew_s": 3,
+        "leader_ttl_s": 10,
+        "schedulers": 3,
+        "trials": 20
+      },
+      "metrics": {
+        "failover_max_ms": 11608.55,
+        "failover_n": 20,
+        "failover_p50_ms": 10494.85,
+        "failover_p95_ms": 11522.52,
+        "failover_p99_ms": 11608.55,
+        "target_ms": 10000
+      },
+      "valid": true
+    },
+    {
+      "rep": 2,
+      "at": "2026-12-28T23:46:58.013946Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "2.80 2.89 2.74",
+      "params": {
+        "leader_renew_s": 3,
+        "leader_ttl_s": 10,
+        "schedulers": 3,
+        "trials": 20
+      },
+      "metrics": {
+        "failover_max_ms": 12646.22,
+        "failover_n": 20,
+        "failover_p50_ms": 10452.72,
+        "failover_p95_ms": 12213.09,
+        "failover_p99_ms": 12646.22,
+        "target_ms": 10000
+      },
+      "valid": true
+    },
+    {
+      "rep": 3,
+      "at": "2026-12-28T23:50:33.10661Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "3.45 3.31 2.95",
+      "params": {
+        "leader_renew_s": 3,
+        "leader_ttl_s": 10,
+        "schedulers": 3,
+        "trials": 20
+      },
+      "metrics": {
+        "failover_max_ms": 11661.43,
+        "failover_n": 20,
+        "failover_p50_ms": 10188.56,
+        "failover_p95_ms": 11285.85,
+        "failover_p99_ms": 11661.43,
+        "target_ms": 10000
+      },
+      "valid": true
+    }
+  ]
+}

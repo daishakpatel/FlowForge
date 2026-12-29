@@ -1,0 +1,72 @@
+{
+  "scenario": "WL",
+  "title": "Worker loss: SIGKILL of the worker running a task → its next attempt starts elsewhere",
+  "runs": [
+    {
+      "rep": 1,
+      "at": "2026-12-28T21:50:25.621629Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "1.45 2.89 4.97",
+      "params": {
+        "heartbeat_s": 5,
+        "lease_ttl_s": 15,
+        "retry_delay_ms": 100,
+        "tick_ms": 500,
+        "trials": 20
+      },
+      "metrics": {
+        "reassign_max_ms": 15483.62,
+        "reassign_n": 20,
+        "reassign_p50_ms": 15437.69,
+        "reassign_p95_ms": 15480.09,
+        "reassign_p99_ms": 15483.62,
+        "target_ms": 16000
+      },
+      "valid": true
+    },
+    {
+      "rep": 2,
+      "at": "2026-12-28T21:55:18.45756Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "1.55 2.20 4.05",
+      "params": {
+        "heartbeat_s": 5,
+        "lease_ttl_s": 15,
+        "retry_delay_ms": 100,
+        "tick_ms": 500,
+        "trials": 20
+      },
+      "metrics": {
+        "reassign_max_ms": 15998.78,
+        "reassign_n": 20,
+        "reassign_p50_ms": 13466.44,
+        "reassign_p95_ms": 15481.96,
+        "reassign_p99_ms": 15998.78,
+        "target_ms": 16000
+      },
+      "valid": true
+    },
+    {
+      "rep": 3,
+      "at": "2026-12-28T22:00:27.596581Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "1.60 2.02 3.43",
+      "params": {
+        "heartbeat_s": 5,
+        "lease_ttl_s": 15,
+        "retry_delay_ms": 100,
+        "tick_ms": 500,
+        "trials": 20
+      },
+      "metrics": {
+        "reassign_max_ms": 16006.94,
+        "reassign_n": 20,
+        "reassign_p50_ms": 15432.58,
+        "reassign_p95_ms": 15504.15,
+        "reassign_p99_ms": 16006.94,
+        "target_ms": 16000
+      },
+      "valid": true
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "scenario": "L5b",
+  "title": "Stream: a 1,000,000-tick backlog (FF_BENCH_EVENTS) drained by one processor, then replayed by a new group",
+  "runs": [
+    {
+      "rep": 1,
+      "at": "2026-12-28T22:43:10.533896Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "3.10 5.63 6.35",
+      "params": {
+        "events": 1000000,
+        "partitions": 6,
+        "processors": 1,
+        "symbols": 20
+      },
+      "metrics": {
+        "clean_digest_match": 1,
+        "drain_events_per_s": 8113.73,
+        "drain_s": 123.247810125,
+        "events": 1000000,
+        "publish_s": 27.540404166,
+        "replay_digest_match": 1,
+        "replay_events_per_s": 8468.61,
+        "replay_s": 118.083100042
+      },
+      "valid": true
+    },
+    {
+      "rep": 2,
+      "at": "2026-12-28T22:47:44.019958Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "2.74 4.16 5.49",
+      "params": {
+        "events": 1000000,
+        "partitions": 6,
+        "processors": 1,
+        "symbols": 20
+      },
+      "metrics": {
+        "clean_digest_match": 1,
+        "drain_events_per_s": 8117.65,
+        "drain_s": 123.188392833,
+        "events": 1000000,
+        "publish_s": 28.399638875,
+        "replay_digest_match": 1,
+        "replay_events_per_s": 8541.46,
+        "replay_s": 117.076035209
+      },
+      "valid": true
+    },
+    {
+      "rep": 3,
+      "at": "2026-12-28T22:52:13.222014Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "2.82 3.24 4.70",
+      "params": {
+        "events": 1000000,
+        "partitions": 6,
+        "processors": 1,
+        "symbols": 20
+      },
+      "metrics": {
+        "clean_digest_match": 1,
+        "drain_events_per_s": 8251.38,
+        "drain_s": 121.191872875,
+        "events": 1000000,
+        "publish_s": 27.165554375,
+        "replay_digest_match": 1,
+        "replay_events_per_s": 8540.46,
+        "replay_s": 117.089760625
+      },
+      "valid": true
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "scenario": "L1a",
+  "title": "Dispatch latency (READY→RUNNING), 4 idle workers, 10-task DAG at 1 run/s",
+  "runs": [
+    {
+      "rep": 1,
+      "at": "2026-12-28T19:41:34.504573Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "5.07 5.83 9.65",
+      "params": {
+        "capacity": 4,
+        "input_bytes": 1024,
+        "runs_per_s": 1,
+        "tasks_per_run": 10,
+        "workers": 4
+      },
+      "metrics": {
+        "achieved_per_s": 0.9999971214193975,
+        "dispatch_max_ms": 175.09,
+        "dispatch_n": 2990,
+        "dispatch_p50_ms": 17.34,
+        "dispatch_p95_ms": 47.73,
+        "dispatch_p99_ms": 72.99,
+        "dispatch_unstarted": 0,
+        "generator_max_lag_ms": 11.19,
+        "offered_per_s": 1,
+        "request_errors": 0
+      },
+      "valid": true
+    },
+    {
+      "rep": 2,
+      "at": "2026-12-28T19:47:35.402815Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "3.60 4.38 7.66",
+      "params": {
+        "capacity": 4,
+        "input_bytes": 1024,
+        "runs_per_s": 1,
+        "tasks_per_run": 10,
+        "workers": 4
+      },
+      "metrics": {
+        "achieved_per_s": 0.9999971642441526,
+        "dispatch_max_ms": 86.05,
+        "dispatch_n": 2990,
+        "dispatch_p50_ms": 17.41,
+        "dispatch_p95_ms": 32.4,
+        "dispatch_p99_ms": 54.78,
+        "dispatch_unstarted": 0,
+        "generator_max_lag_ms": 178.11,
+        "offered_per_s": 1,
+        "request_errors": 0
+      },
+      "valid": true
+    },
+    {
+      "rep": 3,
+      "at": "2026-12-28T19:53:36.02939Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "4.37 4.39 6.57",
+      "params": {
+        "capacity": 4,
+        "input_bytes": 1024,
+        "runs_per_s": 1,
+        "tasks_per_run": 10,
+        "workers": 4
+      },
+      "metrics": {
+        "achieved_per_s": 0.9999969776730234,
+        "dispatch_max_ms": 67.63,
+        "dispatch_n": 2990,
+        "dispatch_p50_ms": 17.35,
+        "dispatch_p95_ms": 29.69,
+        "dispatch_p99_ms": 62.37,
+        "dispatch_unstarted": 0,
+        "generator_max_lag_ms": 2.29,
+        "offered_per_s": 1,
+        "request_errors": 0
+      },
+      "valid": true
+    }
+  ]
+}

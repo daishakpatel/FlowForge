@@ -1,0 +1,240 @@
+{
+  "scenario": "L2",
+  "title": "Worker scale: 10/50/100 single-slot workers, 10-task DAG at 10 runs/s",
+  "runs": [
+    {
+      "rep": 1,
+      "at": "2026-12-28T20:18:33.458552Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "5.38 6.59 8.16",
+      "params": {
+        "capacity": 1,
+        "runs_per_s": 10,
+        "tasks_per_run": 10,
+        "workers": 10
+      },
+      "metrics": {
+        "achieved_per_s": 9.99997070147473,
+        "dispatch_max_ms": 219,
+        "dispatch_n": 29980,
+        "dispatch_p50_ms": 16.69,
+        "dispatch_p95_ms": 27.63,
+        "dispatch_p99_ms": 53.75,
+        "dispatch_unstarted": 0,
+        "generator_max_lag_ms": 14.28,
+        "offered_per_s": 10,
+        "request_errors": 0,
+        "tasks_per_s": 99.93
+      },
+      "valid": true
+    },
+    {
+      "rep": 2,
+      "at": "2026-12-28T20:24:35.394205Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "6.01 6.60 7.60",
+      "params": {
+        "capacity": 1,
+        "runs_per_s": 10,
+        "tasks_per_run": 10,
+        "workers": 10
+      },
+      "metrics": {
+        "achieved_per_s": 9.999999763888894,
+        "dispatch_max_ms": 243.43,
+        "dispatch_n": 29951,
+        "dispatch_p50_ms": 19.56,
+        "dispatch_p95_ms": 41.62,
+        "dispatch_p99_ms": 89.68,
+        "dispatch_unstarted": 0,
+        "generator_max_lag_ms": 23.01,
+        "offered_per_s": 10,
+        "request_errors": 0,
+        "tasks_per_s": 99.92
+      },
+      "valid": true
+    },
+    {
+      "rep": 3,
+      "at": "2026-12-28T20:30:38.66458Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "10.41 7.57 7.58",
+      "params": {
+        "capacity": 1,
+        "runs_per_s": 10,
+        "tasks_per_run": 10,
+        "workers": 10
+      },
+      "metrics": {
+        "achieved_per_s": 9.999994394669809,
+        "dispatch_max_ms": 261.63,
+        "dispatch_n": 29993,
+        "dispatch_p50_ms": 19.65,
+        "dispatch_p95_ms": 36.25,
+        "dispatch_p99_ms": 63.39,
+        "dispatch_unstarted": 0,
+        "generator_max_lag_ms": 47.34,
+        "offered_per_s": 10,
+        "request_errors": 0,
+        "tasks_per_s": 100
+      },
+      "valid": true
+    },
+    {
+      "rep": 1,
+      "at": "2026-12-28T20:36:50.578976Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "11.29 10.16 8.73",
+      "params": {
+        "capacity": 1,
+        "runs_per_s": 10,
+        "tasks_per_run": 10,
+        "workers": 50
+      },
+      "metrics": {
+        "achieved_per_s": 9.999976427138902,
+        "dispatch_max_ms": 509.42,
+        "dispatch_n": 30019,
+        "dispatch_p50_ms": 27.05,
+        "dispatch_p95_ms": 50.08,
+        "dispatch_p99_ms": 87.94,
+        "dispatch_unstarted": 0,
+        "generator_max_lag_ms": 25.8,
+        "offered_per_s": 10,
+        "request_errors": 0,
+        "tasks_per_s": 100.07
+      },
+      "valid": true
+    },
+    {
+      "rep": 2,
+      "at": "2026-12-28T20:43:02.145601Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "5.98 8.00 8.22",
+      "params": {
+        "capacity": 1,
+        "runs_per_s": 10,
+        "tasks_per_run": 10,
+        "workers": 50
+      },
+      "metrics": {
+        "achieved_per_s": 9.999980241927927,
+        "dispatch_max_ms": 95.48,
+        "dispatch_n": 30009,
+        "dispatch_p50_ms": 24.51,
+        "dispatch_p95_ms": 36.11,
+        "dispatch_p99_ms": 43.45,
+        "dispatch_unstarted": 0,
+        "generator_max_lag_ms": 8.68,
+        "offered_per_s": 10,
+        "request_errors": 0,
+        "tasks_per_s": 100.06
+      },
+      "valid": true
+    },
+    {
+      "rep": 3,
+      "at": "2026-12-28T20:49:13.843531Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "8.88 8.27 8.23",
+      "params": {
+        "capacity": 1,
+        "runs_per_s": 10,
+        "tasks_per_run": 10,
+        "workers": 50
+      },
+      "metrics": {
+        "achieved_per_s": 9.999965073038656,
+        "dispatch_max_ms": 74.55,
+        "dispatch_n": 30001,
+        "dispatch_p50_ms": 24.11,
+        "dispatch_p95_ms": 35.34,
+        "dispatch_p99_ms": 41.51,
+        "dispatch_unstarted": 1,
+        "generator_max_lag_ms": 2.11,
+        "offered_per_s": 10,
+        "request_errors": 0,
+        "tasks_per_s": 100.03
+      },
+      "valid": true
+    },
+    {
+      "rep": 1,
+      "at": "2026-12-28T20:55:25.584673Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "8.49 10.19 9.30",
+      "params": {
+        "capacity": 1,
+        "runs_per_s": 10,
+        "tasks_per_run": 10,
+        "workers": 100
+      },
+      "metrics": {
+        "achieved_per_s": 9.999997671306097,
+        "dispatch_max_ms": 466.24,
+        "dispatch_n": 29991,
+        "dispatch_p50_ms": 16.08,
+        "dispatch_p95_ms": 49.53,
+        "dispatch_p99_ms": 79.31,
+        "dispatch_unstarted": 1,
+        "generator_max_lag_ms": 87.18,
+        "offered_per_s": 10,
+        "request_errors": 0,
+        "tasks_per_s": 100
+      },
+      "valid": true
+    },
+    {
+      "rep": 2,
+      "at": "2026-12-28T21:01:37.444091Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "10.84 9.95 9.38",
+      "params": {
+        "capacity": 1,
+        "runs_per_s": 10,
+        "tasks_per_run": 10,
+        "workers": 100
+      },
+      "metrics": {
+        "achieved_per_s": 9.99999690508429,
+        "dispatch_max_ms": 124.54,
+        "dispatch_n": 29982,
+        "dispatch_p50_ms": 15.52,
+        "dispatch_p95_ms": 31.64,
+        "dispatch_p99_ms": 41.53,
+        "dispatch_unstarted": 0,
+        "generator_max_lag_ms": 2.51,
+        "offered_per_s": 10,
+        "request_errors": 0,
+        "tasks_per_s": 99.97
+      },
+      "valid": true
+    },
+    {
+      "rep": 3,
+      "at": "2026-12-28T21:07:49.380504Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "7.21 8.95 9.20",
+      "params": {
+        "capacity": 1,
+        "runs_per_s": 10,
+        "tasks_per_run": 10,
+        "workers": 100
+      },
+      "metrics": {
+        "achieved_per_s": 9.99999834838916,
+        "dispatch_max_ms": 331.86,
+        "dispatch_n": 29981,
+        "dispatch_p50_ms": 18.91,
+        "dispatch_p95_ms": 40.17,
+        "dispatch_p99_ms": 57.76,
+        "dispatch_unstarted": 8,
+        "generator_max_lag_ms": 7.67,
+        "offered_per_s": 10,
+        "request_errors": 0,
+        "tasks_per_s": 99.96
+      },
+      "valid": true
+    }
+  ]
+}

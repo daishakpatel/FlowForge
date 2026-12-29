@@ -1,0 +1,69 @@
+{
+  "scenario": "L6b",
+  "title": "Raft leader failover: SIGKILL the leader → the first committed write",
+  "runs": [
+    {
+      "rep": 1,
+      "at": "2026-12-28T23:37:32.475013Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "2.14 2.24 2.53",
+      "params": {
+        "election_timeout_ms": 1000,
+        "heartbeat_ms": 100,
+        "nodes": 3,
+        "trials": 20
+      },
+      "metrics": {
+        "failover_max_ms": 1867.8,
+        "failover_n": 20,
+        "failover_p50_ms": 1440.59,
+        "failover_p95_ms": 1813.04,
+        "failover_p99_ms": 1867.8,
+        "target_ms": 3000
+      },
+      "valid": true
+    },
+    {
+      "rep": 2,
+      "at": "2026-12-28T23:38:26.212182Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "1.83 2.13 2.47",
+      "params": {
+        "election_timeout_ms": 1000,
+        "heartbeat_ms": 100,
+        "nodes": 3,
+        "trials": 20
+      },
+      "metrics": {
+        "failover_max_ms": 1993.74,
+        "failover_n": 20,
+        "failover_p50_ms": 1548.55,
+        "failover_p95_ms": 1913.71,
+        "failover_p99_ms": 1993.74,
+        "target_ms": 3000
+      },
+      "valid": true
+    },
+    {
+      "rep": 3,
+      "at": "2026-12-28T23:39:18.662829Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "1.59 2.01 2.41",
+      "params": {
+        "election_timeout_ms": 1000,
+        "heartbeat_ms": 100,
+        "nodes": 3,
+        "trials": 20
+      },
+      "metrics": {
+        "failover_max_ms": 1869.68,
+        "failover_n": 20,
+        "failover_p50_ms": 1443.67,
+        "failover_p95_ms": 1861.48,
+        "failover_p99_ms": 1869.68,
+        "target_ms": 3000
+      },
+      "valid": true
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "scenario": "L8",
+  "title": "AI investigation latency, mock mode, one at a time against a failed run",
+  "runs": [
+    {
+      "rep": 1,
+      "at": "2026-12-28T23:51:05.097168Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "2.73 3.15 2.90",
+      "params": {
+        "mode": "mock",
+        "poll_ms": 50,
+        "trials": 20
+      },
+      "metrics": {
+        "investigation_max_ms": 94.63,
+        "investigation_n": 20,
+        "investigation_p50_ms": 63.4,
+        "investigation_p95_ms": 65.7,
+        "investigation_p99_ms": 94.63,
+        "investigations_failed": 0,
+        "target_ms": 5000
+      },
+      "valid": true
+    },
+    {
+      "rep": 2,
+      "at": "2026-12-28T23:51:08.884296Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "2.52 3.10 2.89",
+      "params": {
+        "mode": "mock",
+        "poll_ms": 50,
+        "trials": 20
+      },
+      "metrics": {
+        "investigation_max_ms": 95.2,
+        "investigation_n": 20,
+        "investigation_p50_ms": 63.39,
+        "investigation_p95_ms": 89.85,
+        "investigation_p99_ms": 95.2,
+        "investigations_failed": 0,
+        "target_ms": 5000
+      },
+      "valid": true
+    },
+    {
+      "rep": 3,
+      "at": "2026-12-28T23:51:12.648434Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "2.55 3.09 2.89",
+      "params": {
+        "mode": "mock",
+        "poll_ms": 50,
+        "trials": 20
+      },
+      "metrics": {
+        "investigation_max_ms": 96.2,
+        "investigation_n": 20,
+        "investigation_p50_ms": 63.28,
+        "investigation_p95_ms": 66.26,
+        "investigation_p99_ms": 96.2,
+        "investigations_failed": 0,
+        "target_ms": 5000
+      },
+      "valid": true
+    }
+  ]
+}

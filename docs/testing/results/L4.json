@@ -1,0 +1,87 @@
+{
+  "scenario": "L4",
+  "title": "Outbox→Kafka publish lag, 10-task DAG at 10 runs/s",
+  "runs": [
+    {
+      "rep": 1,
+      "at": "2026-12-28T21:32:44.956775Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "4.82 5.79 6.31",
+      "params": {
+        "runs_per_s": 10,
+        "tasks_per_run": 10,
+        "workers": 4
+      },
+      "metrics": {
+        "achieved_per_s": 9.99999862847241,
+        "clock_offset_error_ms": 0.21,
+        "clock_offset_ms": -0.55,
+        "events_per_s": 630.29,
+        "generator_max_lag_ms": 24.45,
+        "offered_per_s": 10,
+        "outbox_lag_max_ms": 634.78,
+        "outbox_lag_n": 189087,
+        "outbox_lag_p50_ms": 315.7,
+        "outbox_lag_p95_ms": 554.49,
+        "outbox_lag_p99_ms": 584.89,
+        "request_errors": 0,
+        "unpublished_after_1m": 0
+      },
+      "valid": true
+    },
+    {
+      "rep": 2,
+      "at": "2026-12-28T21:38:48.089916Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "10.53 10.10 8.16",
+      "params": {
+        "runs_per_s": 10,
+        "tasks_per_run": 10,
+        "workers": 4
+      },
+      "metrics": {
+        "achieved_per_s": 9.999940943626546,
+        "clock_offset_error_ms": 0.12,
+        "clock_offset_ms": -1.55,
+        "events_per_s": 629.18,
+        "generator_max_lag_ms": 31.52,
+        "offered_per_s": 10,
+        "outbox_lag_max_ms": 640.8,
+        "outbox_lag_n": 188755,
+        "outbox_lag_p50_ms": 311.62,
+        "outbox_lag_p95_ms": 554.31,
+        "outbox_lag_p99_ms": 583.79,
+        "request_errors": 0,
+        "unpublished_after_1m": 0
+      },
+      "valid": true
+    },
+    {
+      "rep": 3,
+      "at": "2026-12-28T21:44:51.067294Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "4.24 5.50 6.56",
+      "params": {
+        "runs_per_s": 10,
+        "tasks_per_run": 10,
+        "workers": 4
+      },
+      "metrics": {
+        "achieved_per_s": 9.99994217972321,
+        "clock_offset_error_ms": 0.21,
+        "clock_offset_ms": -1.82,
+        "events_per_s": 629.61,
+        "generator_max_lag_ms": 26.3,
+        "offered_per_s": 10,
+        "outbox_lag_max_ms": 642.15,
+        "outbox_lag_n": 188884,
+        "outbox_lag_p50_ms": 315.43,
+        "outbox_lag_p95_ms": 553.29,
+        "outbox_lag_p99_ms": 583.15,
+        "request_errors": 0,
+        "unpublished_after_1m": 0
+      },
+      "valid": true
+    }
+  ]
+}

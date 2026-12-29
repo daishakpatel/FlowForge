@@ -1,0 +1,198 @@
+{
+  "scenario": "L5a",
+  "title": "Stream: 5,000 ticks/s live into one processor (6 partitions), freshness",
+  "runs": [
+    {
+      "rep": 1,
+      "at": "2026-12-28T22:07:09.55654Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "3.35 2.94 3.35",
+      "params": {
+        "batch": 50,
+        "partitions": 6,
+        "processors": 1,
+        "stream_workers": "default",
+        "symbols": 20,
+        "ticks_per_s": 5000
+      },
+      "metrics": {
+        "achieved_per_s": 99.99971597302894,
+        "events_offered_per_s": 5000,
+        "events_per_s": 4693.33,
+        "freshness_max_ms": 143514.26,
+        "freshness_n": 1500000,
+        "freshness_p50_ms": 155.174,
+        "freshness_p95_ms": 103719.767,
+        "freshness_p95_ms_best_partition": 222.956,
+        "freshness_p95_ms_worst_partition": 137236.43899999998,
+        "freshness_p99_ms": 135241.332,
+        "generator_max_lag_ms": 32.65,
+        "offered_per_s": 100,
+        "request_errors": 0,
+        "stored_of_sent_in_window": 1,
+        "worst_partition": 5
+      },
+      "valid": true
+    },
+    {
+      "rep": 2,
+      "at": "2026-12-28T22:13:27.427869Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "2.31 2.71 3.13",
+      "params": {
+        "batch": 50,
+        "partitions": 6,
+        "processors": 1,
+        "stream_workers": "default",
+        "symbols": 20,
+        "ticks_per_s": 5000
+      },
+      "metrics": {
+        "achieved_per_s": 99.99969038290307,
+        "events_offered_per_s": 5000,
+        "events_per_s": 4680,
+        "freshness_max_ms": 146605.90300000002,
+        "freshness_n": 1500000,
+        "freshness_p50_ms": 156.774,
+        "freshness_p95_ms": 106015.06999999999,
+        "freshness_p95_ms_best_partition": 224.48399999999998,
+        "freshness_p95_ms_worst_partition": 140548.129,
+        "freshness_p99_ms": 138568.15,
+        "generator_max_lag_ms": 50.27,
+        "offered_per_s": 100,
+        "request_errors": 0,
+        "stored_of_sent_in_window": 1,
+        "worst_partition": 5
+      },
+      "valid": true
+    },
+    {
+      "rep": 3,
+      "at": "2026-12-28T22:19:45.971156Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "8.26 4.83 3.86",
+      "params": {
+        "batch": 50,
+        "partitions": 6,
+        "processors": 1,
+        "stream_workers": "default",
+        "symbols": 20,
+        "ticks_per_s": 5000
+      },
+      "metrics": {
+        "achieved_per_s": 99.9997639588905,
+        "events_offered_per_s": 5000,
+        "events_per_s": 4691.67,
+        "freshness_max_ms": 142711.227,
+        "freshness_n": 1500000,
+        "freshness_p50_ms": 160.14000000000001,
+        "freshness_p95_ms": 105691.348,
+        "freshness_p95_ms_best_partition": 227.03799999999998,
+        "freshness_p95_ms_worst_partition": 137061.227,
+        "freshness_p99_ms": 135289.029,
+        "generator_max_lag_ms": 108.32,
+        "offered_per_s": 100,
+        "request_errors": 0,
+        "stored_of_sent_in_window": 1,
+        "worst_partition": 5
+      },
+      "valid": true
+    },
+    {
+      "rep": 1,
+      "at": "2026-12-28T22:25:52.617161Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "7.19 6.81 5.19",
+      "params": {
+        "batch": 50,
+        "partitions": 6,
+        "processors": 1,
+        "stream_workers": "6",
+        "symbols": 20,
+        "ticks_per_s": 5000
+      },
+      "metrics": {
+        "achieved_per_s": 99.99982064837722,
+        "events_offered_per_s": 5000,
+        "events_per_s": 4999.67,
+        "freshness_max_ms": 915.7389999999999,
+        "freshness_n": 1500000,
+        "freshness_p50_ms": 15.037,
+        "freshness_p95_ms": 191.049,
+        "freshness_p95_ms_best_partition": 185.446,
+        "freshness_p95_ms_worst_partition": 193.48000000000002,
+        "freshness_p99_ms": 287.982,
+        "generator_max_lag_ms": 104.32,
+        "offered_per_s": 100,
+        "request_errors": 0,
+        "stored_of_sent_in_window": 1,
+        "worst_partition": 1
+      },
+      "valid": true
+    },
+    {
+      "rep": 2,
+      "at": "2026-12-28T22:31:59.471088Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "7.98 7.49 6.08",
+      "params": {
+        "batch": 50,
+        "partitions": 6,
+        "processors": 1,
+        "stream_workers": "6",
+        "symbols": 20,
+        "ticks_per_s": 5000
+      },
+      "metrics": {
+        "achieved_per_s": 99.99997870361565,
+        "events_offered_per_s": 5000,
+        "events_per_s": 4999.93,
+        "freshness_max_ms": 635.732,
+        "freshness_n": 1500000,
+        "freshness_p50_ms": 3.65,
+        "freshness_p95_ms": 157.401,
+        "freshness_p95_ms_best_partition": 154.026,
+        "freshness_p95_ms_worst_partition": 160.222,
+        "freshness_p99_ms": 241.485,
+        "generator_max_lag_ms": 110.05,
+        "offered_per_s": 100,
+        "request_errors": 0,
+        "stored_of_sent_in_window": 1,
+        "worst_partition": 1
+      },
+      "valid": true
+    },
+    {
+      "rep": 3,
+      "at": "2026-12-28T22:38:07.752236Z",
+      "commit": "1eb2d43-dirty",
+      "load_avg": "8.97 9.40 7.53",
+      "params": {
+        "batch": 50,
+        "partitions": 6,
+        "processors": 1,
+        "stream_workers": "6",
+        "symbols": 20,
+        "ticks_per_s": 5000
+      },
+      "metrics": {
+        "achieved_per_s": 99.99985373854726,
+        "events_offered_per_s": 5000,
+        "events_per_s": 4999,
+        "freshness_max_ms": 1181.233,
+        "freshness_n": 1500000,
+        "freshness_p50_ms": 7.962999999999999,
+        "freshness_p95_ms": 273.698,
+        "freshness_p95_ms_best_partition": 261.75399999999996,
+        "freshness_p95_ms_worst_partition": 284.01599999999996,
+        "freshness_p99_ms": 477.682,
+        "generator_max_lag_ms": 242.98,
+        "offered_per_s": 100,
+        "request_errors": 0,
+        "stored_of_sent_in_window": 1,
+        "worst_partition": 1
+      },
+      "valid": true
+    }
+  ]
+}
