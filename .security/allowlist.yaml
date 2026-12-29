@@ -11,3 +11,8 @@ entries:
   - {id: PYSEC-2026-4404, tool: pip-audit, package: orjson 3.13.0, reason: "no fixed release; only unused langsmith/langgraph-sdk paths import it", expires: "2027-01-12"}
   - {id: PYSEC-2026-4405, tool: pip-audit, package: orjson 3.13.0, reason: "no fixed release; only unused langsmith/langgraph-sdk paths import it", expires: "2027-01-12"}
   - {id: PYSEC-2026-4406, tool: pip-audit, package: orjson 3.13.0, reason: "no fixed release; only unused langsmith/langgraph-sdk paths import it", expires: "2027-01-12"}
+  # The same orjson advisories as trivy names them (OSV aliases: PYSEC-2026-4406, -4403, -4404),
+  # same reason and expiry (10.01).
+  - {id: CVE-2026-120506, tool: trivy, package: orjson 3.13.0, reason: "alias of PYSEC-2026-4406; no fixed release; only unused langsmith/langgraph-sdk paths import it", expires: "2027-01-12"}
+  - {id: CVE-2026-111182, tool: trivy, package: orjson 3.13.0, reason: "alias of PYSEC-2026-4403; no fixed release; only unused langsmith/langgraph-sdk paths import it", expires: "2027-01-12"}
+  - {id: CVE-2026-111186, tool: trivy, package: orjson 3.13.0, reason: "alias of PYSEC-2026-4404; no fixed release; only unused langsmith/langgraph-sdk paths import it", expires: "2027-01-12"}

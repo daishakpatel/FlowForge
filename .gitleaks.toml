@@ -16,3 +16,8 @@ paths = ['''_test\.go$''', '''(^|/)services/aiops/tests/''']
 description = "Spec prose that the generic-api-key rule reads as a key"
 regexTarget = "line"
 regexes = ['''bag-of-token hashing to 384-d''']
+
+[[allowlists]]
+description = "Compose service names in the 09.02 report (scheduler-1..3) that the generic-api-key rule reads as a key"
+regexTarget = "line"
+regexes = ['''the Raft-mode API, `scheduler-1\.\.3`''']

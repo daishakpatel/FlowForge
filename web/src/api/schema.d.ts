@@ -401,6 +401,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/api-keys/{key_id}/rotate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Replace an API key (admin); the new key is returned this once, the old one expires after the overlap
+     * @description Creates a key with the same name, role and expiry and makes the old key expire after `overlap_seconds` (default 3600; 0 ends it at once), in one transaction (09.01). Only an active key can be rotated. Other API instances see the old key's new expiry within the 30 s key cache.
+     */
+    post: operations["rotateAPIKey"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workers": {
     parameters: {
       query?: never;
@@ -1436,6 +1456,11 @@ export interface components {
       expires_at?: string;
       /** Format: date-time */
       revoked_at?: string;
+      /**
+       * Format: date-time
+       * @description Last successful authentication, to about a minute (09.01).
+       */
+      last_used_at?: string;
     };
     CreatedAPIKey: {
       id: string;
@@ -1452,6 +1477,10 @@ export interface components {
     APIKeyList: {
       items: components["schemas"]["APIKey"][];
       next_cursor: components["schemas"]["NextCursor"];
+    };
+    RotateAPIKeyRequest: {
+      /** @description How long the old key keeps working; default 3600. */
+      overlap_seconds?: number;
     };
     CreateAPIKeyRequest: {
       name: string;
@@ -2677,6 +2706,40 @@ export interface operations {
         };
         content?: never;
       };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+      429: components["responses"]["RateLimited"];
+      default: components["responses"]["Error"];
+    };
+  };
+  rotateAPIKey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["RotateAPIKeyRequest"];
+      };
+    };
+    responses: {
+      /** @description The replacement. `key` is shown only in this response. */
+      201: {
+        headers: {
+          Location: components["headers"]["Location"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreatedAPIKey"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];

@@ -216,7 +216,9 @@ async def test_finish_refuses_a_status_that_is_not_final() -> None:
         await store.finish("inv_x", "running", {}, [])
 
 
-async def test_a_shutdown_mid_investigation_leaves_it_running_for_the_next_start(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_shutdown_mid_investigation_leaves_it_running_for_the_next_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Task 09.04 §S6: on SIGTERM the lifespan's runner.aclose cancels an investigation in flight; the
     store keeps it running (never failed or lost) and the next start resumes it to completion."""
     w = await _world()
