@@ -4,7 +4,7 @@
 {"query": "raft has no quorum and KV writes fail with NO_QUORUM", "doc_id": "incident-raft-quorum-loss"}
 {"query": "market data is stale: freshness keeps rising while the market is open", "doc_id": "incident-stale-market-data"}
 {"query": "spike of ticks rejected to market.invalid with reason schema_invalid", "doc_id": "incident-dlq-spike"}
-{"query": "postgres latency is high and the connection pool is exhausted", "doc_id": "incident-db-latency"}
+{"query": "postgres latency is high and the connection pool is exhausted", "doc_id": "incident-db-latency", "also": ["runbook-database"]}
 {"query": "the outbox backlog and its oldest age keep rising while kafka is down", "doc_id": "incident-outbox-backlog"}
 {"query": "how do I replay a range of market ticks to rebuild aggregates", "doc_id": "incident-replay-procedure"}
 {"query": "how is the retry delay computed for exponential backoff with jitter", "doc_id": "incident-task-retry-policy", "section": "How retries work"}

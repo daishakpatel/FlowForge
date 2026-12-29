@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 
 	"github.com/daishakpatel/flowforge/internal/stream/domain"
@@ -73,5 +74,24 @@ func TestSum_IgnoresOrderAndCatchesAnyChange(t *testing.T) {
 	}
 	if len(sum) != 64 {
 		t.Errorf("digest %q; want 64 hex characters", sum)
+	}
+}
+
+// TestToDecimal_ReadsStoredNumericsExactly (05.10, 10.01): a stored NUMERIC becomes the same exact
+// decimal; NULL and NaN fail rather than read as zero, so a digest never hides a broken window.
+func TestToDecimal_ReadsStoredNumericsExactly(t *testing.T) {
+	t.Parallel()
+	var n pgtype.Numeric
+	if err := n.Scan("187.0425"); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := toDecimal(n); err != nil || !d.Equal(decimal.RequireFromString("187.0425")) {
+		t.Errorf("toDecimal(187.0425) = %v, %v", d, err)
+	}
+	if _, err := toDecimal(pgtype.Numeric{}); err == nil {
+		t.Error("NULL read as a number")
+	}
+	if _, err := toDecimal(pgtype.Numeric{NaN: true, Valid: true}); err == nil {
+		t.Error("NaN read as a number")
 	}
 }

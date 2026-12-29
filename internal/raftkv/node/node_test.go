@@ -214,6 +214,10 @@ func TestNode_BootstrapIsIdenticalOnEveryNode(t *testing.T) {
 
 func TestNode_ConfChangePathIsWired(t *testing.T) {
 	s := startSingle(t, storage.NewMem(), nil)
+	// A new leader ignores a conf change until it has applied its own first entry (etcd raft's
+	// pendingConfIndex); startSingle returns at election, so apply one first. Without it the change
+	// was dropped now and then on CI (10.01).
+	propose(t, s.n, "before")
 	cc := &pb.ConfChange{Type: pb.ConfChangeAddLearnerNode.Enum(), NodeId: proto.Uint64(9)}
 	if err := s.n.proposeConfChange(cc); err != nil {
 		t.Fatal(err)

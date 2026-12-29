@@ -122,7 +122,7 @@ async def test_recall_at_3_on_pgvector(store: PGKBStore) -> None:
         top = await retriever.ainvoke(p["query"])
         want = p.get("section")
         if not any(
-            d.metadata["doc_id"] == p["doc_id"]
+            d.metadata["doc_id"] in {p["doc_id"], *p.get("also", [])}
             and (want is None or d.metadata["section"] == want or d.metadata["section"].startswith(want + " > "))
             for d in top
         ):

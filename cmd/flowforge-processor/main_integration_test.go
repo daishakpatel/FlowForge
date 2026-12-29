@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -63,7 +64,9 @@ func newRig(t *testing.T, group string, n int, extraEnv ...string) *rig {
 		t.Fatal(err)
 	}
 	t.Cleanup(adm.Close)
-	for _, topic := range []string{"market.ticks", "market.invalid"} { // the command's fixed 00E topics
+	// The command's fixed 00E topics. Without market.aggregates every aggregation cycle waited out
+	// its 10 s publish timeout, which made the kill test miss its deadline on CI (10.01).
+	for _, topic := range []string{"market.ticks", "market.invalid", "market.aggregates"} {
 		resp, err := adm.CreateTopic(t.Context(), 3, 1, nil, topic)
 		if err == nil {
 			err = resp.Err
@@ -135,11 +138,24 @@ func (r *rig) publish() {
 	}
 }
 
+// syncBuffer is the child's output: a failing test prints it while the child still writes (10.01).
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+func (s *syncBuffer) String() string { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
+
 // start runs the processor as a child process (this test binary, re-executed).
-func (r *rig) start() (*exec.Cmd, *bytes.Buffer) {
+func (r *rig) start() (*exec.Cmd, *syncBuffer) {
 	r.t.Helper()
 	cmd := exec.CommandContext(context.WithoutCancel(r.t.Context()), os.Args[0], "-test.run=^$") // #nosec G204 G702 -- this test binary, re-executed
-	var out bytes.Buffer
+	var out syncBuffer
 	cmd.Env, cmd.Stdout, cmd.Stderr = r.env, &out, &out
 	if err := cmd.Start(); err != nil {
 		r.t.Fatal(err)
@@ -182,7 +198,7 @@ func (r *rig) complete() {
 // A 6 s session timeout lets the group drop each dead member quickly.
 func TestRun_KillNineTwentyTimesThenRestart(t *testing.T) {
 	r := newRig(t, "kill", 100_000, "FF_STREAM_SESSION_TIMEOUT=6s")
-	var logs []*bytes.Buffer
+	var logs []*syncBuffer
 	defer func() {
 		if t.Failed() && len(logs) > 0 {
 			t.Logf("last run:\n%s", logs[len(logs)-1])

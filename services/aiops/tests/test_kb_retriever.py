@@ -3,6 +3,7 @@ with HashEmbedding over the checked-in corpus (kb/)."""
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from langchain_core.retrievers import BaseRetriever
@@ -147,8 +148,14 @@ def test_the_sync_interface_points_to_ainvoke(store: MemoryKBStore) -> None:
         _retriever(store).invoke("lag")
 
 
-def _seed() -> list[dict[str, str]]:
+def _seed() -> list[dict[str, Any]]:
     return [json.loads(line) for line in SEED.read_text().splitlines() if line.strip()]
+
+
+def wanted(pair: dict[str, Any]) -> set[str]:
+    """The documents that answer a seed query: its doc_id, and in `also` any added later that answer it
+    as well (08.03 made docs/runbooks/database.md the true runbook beside the incident note; 10.01)."""
+    return {pair["doc_id"], *pair.get("also", [])}
 
 
 def test_the_seed_set_has_at_least_20_pairs_naming_real_documents() -> None:
@@ -156,8 +163,8 @@ def test_the_seed_set_has_at_least_20_pairs_naming_real_documents() -> None:
     pairs = _seed()
     assert len(pairs) >= 20
     for p in pairs:
-        assert p.keys() <= {"query", "doc_id", "section"}, p
-        assert p["doc_id"] in corpus, p
+        assert p.keys() <= {"query", "doc_id", "section", "also"}, p
+        assert wanted(p) <= corpus.keys(), p
         if "section" in p:
             assert p["section"] in {c.section for c in chunk_document(corpus[p["doc_id"]])}, p
 
@@ -167,7 +174,7 @@ def test_the_corpus_has_at_least_12_incident_runbooks() -> None:
     assert len(incidents) >= 12
 
 
-def _in_section(section: str, pair: dict[str, str]) -> bool:
+def _in_section(section: str, pair: dict[str, Any]) -> bool:
     """A hit is in the expected section, or in one of its subsections."""
     want = pair.get("section")
     return want is None or section == want or section.startswith(want + " > ")
@@ -181,7 +188,7 @@ async def test_recall_at_3_on_the_seed_set() -> None:
     pairs = _seed()
     for p in pairs:
         top = await retriever.ainvoke(p["query"])
-        if not any(d.metadata["doc_id"] == p["doc_id"] and _in_section(d.metadata["section"], p) for d in top):
+        if not any(d.metadata["doc_id"] in wanted(p) and _in_section(d.metadata["section"], p) for d in top):
             misses.append((p["query"], [(d.metadata["doc_id"], d.metadata["section"]) for d in top]))
     recall = 1 - len(misses) / len(pairs)
     assert recall >= RECALL_THRESHOLD, f"recall@3 = {recall:.2f}; misses: {misses}"

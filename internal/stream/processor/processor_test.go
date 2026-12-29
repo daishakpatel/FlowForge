@@ -47,6 +47,7 @@ type fakeConsumer struct {
 	offsets map[int32]int64 // committed next offsets
 	before  func(batch int) // runs before handing out batch i (0-based), if set
 	polled  int
+	idle    bool // every batch handed out and Poll called again: the fetch handed the last one on
 	pauses  int
 	resumes int
 }
@@ -64,6 +65,7 @@ func (f *fakeConsumer) Poll(ctx context.Context, _ int) ([]*kgo.Record, error) {
 		}
 		return b, nil
 	}
+	f.idle = true
 	f.mu.Unlock()
 	<-ctx.Done()
 	return nil, nil
@@ -416,6 +418,25 @@ func TestDecode_NormalizesTimesAndKeepsExactPrices(t *testing.T) {
 	}
 }
 
+// TestDecode_ToleratesUnknownOptionalFields (FR-KAFKA-02, 10.01): a newer producer that adds
+// optional fields, to the envelope or the payload, at the same event_version, is still read
+// (docs/architecture/event-schemas.md): forward compatibility, not a DLQ.
+func TestDecode_ToleratesUnknownOptionalFields(t *testing.T) {
+	t.Parallel()
+	reg, err := events.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 11, 2, 14, 29, 0, 0, time.UTC)
+	v := string(tickValue("e1", "ACME", "101.5", at, 1))
+	v = strings.Replace(v, `"producer":"p",`, `"producer":"p","schema_hint":"v1.1",`, 1)
+	v = strings.Replace(v, `"sequence":1}`, `"sequence":1,"exchange":"XNAS","conditions":["regular"]}`, 1)
+	tk, reason, detail := processor.Decode(reg, []byte(v), now)
+	if reason != domain.ReasonNone || tk.EventID != "e1" || tk.Price.String() != "101.5" {
+		t.Fatalf("a tick with unknown optional fields: %+v, %s %q; want it accepted", tk, reason, detail)
+	}
+}
+
 // TestDecode_RejectsWhatTheDatabaseCannotStore (05.04 review): a NUL in a text field, or a price
 // beyond numeric's range, would fail every INSERT and stall the partition; they go to the DLQ.
 func TestDecode_RejectsWhatTheDatabaseCannotStore(t *testing.T) {
@@ -656,7 +677,10 @@ func TestPipeline_ShutdownDrainsAndCommits(t *testing.T) {
 	h := newHarness(t, manyBatches(10)...)
 	h.store.gate = make(chan struct{})
 	_, stop := h.startRun(t, baseConfig())
-	tc.WaitFor(t, func() bool { h.cons.mu.Lock(); defer h.cons.mu.Unlock(); return h.cons.polled == 10 }, 10*time.Second)
+	// Stop once the fetch has handed all 10 on (it polls again only then), not once the 10th is
+	// polled: the pipeline holds exactly 10 here, and a stop while the 10th still waits for room
+	// abandons it, correctly (it is read again), which failed this test on loaded CI (10.01).
+	tc.WaitFor(t, func() bool { h.cons.mu.Lock(); defer h.cons.mu.Unlock(); return h.cons.idle }, 10*time.Second)
 	stopped := make(chan error, 1)
 	go func() { stopped <- stop() }()
 	close(h.store.gate) // the database answers again while the shutdown drains
