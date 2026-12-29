@@ -1,0 +1,33 @@
+# FlowForge on Kubernetes (task 09.06): the production-style base, the Compose `full` topology as
+# Deployments, a StatefulSet and Jobs. Deploy an overlay, not this directory: overlays/dev (kind, with
+# dev-only Postgres and Kafka) or overlays/prod-example (TLS, external Postgres and Kafka, ingress).
+# The base names Secrets it does not create (secrets.template.yaml lists them). Guide:
+# docs/guides/kubernetes.md. Validate: make k8s-validate.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: flowforge
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: flowforge
+    includeTemplates: true
+
+resources:
+  - common.yaml
+  - raft.yaml
+  - api.yaml
+  - scheduler.yaml
+  - worker.yaml
+  - processor.yaml
+  - ai-ops.yaml
+  - web.yaml
+  - jobs.yaml
+  - network-policies.yaml
+
+configMapGenerator:
+  # A copy of deploy/kafka/topics.yaml (kustomize reads no file above this directory);
+  # make k8s-validate fails when the two differ.
+  - name: kafka-topics
+    files:
+      - topics.yaml=config/topics.yaml

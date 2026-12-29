@@ -1,0 +1,158 @@
+# One-shot Jobs, as Compose's flowforge-migrate, flowforge-migrate-md, kafka-topics and ai-init. Each is
+# idempotent: running it again changes nothing. The services do not wait for them; they fail /readyz
+# (or restart) until the schema or topic exists. A finished Job is deleted after 10 minutes, so a later
+# `kubectl apply` creates it again and an upgrade's new image runs its migrations; delete a finished
+# Job by hand to re-apply sooner (a Job's pod template cannot be changed in place).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: flowforge-migrate
+  labels: {app.kubernetes.io/name: flowforge-migrate, app.kubernetes.io/component: migration}
+spec:
+  backoffLimit: 20
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: flowforge-migrate, app.kubernetes.io/component: migration}
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: flowforge
+      automountServiceAccountToken: false
+      securityContext: &go-pod-security
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: migrate
+          image: flowforge-migrate:dev
+          imagePullPolicy: IfNotPresent
+          args: ["up"]
+          envFrom:
+            - configMapRef: {name: flowforge-config}
+            - secretRef: {name: migrate-secrets} # FF_PG_DSN, FF_MD_PG_DSN
+          resources: &job-resources
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 128Mi}
+          securityContext: &container-security
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: flowforge-migrate-md
+  labels: {app.kubernetes.io/name: flowforge-migrate-md, app.kubernetes.io/component: migration}
+spec:
+  backoffLimit: 20
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: flowforge-migrate-md, app.kubernetes.io/component: migration}
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: flowforge
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: migrate
+          image: flowforge-migrate:dev
+          imagePullPolicy: IfNotPresent
+          args: ["--db", "marketdata", "up"]
+          envFrom:
+            - configMapRef: {name: flowforge-config}
+            - secretRef: {name: migrate-secrets}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+# The topics of deploy/kafka/topics.yaml (topics are never auto-created, ADR-010).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-topics
+  labels: {app.kubernetes.io/name: kafka-topics, app.kubernetes.io/component: migration}
+spec:
+  backoffLimit: 20
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: kafka-topics, app.kubernetes.io/component: migration}
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: flowforge
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: topics
+          image: flowforgectl:dev
+          imagePullPolicy: IfNotPresent
+          args: ["topics", "ensure", "-f", "/srv/flowforge/topics.yaml"]
+          envFrom:
+            - configMapRef: {name: flowforge-config} # FF_KAFKA_BROKERS
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: topics, mountPath: /srv/flowforge, readOnly: true}
+      volumes:
+        - name: topics
+          configMap: {name: kafka-topics}
+---
+# The aiops database schema (alembic). Compose's ai-init also syncs the knowledge base, which is not in
+# the image; the guide shows how to sync one.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ai-migrate
+  labels: {app.kubernetes.io/name: ai-migrate, app.kubernetes.io/component: migration}
+spec:
+  backoffLimit: 20
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: ai-migrate, app.kubernetes.io/component: migration}
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: flowforge
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: migrate
+          image: flowforge-aiops:dev
+          imagePullPolicy: IfNotPresent
+          command: ["alembic", "upgrade", "head"]
+          envFrom:
+            - secretRef: {name: ai-ops-secrets} # AI_DB_URL
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}

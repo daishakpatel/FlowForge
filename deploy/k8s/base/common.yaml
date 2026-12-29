@@ -1,0 +1,43 @@
+# The namespace, the pods' service account and the settings every FlowForge service shares.
+# Pod Security "restricted": every pod runs non-root, with no privilege escalation, no capabilities
+# and the runtime's seccomp profile (overlays/dev lowers it for its dev-only Postgres and Kafka).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: flowforge
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    # Also warn on Deployments, StatefulSets and Jobs (enforce checks only Pods): a dry-run reports
+    # a workload that breaks the profile before any of its pods is refused.
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest
+---
+# No FlowForge service calls the Kubernetes API: no token is mounted.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: flowforge
+automountServiceAccountToken: false
+---
+# Non-secret settings, read through envFrom (docs/configuration.md). A service ignores the ones it
+# does not use. Secrets (DSNs, keys, tokens) are in one Secret per service: secrets.template.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flowforge-config
+data:
+  FF_ENV: prod
+  FF_LOG_FORMAT: json
+  # Leadership through the Raft StatefulSet (ADR-003); the headless Service gives each node a stable name.
+  FF_COORDINATION: raft
+  FF_RAFT_ENDPOINTS: raft-0.raft:7000,raft-1.raft:7000,raft-2.raft:7000
+  # A takeover takes about TTL + renew: 6s/2s keeps it under the 10 s target (as in Compose).
+  FF_LEADER_TTL: 6s
+  FF_LEADER_RENEW: 2s
+  # The overlay points this at the real brokers.
+  FF_KAFKA_BROKERS: kafka:9092
+  FF_API_GRPC_TARGET: flowforge-api:9090
+  FF_PROCESSOR_STATS_URL: http://processor:8085/stats
+  FF_PROCESSOR_READY_URL: http://processor:8085/readyz
+  FF_AI_URL: http://ai-ops:8000

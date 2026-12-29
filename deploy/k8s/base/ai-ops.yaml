@@ -1,0 +1,63 @@
+# The AI Operations Copilot (06.x, ADR-016) in mock mode: no model keys, no calls to a model provider
+# (AI_MODE=live needs the provider settings of docs/architecture/ai-service.md). Its schema comes from
+# the ai-migrate Job (jobs.yaml). The image does not carry the knowledge base: see the guide.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-ops
+  labels: {app.kubernetes.io/name: ai-ops}
+spec:
+  selector: {app.kubernetes.io/name: ai-ops}
+  ports:
+    - {name: http, port: 8000, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-ops
+  labels: {app.kubernetes.io/name: ai-ops}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: ai-ops}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: ai-ops}
+    spec:
+      serviceAccountName: flowforge
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: ai-ops
+          image: flowforge-aiops:dev
+          imagePullPolicy: IfNotPresent
+          command: ["uvicorn", "--factory", "aiops.api.main:build", "--host", "0.0.0.0", "--port", "8000"]
+          envFrom:
+            # AI_DB_URL, AI_FLOWFORGE_TOKEN (an ai-readonly key), FF_AI_SERVICE_KEY (the API's and the
+            # workers' FF_AI_TOKEN)
+            - secretRef: {name: ai-ops-secrets}
+          env:
+            - {name: AI_MODE, value: mock}
+            - {name: AI_FLOWFORGE_URL, value: "http://flowforge-api:8080"}
+          ports:
+            - {name: http, containerPort: 8000}
+          # /readyz: the database answers SELECT 1 within 2 s.
+          startupProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 2, failureThreshold: 90}
+          livenessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 3}
+          readinessProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 5, timeoutSeconds: 4, failureThreshold: 2}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}

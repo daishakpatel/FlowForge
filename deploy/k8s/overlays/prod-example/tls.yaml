@@ -1,0 +1,141 @@
+# TLS as docs/security/hardening.md and docker-compose.secure.yml set it: each service mounts its own
+# certificate Secret (keys tls.crt, tls.key, ca.crt: what cert-manager writes) at /etc/flowforge/tls.
+# mTLS on the Raft ports and the workers' gRPC; HTTPS on the REST API (no client certificate, so the
+# kubelet's HTTPS probes work) and on ai-ops (client certificate required, so its probes present one).
+# The certificates' names are in the guide.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: raft}
+spec:
+  template:
+    spec:
+      containers:
+        - name: raft
+          env:
+            - {name: FF_TLS_CERT, value: /etc/flowforge/tls/tls.crt}
+            - {name: FF_TLS_KEY, value: /etc/flowforge/tls/tls.key}
+            - {name: FF_TLS_CA, value: /etc/flowforge/tls/ca.crt}
+            - {name: FF_TLS_CLIENT_AUTH, value: require}
+          volumeMounts:
+            - {name: tls, mountPath: /etc/flowforge/tls, readOnly: true}
+      volumes:
+        - name: tls
+          secret: {secretName: raft-tls}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: flowforge-api}
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          env:
+            - {name: FF_TLS_CERT, value: /etc/flowforge/tls/tls.crt}
+            - {name: FF_TLS_KEY, value: /etc/flowforge/tls/tls.key}
+            - {name: FF_TLS_CA, value: /etc/flowforge/tls/ca.crt}
+            - {name: FF_TLS_CLIENT_AUTH, value: require}
+          # The REST port, /healthz and /readyz included, is HTTPS.
+          startupProbe: {httpGet: {scheme: HTTPS}}
+          livenessProbe: {httpGet: {scheme: HTTPS}}
+          readinessProbe: {httpGet: {scheme: HTTPS}}
+          volumeMounts:
+            - {name: tls, mountPath: /etc/flowforge/tls, readOnly: true}
+      volumes:
+        - name: tls
+          secret: {secretName: api-tls}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: scheduler}
+spec:
+  template:
+    spec:
+      containers:
+        - name: scheduler
+          env:
+            - {name: FF_TLS_CERT, value: /etc/flowforge/tls/tls.crt}
+            - {name: FF_TLS_KEY, value: /etc/flowforge/tls/tls.key}
+            - {name: FF_TLS_CA, value: /etc/flowforge/tls/ca.crt}
+          volumeMounts:
+            - {name: tls, mountPath: /etc/flowforge/tls, readOnly: true}
+      volumes:
+        - name: tls
+          secret: {secretName: scheduler-tls}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: worker}
+spec:
+  template:
+    spec:
+      containers:
+        - name: worker
+          env:
+            - {name: FF_TLS_CERT, value: /etc/flowforge/tls/tls.crt}
+            - {name: FF_TLS_KEY, value: /etc/flowforge/tls/tls.key}
+            - {name: FF_TLS_CA, value: /etc/flowforge/tls/ca.crt}
+          volumeMounts:
+            - {name: tls, mountPath: /etc/flowforge/tls, readOnly: true}
+      volumes:
+        - name: tls
+          secret: {secretName: worker-tls}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ai-ops}
+spec:
+  template:
+    spec:
+      containers:
+        - name: ai-ops
+          env:
+            - {name: AI_FLOWFORGE_URL, value: "https://flowforge-api:8080"}
+            - {name: AI_FLOWFORGE_CA, value: /etc/flowforge/tls/ca.crt}
+            - {name: UVICORN_SSL_CERTFILE, value: /etc/flowforge/tls/tls.crt}
+            - {name: UVICORN_SSL_KEYFILE, value: /etc/flowforge/tls/tls.key}
+            - {name: UVICORN_SSL_CA_CERTS, value: /etc/flowforge/tls/ca.crt}
+            - {name: UVICORN_SSL_CERT_REQS, value: "2"}
+          # ai-ops requires a client certificate, which a kubelet HTTP probe cannot present: the probes
+          # call it with its own (the certificate needs the clientAuth usage too).
+          startupProbe:
+            httpGet: null
+            exec:
+              command:
+                - python
+                - -c
+                - "import ssl, sys, urllib.request as u; c = ssl.create_default_context(cafile='/etc/flowforge/tls/ca.crt'); c.check_hostname = False; c.load_cert_chain('/etc/flowforge/tls/tls.crt', '/etc/flowforge/tls/tls.key'); sys.exit(0 if u.urlopen('https://127.0.0.1:8000/healthz', context=c, timeout=3).status == 200 else 1)"
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: null
+            exec:
+              command:
+                - python
+                - -c
+                - "import ssl, sys, urllib.request as u; c = ssl.create_default_context(cafile='/etc/flowforge/tls/ca.crt'); c.check_hostname = False; c.load_cert_chain('/etc/flowforge/tls/tls.crt', '/etc/flowforge/tls/tls.key'); sys.exit(0 if u.urlopen('https://127.0.0.1:8000/healthz', context=c, timeout=3).status == 200 else 1)"
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet: null
+            exec:
+              command:
+                - python
+                - -c
+                - "import ssl, sys, urllib.request as u; c = ssl.create_default_context(cafile='/etc/flowforge/tls/ca.crt'); c.check_hostname = False; c.load_cert_chain('/etc/flowforge/tls/tls.crt', '/etc/flowforge/tls/tls.key'); sys.exit(0 if u.urlopen('https://127.0.0.1:8000/readyz', context=c, timeout=3).status == 200 else 1)"
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: tls, mountPath: /etc/flowforge/tls, readOnly: true}
+      volumes:
+        - name: tls
+          secret: {secretName: ai-ops-tls}
+---
+# The dashboard proxies to the HTTPS API.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web}
+spec:
+  template:
+    spec:
+      containers:
+        - name: web
+          env:
+            - {name: FF_WEB_API_UPSTREAM, value: "https://flowforge-api.flowforge.svc.cluster.local:8080"}

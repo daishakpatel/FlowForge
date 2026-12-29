@@ -1,0 +1,66 @@
+# The dashboard (which proxies /api) and the REST API for CLI and API clients, through an
+# ingress-nginx controller in namespace ingress-nginx, with certificates from cert-manager. The API's
+# own listener is HTTPS (tls.yaml): the controller re-encrypts to it.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: flowforge
+  annotations:
+    cert-manager.io/cluster-issuer: example-issuer
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [flowforge.example.com]
+      secretName: flowforge-ingress-tls
+  rules:
+    - host: flowforge.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port: {name: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: flowforge-api
+  annotations:
+    cert-manager.io/cluster-issuer: example-issuer
+    nginx.ingress.kubernetes.io/backend-protocol: HTTPS
+    # The SSE stream (/api/v1/events/stream) stays open; the API sends a keep-alive every 15 s.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [api.flowforge.example.com]
+      secretName: flowforge-api-ingress-tls
+  rules:
+    - host: api.flowforge.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: flowforge-api
+                port: {name: http}
+---
+# The base denies ingress by default: let the controller reach the dashboard and the REST API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ingress-controller
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [web, flowforge-api]}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ingress-nginx}
+      ports:
+        - {protocol: TCP, port: 8080}

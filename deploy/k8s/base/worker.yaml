@@ -1,0 +1,73 @@
+# Workers: pull tasks over gRPC from flowforge-api and run every task type (the market-data handlers
+# need Kafka and TimescaleDB, AI_INVESTIGATION needs ai-ops). Scaled by the HorizontalPodAutoscaler.
+# FF_WORKER_TOKEN is a worker-role API key that only the running API can issue, so it lives in its own
+# Secret, worker-token, created after the first start (docs/guides/kubernetes.md); until then the pods
+# wait in CreateContainerConfigError.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  labels: {app.kubernetes.io/name: worker}
+spec:
+  # No replicas: the HorizontalPodAutoscaler below sets them.
+  strategy:
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector:
+    matchLabels: {app.kubernetes.io/name: worker}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: worker}
+    spec:
+      serviceAccountName: flowforge
+      automountServiceAccountToken: false
+      # Above FF_WORKER_SHUTDOWN_GRACE (30s): a drained worker finishes its running tasks first.
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: worker
+          image: flowforge-worker:dev
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: {name: flowforge-config}
+            - secretRef: {name: worker-secrets} # FF_MD_PG_DSN, FF_AI_TOKEN
+          env:
+            - name: FF_WORKER_ID
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - {name: FF_WORKER_QUEUES, value: default}
+            - {name: FF_WORKER_CAPACITY, value: "4"}
+            - name: FF_WORKER_TOKEN
+              valueFrom: {secretKeyRef: {name: worker-token, key: FF_WORKER_TOKEN}}
+          ports:
+            - {name: http-ops, containerPort: 8082}
+          startupProbe: {httpGet: {path: /healthz, port: http-ops}, periodSeconds: 2, failureThreshold: 60}
+          livenessProbe: {httpGet: {path: /healthz, port: http-ops}, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 3}
+          readinessProbe: {httpGet: {path: /readyz, port: http-ops}, periodSeconds: 5, timeoutSeconds: 6, failureThreshold: 2}
+          resources:
+            requests: {cpu: 250m, memory: 128Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: worker
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: worker}
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}

@@ -1,0 +1,93 @@
+# The REST API and the workers' gRPC API (flowforge-api). Stateless: a Deployment whose size the
+# HorizontalPodAutoscaler owns. The Service keeps the Compose name, which the workers
+# (FF_API_GRPC_TARGET), ai-ops (AI_FLOWFORGE_URL) and the dashboard's proxy use.
+apiVersion: v1
+kind: Service
+metadata:
+  name: flowforge-api
+  labels: {app.kubernetes.io/name: flowforge-api}
+spec:
+  selector: {app.kubernetes.io/name: flowforge-api}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+    - {name: grpc, port: 9090, targetPort: grpc}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flowforge-api
+  labels: {app.kubernetes.io/name: flowforge-api}
+spec:
+  # No replicas: the HorizontalPodAutoscaler below sets them.
+  strategy:
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector:
+    matchLabels: {app.kubernetes.io/name: flowforge-api}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: flowforge-api}
+    spec:
+      serviceAccountName: flowforge
+      automountServiceAccountToken: false
+      # FF_API_SHUTDOWN_DELAY (5s), then the HTTP drain (30s), then the gRPC drain (30s), one after
+      # the other in cmd/flowforge-api: 65s at worst, inside this.
+      terminationGracePeriodSeconds: 70
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: api
+          image: flowforge-api:dev
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: {name: flowforge-config}
+            # FF_PG_DSN, FF_MD_PG_DSN, FF_ADMIN_BOOTSTRAP_KEY, FF_AI_TOKEN
+            - secretRef: {name: api-secrets}
+          env:
+            # After SIGTERM /readyz fails this long while requests are still served, so the pod
+            # leaves the Service's endpoints before its listener closes.
+            - {name: FF_API_SHUTDOWN_DELAY, value: 5s}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: grpc, containerPort: 9090}
+          # /readyz checks Postgres and the schema version; the API does not start on an old schema,
+          # so it waits here (restarting) until the flowforge-migrate Job has run.
+          startupProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 2, failureThreshold: 60}
+          livenessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 3}
+          readinessProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 5, timeoutSeconds: 6, failureThreshold: 2}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: flowforge-api
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: flowforge-api}
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: flowforge-api
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: flowforge-api}

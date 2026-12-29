@@ -1,0 +1,51 @@
+# An EXAMPLE production overlay: copy it and replace every example.com / example.internal name, the
+# registry and the versions. FF_ENV=prod (the base's), so the services refuse dev keys, plaintext
+# internal gRPC and DSNs without TLS (docs/security/hardening.md): tls.yaml mounts one certificate per
+# service; Postgres and Kafka are external (managed, or run by an operator such as CloudNativePG or
+# Strimzi); the Secrets of ../../base/secrets.template.yaml are created outside this repository.
+# Guide: docs/guides/kubernetes.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# The base's namespace again: an overlay's own resources (its Secrets, dependencies, ingress) get only
+# the namespace of the kustomization that lists them.
+namespace: flowforge
+
+resources:
+  - ../../base
+  - ingress.yaml
+
+# Your registry and release; pin each by digest (`digest: sha256:...`) for a real release.
+images:
+  - {name: flowforge-api, newName: registry.example.com/flowforge/flowforge-api, newTag: "1.0.0"}
+  - {name: flowforge-scheduler, newName: registry.example.com/flowforge/flowforge-scheduler, newTag: "1.0.0"}
+  - {name: flowforge-worker, newName: registry.example.com/flowforge/flowforge-worker, newTag: "1.0.0"}
+  - {name: flowforge-processor, newName: registry.example.com/flowforge/flowforge-processor, newTag: "1.0.0"}
+  - {name: flowforge-raft, newName: registry.example.com/flowforge/flowforge-raft, newTag: "1.0.0"}
+  - {name: flowforge-migrate, newName: registry.example.com/flowforge/flowforge-migrate, newTag: "1.0.0"}
+  - {name: flowforgectl, newName: registry.example.com/flowforge/flowforgectl, newTag: "1.0.0"}
+  - {name: flowforge-aiops, newName: registry.example.com/flowforge/flowforge-aiops, newTag: "1.0.0"}
+  - {name: flowforge-web, newName: registry.example.com/flowforge/flowforge-web, newTag: "1.0.0"}
+
+patches:
+  - path: tls.yaml
+  - path: placement.yaml
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata: {name: flowforge-config}
+      data:
+        # The external brokers (TLS or SASL: FF_KAFKA_SECURITY_PROTOCOL and friends, docs/configuration.md).
+        FF_KAFKA_BROKERS: kafka-0.kafka.example.internal:9093,kafka-1.kafka.example.internal:9093,kafka-2.kafka.example.internal:9093
+        # Workers and the API call ai-ops over HTTPS with their client certificates.
+        FF_AI_URL: https://ai-ops:8000
+  - patch: |-
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata: {name: flowforge-api}
+      spec: {minReplicas: 3, maxReplicas: 10}
+  - patch: |-
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata: {name: worker}
+      spec: {minReplicas: 4, maxReplicas: 20}

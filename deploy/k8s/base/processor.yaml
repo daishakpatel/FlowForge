@@ -1,0 +1,59 @@
+# The stream processor (05.x, ADR-012): market.ticks from Kafka into TimescaleDB as consumer group
+# FF_STREAM_GROUP. One replica, as in Compose; the Service is the name the API (FF_PROCESSOR_STATS_URL)
+# and the ENSURE_PROCESSOR task (FF_PROCESSOR_READY_URL) call.
+apiVersion: v1
+kind: Service
+metadata:
+  name: processor
+  labels: {app.kubernetes.io/name: processor}
+spec:
+  selector: {app.kubernetes.io/name: processor}
+  ports:
+    - {name: http-ops, port: 8085, targetPort: http-ops}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: processor
+  labels: {app.kubernetes.io/name: processor}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: processor}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: processor}
+    spec:
+      serviceAccountName: flowforge
+      automountServiceAccountToken: false
+      # Above FF_SHUTDOWN_TIMEOUT (30s): the open windows are flushed and offsets committed first.
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: processor
+          image: flowforge-processor:dev
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: {name: flowforge-config}
+            - secretRef: {name: processor-secrets} # FF_MD_PG_DSN
+          ports:
+            - {name: http-ops, containerPort: 8085}
+          # /readyz pings TimescaleDB.
+          startupProbe: {httpGet: {path: /healthz, port: http-ops}, periodSeconds: 2, failureThreshold: 60}
+          livenessProbe: {httpGet: {path: /healthz, port: http-ops}, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 3}
+          readinessProbe: {httpGet: {path: /readyz, port: http-ops}, periodSeconds: 5, timeoutSeconds: 6, failureThreshold: 2}
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: "2", memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
