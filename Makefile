@@ -33,7 +33,7 @@ STACK_COMPOSE         := docker compose $(addprefix --profile ,$(STACK))
 ALL_COMPOSE           := docker compose --profile '*'
 KAFKA_TOPICS_FILE     ?= deploy/kafka/topics.yaml
 
-.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai test-e2e-ui lint lint-selftest test-fault-raft test-fault-streaming test-chaos chaos-smoke chaos-soak fault-report fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline web-install web-lint web-test web-build web-dev web-api web-api-check web-e2e clean dev-up dev-down dev-reset stack-up stack-down demo demo-failure images-check compose-check psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down trace-up trace-demo dashboards test-metrics metrics-check obs-smoke test-alerts alert-failover-check log-audit observability-check secure-certs secure-up secure-down secure-smoke test-e2e-secure bench bench-one bench-smoke bench-report profile-engine profile-stream docs-gen docs-check docs-links docs-mermaid docs-api docs-qa backup restore backup-restore-check k8s-tools k8s-validate k8s-dry-run k8s-smoke k8s-down
+.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai test-e2e-ui lint lint-selftest test-fault-raft test-fault-streaming test-chaos chaos-smoke chaos-soak fault-report fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline web-install web-lint web-test web-build web-dev web-api web-api-check web-e2e clean dev-up dev-down dev-reset stack-up stack-down demo demo-failure images-check compose-check psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down trace-up trace-demo dashboards test-metrics metrics-check obs-smoke test-alerts alert-failover-check log-audit observability-check secure-certs secure-up secure-down secure-smoke test-e2e-secure bench bench-one bench-smoke bench-report profile-engine profile-stream docs-gen docs-check docs-links docs-mermaid docs-api docs-qa backup restore backup-restore-check k8s-tools k8s-validate k8s-dry-run k8s-smoke k8s-down traceability traceability-check fault-smoke verify-all
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -459,3 +459,28 @@ k8s-smoke: ## Deploy overlays/dev on kind, run market-data-demo, kill the Raft l
 
 k8s-down: ## Delete the local kind cluster
 	deploy/k8s/kind.sh down
+
+# Final validation (task 10.01, docs/release-checklist.md). verify-all runs every gate of the release
+# one after the other, each into tmp/verify-all/<target>.log, and writes tmp/verify-all/summary.md
+# with each one's result and duration; it does not stop at the first failure. It needs Docker, uv,
+# Node 24 and Playwright's chromium (see test-e2e-ui), and takes about two hours. The fault and chaos
+# suites run once each (fault-smoke, chaos-smoke): the multi-run targets rewrite the committed reports.
+# VERIFY_STEPS can be narrowed: make verify-all VERIFY_STEPS="lint test-race".
+VERIFY_STEPS ?= web-install lint lint-selftest ai-lint web-lint proto-check sqlc-check openapi-check ai-openapi-check web-api-check \
+	docs-qa traceability-check k8s-validate compose-check \
+	test-race cover-check ai-test web-test ai-eval \
+	test-integration test-crash ai-test-integration \
+	test-e2e test-e2e-raft test-e2e-ai test-e2e-secure test-e2e-ui observability-check \
+	fault-smoke chaos-smoke images-check demo backup-restore-check
+
+traceability: ## Regenerate docs/traceability.md from the spec and 00B, keeping its hand-written evidence
+	go run ./scripts/ci -write
+
+traceability-check: ## Fail if a requirement of the master spec lacks implementation or test evidence in docs/traceability.md
+	go run ./scripts/ci
+
+fault-smoke: ## One run of the Raft and streaming fault scenarios; renders no report (verify-all's fault subset)
+	go test -count=1 -p 1 -timeout=$(FAULT_TIMEOUT) -tags=fault -run 'TestFault_' -v ./test/fault/raft/ ./test/fault/streaming/
+
+verify-all: ## The release's full regression: VERIFY_STEPS in order, each one's result and duration in tmp/verify-all/summary.md
+	scripts/ci/verify-all.sh $(VERIFY_STEPS)

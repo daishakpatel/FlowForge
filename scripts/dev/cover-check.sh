@@ -20,7 +20,13 @@ for dir in "${dirs[@]}"; do
     echo "cover-check: skip $dir (no Go code yet)"
     continue
   fi
-  go test -count=1 -coverprofile="$profile" "./$dir/..." >/dev/null
+  # A failing test is reported by name, not as a bare exit (set -e hid it before 10.01).
+  if ! out="$(go test -count=1 -coverprofile="$profile" "./$dir/..." 2>&1)"; then
+    grep -m 40 -E -- '--- FAIL|^FAIL|^panic|_test\.go:[0-9]+:' <<<"$out" || tail -n 20 <<<"$out"
+    echo "cover-check: FAIL $dir (tests failed, coverage not measured)"
+    status=1
+    continue
+  fi
   pct="$(go tool cover -func="$profile" | awk '/^total:/ { sub("%", "", $3); print $3 }')"
   if awk -v p="$pct" -v m="$min" 'BEGIN { exit !(p + 0 < m + 0) }'; then
     echo "cover-check: FAIL $dir ${pct}% < ${min}%"
