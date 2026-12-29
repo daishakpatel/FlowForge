@@ -8,7 +8,12 @@
 # holds a counter at least as high as the dumped cluster_state.epoch, and a restored scheduler is
 # never fenced out by its own database. Raft nodes are copied one at a time (stop, copy, start,
 # healthy), so the cluster keeps its quorum throughout; with no Raft nodes running (local
-# coordination) that step is skipped.
+# coordination) that step is skipped, and with only some running the backup fails: restoring part
+# of a cluster lets the node that kept its newer log win the election (10.01).
+#
+# Nothing in DIR changes until every check passed. taken-at is then removed and written last: a
+# backup without it is incomplete (a run that failed midway), and restore.sh refuses it. Back up into
+# a new directory each time, so a failed run never costs the previous backup.
 set -euo pipefail
 
 dir="${1:?usage: scripts/ops/backup.sh DIR}"
@@ -34,6 +39,23 @@ md="$(container timescaledb)"
 # A helper image with tar: the Postgres image, already present wherever the stack runs.
 tool_image="$(docker inspect -f '{{.Config.Image}}' "$pg")"
 
+running=()
+for n in 1 2 3; do
+  id="$(container "raft-$n")"
+  [ -n "$id" ] && [ "$(docker inspect -f '{{.State.Running}}' "$id")" = true ] && running+=("$n")
+done
+case ${#running[@]} in
+0) echo "backup: no Raft node is running (local coordination); Raft skipped" ;;
+3) ;;
+*)
+  echo "backup: only raft-${running[*]} running; start every node (make raft-restart N=...) and back up again" >&2
+  exit 1
+  ;;
+esac
+
+# Every check passed: from here DIR is rewritten, so it stops counting as a backup until taken-at.
+rm -f "$dir/taken-at" "$dir"/raft-*.tgz
+
 for db in flowforge aiops; do
   "${compose[@]}" exec -T postgres pg_dump -U postgres -Fc "$db" >"$dir/$db.dump"
   echo "backup: $db → $dir/$db.dump"
@@ -42,12 +64,8 @@ done
 docker inspect -f '{{.Config.Image}}' "$md" >"$dir/timescaledb.image" # restore needs the same TimescaleDB version
 echo "backup: marketdata → $dir/marketdata.dump"
 
-for n in 1 2 3; do
+for n in ${running[@]+"${running[@]}"}; do
   id="$(container "raft-$n")"
-  if [ -z "$id" ] || [ "$(docker inspect -f '{{.State.Running}}' "$id")" != true ]; then
-    echo "backup: raft-$n is not running; Raft skipped"
-    continue
-  fi
   "${compose[@]}" stop "raft-$n" >/dev/null
   docker run --rm --volumes-from "$id" -v "$dir:/backup" --entrypoint tar "$tool_image" \
     --numeric-owner -C /data -czf "/backup/raft-$n.tgz" .

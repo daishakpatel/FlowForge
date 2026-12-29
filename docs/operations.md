@@ -178,6 +178,12 @@ make restore DIR=backups/2026-12-28    # scripts/ops/restore.sh: stops the write
   stopped and copied one at a time, so the cluster keeps its quorum.
 - **The restore is offline** for FlowForge's services (they are stopped and restarted by the
   script) and replaces everything written since the backup.
+- **Only complete backups restore.** `backup.sh` writes `taken-at` last (and removes it first), and
+  copies all three Raft nodes or none (local coordination); it fails when only some nodes run,
+  since restoring part of a cluster lets the node that kept its newer log win the election.
+  `restore.sh` refuses a directory without `taken-at` or with some but not all Raft archives,
+  reads every dump before dropping a database, and fails if any marketdata statement other than
+  the TimescaleDB extension's own fails to restore (task 10.01).
 - **Verified:** `make backup-restore-check`, after `make demo`, stops FlowForge's own services,
   counts every table's rows, backs up, destroys the stack with its volumes, starts it fresh,
   restores (`FF_RESTORE_RESTART=0` keeps the services stopped), and fails unless every count
