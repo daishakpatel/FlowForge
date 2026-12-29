@@ -1,0 +1,375 @@
+{
+  "rows": 54,
+  "last_run_at": "2026-12-29T00:45:40Z",
+  "scenarios_passed": 18,
+  "scenarios": [
+    {
+      "id": "M1",
+      "scenario": "TestChaos_M1_PostgresDown",
+      "level": "matrix",
+      "fault": "Postgres (flowforge) unreachable for 10 s under load (every connection cut and refused)",
+      "expected": "API /readyz 503; writes 503 with Retry-After; the scheduler makes no decisions and does not crash; workers keep their attempts and retry reporting; after the heal every run succeeds and the invariants hold",
+      "observed": "10 runs started before the fault; readyz 503; POST run 503 with Retry-After 5s; scheduler and workers kept running through 10 s; all 10 runs succeeded (34 posts refused during the outage); 11 attempts abandoned and retried",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 5.481152792,
+        "median": 5.520512417,
+        "max": 6.713769916
+      },
+      "target": "recovers within 3m0s",
+      "target_met": true,
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:42:34Z"
+    },
+    {
+      "id": "S1",
+      "scenario": "TestChaos_S1_APIStopsReadinessFirst",
+      "level": "shutdown",
+      "fault": "SIGTERM to the API (FF_API_SHUTDOWN_DELAY=2s) with a run in flight",
+      "expected": "/readyz answers 503 at once while /healthz and the REST API still serve; the API exits 0 within delay + drain; after a restart the run succeeds",
+      "observed": "readyz 503 while healthz and the REST API answered 200; exited 0 after 11.155s",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 0.015205917,
+        "median": 0.015323209,
+        "max": 0.017137917
+      },
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:44:35Z"
+    },
+    {
+      "id": "M2",
+      "scenario": "TestChaos_M2_PostgresSlow",
+      "level": "matrix",
+      "fault": "50 ms added to every chunk between every service and Postgres for 20 s under load",
+      "expected": "the system stays ready and keeps completing tasks, more slowly; nothing is abandoned; every run succeeds once healed; invariants hold",
+      "observed": "ready throughout; 6 tasks completed during 15 s of latency; all 21 runs succeeded; none abandoned",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 6.688109084,
+        "median": 6.874961667,
+        "max": 7.063241417
+      },
+      "target": "recovers within 3m0s",
+      "target_met": true,
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:43:05Z"
+    },
+    {
+      "id": "S2",
+      "scenario": "TestChaos_S2_LeaderSchedulerHandsOver",
+      "level": "shutdown",
+      "fault": "SIGTERM to the leader scheduler under load",
+      "expected": "it steps down and frees the leader key, exits 0; the standby leads within 5 s (no TTL wait); every run succeeds; invariants hold",
+      "observed": "scheduler-1 exited 0; scheduler-2 leads 1.161s after the SIGTERM; I7 checked on 20 leader samples",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 2.115341583,
+        "median": 2.298263958,
+        "max": 2.312538708
+      },
+      "target": "recovers within 3m0s",
+      "target_met": true,
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:44:44Z"
+    },
+    {
+      "id": "S3",
+      "scenario": "TestChaos_S3_WorkerDrains",
+      "level": "shutdown",
+      "fault": "SIGTERM to the only worker 1 s into a 3 s task (FF_WORKER_SHUTDOWN_POLICY=drain, the default; 10 s grace)",
+      "expected": "the worker finishes and reports the attempt, deregisters and exits 0; one attempt, SUCCEEDED",
+      "observed": "the attempt finished during the drain; one attempt, SUCCEEDED",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 0.046836083,
+        "median": 0.047678167,
+        "max": 0.047967208
+      },
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:44:50Z"
+    },
+    {
+      "id": "S4",
+      "scenario": "TestChaos_S4_WorkerAbandons",
+      "level": "shutdown",
+      "fault": "SIGTERM to worker-1 (FF_WORKER_SHUTDOWN_POLICY=abandon) 1 s into a 20 s task",
+      "expected": "worker-1 exits 0 within 5 s; its attempt ends retryable WORKER_SHUTDOWN; worker-2 runs it to SUCCEEDED; invariants hold",
+      "observed": "worker-1's attempt ended FAILED WORKER_SHUTDOWN; worker-2 ran it to SUCCEEDED",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 15.656608208,
+        "median": 19.151563458,
+        "max": 19.153416292
+      },
+      "target": "recovers within 2m0s",
+      "target_met": true,
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:45:13Z"
+    },
+    {
+      "id": "S5",
+      "scenario": "TestChaos_S5_RaftLeaderTransfers",
+      "level": "shutdown",
+      "fault": "SIGTERM to the Raft leader node under load",
+      "expected": "it transfers leadership to a follower, then exits 0; the cluster stays available; every run succeeds; invariants hold",
+      "observed": "raft-1 exited 0; raft-2 leads; the cluster stayed available; I7 checked on 25 leader samples",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 2.102775834,
+        "median": 2.110768834,
+        "max": 2.113078416
+      },
+      "target": "recovers within 3m0s",
+      "target_met": true,
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:45:22Z"
+    },
+    {
+      "id": "M6",
+      "scenario": "TestChaos_M6_RaftNodeLoss",
+      "level": "matrix",
+      "fault": "SIGKILL of the Raft leader node under load; restarted 15 s later",
+      "expected": "no user-visible effect beyond failover latency: runs keep being accepted and completing; at most one scheduler leader; every run succeeds; invariants hold",
+      "observed": "raft-2 killed; 38 runs accepted meanwhile, the first succeeded with the node still down; all 49 runs succeeded; I7 checked on 101 leader samples",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 2.08119425,
+        "median": 2.256034958,
+        "max": 2.451034459
+      },
+      "target": "recovers within 3m0s",
+      "target_met": true,
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:43:31Z"
+    },
+    {
+      "id": "M8",
+      "scenario": "TestChaos_M8_AllSchedulersDown",
+      "level": "matrix",
+      "fault": "every scheduler stopped (SIGTERM) for 10 s under load",
+      "expected": "the API still accepts runs; nothing new is scheduled (their tasks stay PENDING) while running attempts finish; once a scheduler returns every run succeeds; invariants hold",
+      "observed": "25 runs accepted without a scheduler; all their tasks stayed PENDING; all 36 runs succeeded after the scheduler returned",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 9.327829833,
+        "median": 9.331502834,
+        "max": 9.331983792
+      },
+      "target": "recovers within 3m0s",
+      "target_met": true,
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:43:56Z"
+    },
+    {
+      "id": "M10",
+      "scenario": "TestChaos_M10_WorkerPartitionedFromAPI",
+      "level": "matrix",
+      "fault": "worker-1's connection to the API cut (dropped and refused) mid-task for 12 s",
+      "expected": "the lease expires and the task is reassigned to worker-2; worker-1's attempt is never accepted as SUCCEEDED (its late report refused, or never sent once it saw the lease lost); exactly one accepted success (I1, I3)",
+      "observed": "attempt 2 reassigned to worker-2 while worker-1 was cut off; worker-1's attempt ended ABANDONED; its late completion refused; run SUCCEEDED once",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 3.049924125,
+        "median": 3.053514542,
+        "max": 3.056020792
+      },
+      "target": "recovers within 2m0s",
+      "target_met": true,
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:44:15Z"
+    },
+    {
+      "id": "M11",
+      "scenario": "TestChaos_M11_AIServiceDown",
+      "level": "matrix",
+      "fault": "the AI service unreachable (connection refused) while a failed run is investigated",
+      "expected": "AI_INVESTIGATION attempts fail retryably (AI_UNAVAILABLE) up to the retry policy; the run ends NEEDS_ATTENTION (workflow policy); other workflows are unaffected; invariants hold",
+      "observed": "3 investigation attempts failed AI_UNAVAILABLE (retryable); run NEEDS_ATTENTION; all 2 unrelated runs succeeded meanwhile",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 2.110614792,
+        "median": 2.3111156250000002,
+        "max": 2.329428833
+      },
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:44:20Z"
+    },
+    {
+      "id": "M12",
+      "scenario": "TestChaos_M12_AIProviderFailure",
+      "level": "matrix",
+      "fault": "the AI model provider fails (mock): every investigation ends failed",
+      "expected": "the AI task fails once, not retryable (AI_INVESTIGATION_FAILED, with the provider's summary); the run ends NEEDS_ATTENTION; no approval is fabricated; invariants hold",
+      "observed": "one attempt failed AI_INVESTIGATION_FAILED (not retried); run NEEDS_ATTENTION; no approvals",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 0.008365667,
+        "median": 0.009688583,
+        "max": 0.013246417
+      },
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:44:22Z"
+    },
+    {
+      "id": "X6",
+      "scenario": "Disk full on a follower",
+      "level": "in-process",
+      "fault": "one follower's storage fails every write with ENOSPC (a full disk); later the disk is freed and the node restarted",
+      "expected": "the follower stops itself instead of acknowledging entries it could not persist; the leader is unchanged and writes keep succeeding; linearizable; after the restart it catches up and converges",
+      "observed": "follower 1 stopped on ENOSPC (persist ready: write raft log: no space left on device); leader 3 unchanged; writes continued (first after the fault in 0.043 s); history of 51188 operations (1 writes with unknown outcome) is linearizable; members [1 2 3] converged: state hash 093ac0e0… at applied index 30769",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 0.000723625,
+        "median": 0.001458125,
+        "max": 0.042695667
+      },
+      "ops": 51506,
+      "last_run_at": "2026-12-29T00:45:40Z"
+    },
+    {
+      "id": "CB3",
+      "scenario": "TestChaos_CB3_WorkerKilledWhileKafkaDown",
+      "level": "combined",
+      "fault": "Kafka unreachable for the whole run; worker-1 SIGKILLed mid-task; Kafka restored afterwards",
+      "expected": "the task is reassigned to worker-2 and the run succeeds with Kafka down; events wait in the outbox; once Kafka returns every event is published; exactly one success; invariants hold",
+      "observed": "reassigned and SUCCEEDED with Kafka down; 17 events waiting in the outbox; every event published once Kafka returned",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 0.029111625,
+        "median": 0.310443708,
+        "max": 0.314428875
+      },
+      "target": "recovers within 2m0s",
+      "target_met": true,
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:36:15Z"
+    },
+    {
+      "id": "CB1",
+      "scenario": "TestChaos_CB1_RollingRestartUnderLoad",
+      "level": "combined",
+      "fault": "rolling restart (SIGTERM, then start) of all 9 processes, one at a time, under load",
+      "expected": "work continues throughout (posts may be refused while the API restarts; the refusals are counted); at most one scheduler leader; every run accepted succeeds; invariants hold",
+      "observed": "api restarted; scheduler-1 restarted; scheduler-2 restarted; worker-1 restarted; worker-2 restarted; worker-3 restarted; raft-1 restarted; raft-2 restarted; raft-3 restarted; all 105 runs succeeded; 32 posts refused (the API's restart); I7 checked on 253 leader samples",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 2.43095875,
+        "median": 2.485801959,
+        "max": 2.668512958
+      },
+      "target": "recovers within 3m0s",
+      "target_met": true,
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:35:13Z"
+    },
+    {
+      "id": "CB2",
+      "scenario": "TestChaos_CB2_LeaderKilledDuringPublish",
+      "level": "combined",
+      "fault": "the leader scheduler (which runs the outbox relay) SIGKILLed 3 times, 8 s apart, while it publishes under load",
+      "expected": "the standby takes over the relay; every outbox row is published at least once (I4) with matching event ids; at most one leader; every run succeeds; invariants hold",
+      "observed": "kill 1: scheduler-1 (outbox backlog 18); kill 2: scheduler-1 (outbox backlog 132); kill 3: scheduler-1 (outbox backlog 21); all 95 runs succeeded and every event reached Kafka; I7 checked on 207 leader samples",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 14.399989333,
+        "median": 15.979804458,
+        "max": 16.832595041
+      },
+      "target": "recovers within 3m0s",
+      "target_met": true,
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:36:02Z"
+    },
+    {
+      "id": "CB4",
+      "scenario": "TestChaos_CB4_QuorumLossDuringCompletionBurst",
+      "level": "combined",
+      "fault": "two of three Raft nodes SIGKILLed while 12 tasks are about to complete together; restarted 15 s later",
+      "expected": "running attempts finish and all 12 completions are accepted; once the leader's lease lapsed nothing new is scheduled without quorum; once quorum returns every run succeeds; at most one leader; invariants hold",
+      "observed": "without quorum: all 12 completions accepted; 0 successors scheduled before the lease lapsed, none after; all 12 runs succeeded after quorum returned; I7 checked on 152 leader samples",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 0.0607185,
+        "median": 0.064748083,
+        "max": 0.076717125
+      },
+      "target": "recovers within 3m0s",
+      "target_met": true,
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:36:53Z"
+    },
+    {
+      "id": "CB5",
+      "scenario": "TestChaos_CB5_RandomFaultSoak",
+      "level": "soak",
+      "fault": "random single faults (worker, leader scheduler, Raft node, Postgres pause, API restart) every 10–20 s for 5m0s; seed 1798504617240393000",
+      "expected": "after every fault the system recovers; at most one scheduler leader throughout (I7, sampled every 200 ms); every run succeeds; invariants hold",
+      "observed": "kill leader scheduler-1; kill leader scheduler-2; restart api; kill raft-1; kill leader scheduler-1; restart api; kill worker-1; kill leader scheduler-2; pause postgres 3s; kill leader scheduler-1; kill worker-2; restart api; kill raft-3; pause postgres 3s; pause postgres 3s; kill raft-2; pause postgres 3s; kill leader scheduler-1; 18 faults; all 574 runs succeeded; 28 posts refused (API restarts, Postgres pauses); I7 checked on 1427 leader samples",
+      "runs": 3,
+      "expected_runs": 3,
+      "passed": 3,
+      "pass": true,
+      "ttr_seconds": {
+        "min": 8.702505916,
+        "median": 9.15653975,
+        "max": 9.308671542
+      },
+      "target": "recovers within 5m0s",
+      "target_met": true,
+      "ops": 0,
+      "last_run_at": "2026-12-29T00:42:14Z"
+    }
+  ]
+}

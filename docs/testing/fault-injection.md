@@ -4,6 +4,7 @@ The Raft fault suite (task 04.08, FR-RAFT-10, NFR-TEST-03, ADR-019) is the Phase
 
 - **What every scenario does:** declares its expected behaviour in code, runs a client workload whose history Porcupine checks, and records what it observed.
 - **The latest results:** [`raft-fault-report.md`](raft-fault-report.md), generated with its data file [`raft-fault-results.json`](raft-fault-results.json).
+- **The whole system under failure:** the 09.04 chaos suite ([`chaos-method.md`](chaos-method.md)) and the consolidated degraded-behavior matrix across every suite ([`fault-report.md`](fault-report.md)).
 
 ## Running it
 

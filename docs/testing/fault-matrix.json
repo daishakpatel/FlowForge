@@ -30,7 +30,7 @@
      "evidence": [{"suite": "streaming", "id": "9"}]},
     {"row": "Kafka down",
      "fault": "the event bus unreachable while workflows run; a broker restart under streaming load",
-     "expected": "the outbox accumulates (alert OutboxBacklogHigh); workflow progress continues; the processor pauses; producer tasks fail retryably",
+     "expected": "the outbox accumulates (alert OutboxBacklogGrowing); workflow progress continues; the processor pauses; producer tasks fail retryably",
      "recovery": "the backlog drains: every outbox row published (I4); the processor resumes without loss",
      "evidence": [{"suite": "chaos", "id": "CB3"}, {"suite": "streaming", "id": "2"}],
      "cited": ["TestKafkaOutageDoesNotAffectWorkflows (test/e2e)", "TestGenerateTicks_RetryAfterAFailureSendsTheSameTicks (internal/worker/handlers/marketdata)"]},
