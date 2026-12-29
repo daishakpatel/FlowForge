@@ -728,3 +728,39 @@ Format: Context → Decision → Alternatives considered → Consequences.
   - **Validation:** `make k8s-validate` (kustomize build, kubeconform strict against Kubernetes 1.37.0, byte-for-byte checks of the two files the manifests copy) and `make k8s-dry-run` (server dry-run on kind) in the `k8s` CI workflow; `make k8s-smoke` deploys `dev` on kind and runs a workflow before and while the Raft leader's pod is killed.
 - **Why:** the Compose topology as Kubernetes objects without changing a service: every setting already existed (config file, env, `X_FILE` secrets, health endpoints).
 - **Impact:** new files only (`deploy/k8s/**`, `docs/guides/kubernetes.md`, `.github/workflows/k8s.yml`), Makefile targets `k8s-tools`, `k8s-validate`, `k8s-dry-run`, `k8s-smoke`, `k8s-down`, tooling env `FF_K8S_*` (00E §6); tools kustomize, kubeconform, kind and the `kindest/node` image pinned in `docs/decisions/versions.md`. No API, schema, event, service configuration or behavior change.
+
+### ADR-019 amendment — 10.01 — 2026-12-29
+- **What:**
+  - **Release validation is tooling, not architecture:** `scripts/ci/traceability.go` checks `docs/traceability.md` against the master spec's requirement table (`make traceability-check`, and `go test ./scripts/ci/`, which runs it on the repository); `make verify-all` runs every gate in order and records each one's duration in `tmp/verify-all/summary.md`.
+  - **Migration upgrade tests** live in `test/migrations` (the task names `tests/`; the repository's suites are under `test/`): one fixture per phase that changed a schema, applied at its version, then upgraded to the release; rows and the resulting schema must match a fresh install. A static test fails on any destructive statement in an Up section (NFR-DEV-03).
+  - **Backup and restore are stricter than 09.05 left them:** a backup copies all three Raft nodes or none and is complete only with `taken-at`; a restore refuses anything else, reads every dump before dropping a database, and fails on a marketdata statement it could not restore.
+- **Why:** the release has to show every requirement's evidence and every gate's result; the backup changes close defects found in the 09.06 review (a partial Raft restore lets a node with a newer log win the election).
+- **Impact:** new Makefile targets `traceability`, `traceability-check`, `fault-smoke`, `verify-all`; no service, API, schema, event or Raft change.
+
+## Final status (10.01)
+
+Every ADR is **Accepted** at v1.0.0; none is superseded. Amendments refine an ADR within its decision; the tasks that amended each are listed (sections above).
+
+| ADR | Decision | Status | Amended by |
+|---|---|---|---|
+| ADR-001 | Go core, single Go module, monorepo | Accepted | — |
+| ADR-002 | Use the etcd Raft library (`go.etcd.io/raft/v3`), own the state machine | Accepted | 04.06 |
+| ADR-003 | Authority split: Postgres owns state; Raft owns coordination; fencing guarantees safety | Accepted | 04.05, 04.07, 09.06 |
+| ADR-004 | Pull-based dispatch with Postgres `SKIP LOCKED` claims | Accepted | 03.01, 03.02, 03.03 |
+| ADR-005 | Deterministic Raft FSM; leader-evaluated lease expiry | Accepted | 04.04, 04.05, 04.07 |
+| ADR-006 | KV API: CAS, small Txn, TTL leases, counters, ReadIndex reads | Accepted | 04.04 |
+| ADR-007 | At-least-once execution + idempotency + fencing; never claim exactly-once | Accepted | 03.03, 03.04, 03.05, 03.08, 03.09 |
+| ADR-008 | Acyclic definitions; conditional edges and remediation rerun instead of loops | Accepted | 02.01, 03.06, 05.10 |
+| ADR-009 | Transactional outbox for event publication | Accepted | 03.07, 05.08 |
+| ADR-010 | Kafka via franz-go (KRaft); JSON envelopes with JSON Schema; no schema registry | Accepted | 05.01, 05.03 |
+| ADR-011 | Stream correctness: persisted dedupe, recompute-from-ticks, commit-after-write | Accepted | 05.02, 05.05, 05.06 |
+| ADR-012 | Processor is a long-running service; workflow tasks are bounded controllers | Accepted | 05.04, 05.07, 05.10 |
+| ADR-013 | Two Postgres-family instances, three logical databases | Accepted | 01.02, 09.02 |
+| ADR-014 | Data access: pgx v5 + sqlc; migrations: goose | Accepted | 02.01, 06.01, 06.03, 06.05 |
+| ADR-015 | AuthN/Z: hashed API keys, RBAC roles, service tokens, audit log | Accepted | 02.04, 02.05, 05.09, 06.02, 06.06, 06.07, 07.01, 07.02, 07.03, 09.01 |
+| ADR-016 | AI boundary: read-only tools over FlowForge API; FlowForge owns approvals and execution | Accepted | 05.09, 06.01, 06.02, 06.03, 06.04, 06.05, 06.06, 06.07 |
+| ADR-017 | Frontend stack and contract generation | Accepted | 02.04, 07.01, 07.02, 07.03 |
+| ADR-018 | Observability stack: Prometheus + Grafana + OTel Collector + Jaeger; logs in `task_logs` | Accepted | 08.01, 08.02, 08.03, 09.05 |
+| ADR-019 | Testing approach: testcontainers, Porcupine, Toxiproxy, deterministic fakes | Accepted | 01.02, 04.06, 04.08, 09.02, 09.03, 09.04, 09.05, 09.06, 10.01 |
+| ADR-020 | State machines as pure functions + conditional SQL | Accepted | 03.02, 03.05, 03.06, 06.06 |
+| ADR-021 | Time and clock policy | Accepted | 03.04 |

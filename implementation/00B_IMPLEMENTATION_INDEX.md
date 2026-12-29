@@ -565,68 +565,68 @@ Tick when the task's completion report exists and all acceptance criteria are me
 
 **Phase 10 — Final Validation and Release**
 
-- [ ] `10.01` Final validation: requirements traceability, full regression, release checklist — `phase-10-final-validation/10.01_final_validation_release.md`
+- [x] `10.01` Final validation: requirements traceability, full regression, release checklist — `phase-10-final-validation/10.01_final_validation_release.md`
 
 ## 8. Project completion checklist (maps v1.0 §24 Definition of Done)
 
 **Core workflow engine**
 
-- [ ] Definitions created/versioned (FR-WF-01)
-- [ ] DAG validation rejects cycles/invalid deps (FR-WF-02)
-- [ ] Tasks execute across ≥ 2 workers (FR-WF-05/06)
-- [ ] State durable across restarts (FR-WF-09)
-- [ ] Retries and timeouts work (FR-WF-07/08)
-- [ ] Worker heartbeat/lease/recovery works (FR-WF-06/09, FR-RAFT-09)
-- [ ] Stale attempts cannot commit (FR-WF-13)
-- [ ] Scheduler restart recovers pending work (FR-WF-09)
-- [ ] Cancel/pause/resume/rerun/cron work (FR-WF-10/12/14)
+- [x] Definitions created/versioned (FR-WF-01) — [traceability](../docs/traceability.md)
+- [x] DAG validation rejects cycles/invalid deps (FR-WF-02) — [traceability](../docs/traceability.md)
+- [x] Tasks execute across ≥ 2 workers (FR-WF-05/06) — [e2e](../docs/testing/e2e.md)
+- [x] State durable across restarts (FR-WF-09) — [phase-3 gate](../docs/testing/phase3-gate.md)
+- [x] Retries and timeouts work (FR-WF-07/08) — [e2e](../docs/testing/e2e.md)
+- [x] Worker heartbeat/lease/recovery works (FR-WF-06/09, FR-RAFT-09) — [fault report](../docs/testing/fault-report.md)
+- [x] Stale attempts cannot commit (FR-WF-13) — [traceability](../docs/traceability.md)
+- [x] Scheduler restart recovers pending work (FR-WF-09) — [chaos report](../docs/testing/chaos-report.md)
+- [x] Cancel/pause/resume/rerun/cron work (FR-WF-10/12/14) — [e2e](../docs/testing/e2e.md)
 
 **Raft coordination**
 
-- [ ] 3-node cluster starts (FR-RAFT-07)
-- [ ] Replicated writes consistent; determinism test passes (FR-RAFT-02/03)
-- [ ] Leader failover with quorum (FR-RAFT-10)
-- [ ] Writes rejected without quorum (FR-RAFT-10)
-- [ ] Follower restart/catch-up and snapshot restore tested (FR-RAFT-05/10)
-- [ ] Scheduler leadership epoch/fencing end-to-end (FR-RAFT-08)
-- [ ] Porcupine linearizability checks pass (FR-RAFT-04)
+- [x] 3-node cluster starts (FR-RAFT-07) — [Raft fault report](../docs/testing/raft-fault-report.md)
+- [x] Replicated writes consistent; determinism test passes (FR-RAFT-02/03) — [traceability](../docs/traceability.md)
+- [x] Leader failover with quorum (FR-RAFT-10) — [Raft fault report](../docs/testing/raft-fault-report.md)
+- [x] Writes rejected without quorum (FR-RAFT-10) — [Raft fault report](../docs/testing/raft-fault-report.md)
+- [x] Follower restart/catch-up and snapshot restore tested (FR-RAFT-05/10) — [Raft fault report](../docs/testing/raft-fault-report.md)
+- [x] Scheduler leadership epoch/fencing end-to-end (FR-RAFT-08) — [traceability](../docs/traceability.md)
+- [x] Porcupine linearizability checks pass (FR-RAFT-04) — [Raft fault report](../docs/testing/raft-fault-report.md)
 
 **Streaming pipeline**
 
-- [ ] Kafka producer/consumer work (FR-KAFKA-05/06)
-- [ ] Partitioning by symbol (FR-KAFKA-05)
-- [ ] Validation, DLQ, persisted dedupe (FR-KAFKA-06/07)
-- [ ] Aggregates in TimescaleDB, replay-safe (FR-KAFKA-08/10)
-- [ ] Backpressure bounded and observable (FR-KAFKA-11)
-- [ ] Replay/backfill works (FR-KAFKA-13)
-- [ ] Broker/consumer/DB failures tested (05.10)
-- [ ] Market-data workflow runs end-to-end (FR-KAFKA-15)
+- [x] Kafka producer/consumer work (FR-KAFKA-05/06) — [traceability](../docs/traceability.md)
+- [x] Partitioning by symbol (FR-KAFKA-05) — [traceability](../docs/traceability.md)
+- [x] Validation, DLQ, persisted dedupe (FR-KAFKA-06/07) — [streaming fault report](../docs/testing/streaming-fault-report.md)
+- [x] Aggregates in TimescaleDB, replay-safe (FR-KAFKA-08/10) — [streaming fault report](../docs/testing/streaming-fault-report.md)
+- [x] Backpressure bounded and observable (FR-KAFKA-11) — [traceability](../docs/traceability.md)
+- [x] Replay/backfill works (FR-KAFKA-13) — [traceability](../docs/traceability.md)
+- [x] Broker/consumer/DB failures tested (05.10) — [streaming fault report](../docs/testing/streaming-fault-report.md)
+- [x] Market-data workflow runs end-to-end (FR-KAFKA-15) — [traceability](../docs/traceability.md)
 
 **AI Ops**
 
-- [ ] Runbooks/docs ingested (FR-AI-03)
-- [ ] Retrieval relevant with citations (FR-AI-04)
-- [ ] LangGraph multi-step investigation runs (FR-AI-06)
-- [ ] Tools return real system data (FR-AI-05)
-- [ ] Facts vs hypotheses with evidence refs (FR-AI-07)
-- [ ] Insufficient evidence handled (FR-AI-08)
-- [ ] Risky actions require approval; only FlowForge executes (FR-AI-10)
-- [ ] Prompt-injection cases pass; eval report generated (FR-AI-11/12)
+- [x] Runbooks/docs ingested (FR-AI-03) — [traceability](../docs/traceability.md)
+- [x] Retrieval relevant with citations (FR-AI-04) — [AI eval report](../docs/testing/ai-eval-report.md)
+- [x] LangGraph multi-step investigation runs (FR-AI-06) — [AI eval report](../docs/testing/ai-eval-report.md)
+- [x] Tools return real system data (FR-AI-05) — [traceability](../docs/traceability.md)
+- [x] Facts vs hypotheses with evidence refs (FR-AI-07) — [AI eval report](../docs/testing/ai-eval-report.md)
+- [x] Insufficient evidence handled (FR-AI-08) — [AI eval report](../docs/testing/ai-eval-report.md)
+- [x] Risky actions require approval; only FlowForge executes (FR-AI-10) — [traceability](../docs/traceability.md)
+- [x] Prompt-injection cases pass; eval report generated (FR-AI-11/12) — [AI eval report](../docs/testing/ai-eval-report.md)
 
 **Dashboard**
 
-- [ ] Login, runs, DAG, workers/cluster, streaming, AI/approvals pages (FR-UI-01..07)
+- [x] Login, runs, DAG, workers/cluster, streaming, AI/approvals pages (FR-UI-01..07) — [traceability](../docs/traceability.md)
 
 **Engineering quality**
 
-- [ ] Unit + integration + fault tests pass (NFR-TEST-01..03)
-- [ ] CI green incl. drift checks (NFR-DEV-02)
-- [ ] Logs/traces carry correlation IDs (NFR-OBS-02/03)
-- [ ] Metrics, dashboards, alerts available (NFR-OBS-01/04/05)
-- [ ] No secrets committed; security hardening complete (FR-SEC-*)
-- [ ] README/diagrams/runbooks current (NFR-DEV-04)
-- [ ] `make demo` repeatable from clean clone (NFR-DEP-02)
-- [ ] Every published performance claim has measurement evidence (NFR-TEST-04, NFR-PERF-01)
+- [x] Unit + integration + fault tests pass (NFR-TEST-01..03) — [verify-all](../docs/final-completion-report.md#51-make-verify-all)
+- [ ] CI green incl. drift checks (NFR-DEV-02) — red on `develop` before 10.01; the fixes are uncommitted ([§5.2](../docs/final-completion-report.md#52-ci))
+- [x] Logs/traces carry correlation IDs (NFR-OBS-02/03) — [traceability](../docs/traceability.md)
+- [x] Metrics, dashboards, alerts available (NFR-OBS-01/04/05) — [observability](../docs/architecture/observability.md)
+- [x] No secrets committed; security hardening complete (FR-SEC-*) — [traceability](../docs/traceability.md); gitleaks full history clean (10.01)
+- [x] README/diagrams/runbooks current (NFR-DEV-04) — [README](../README.md), `make docs-qa`
+- [x] `make demo` repeatable from clean clone (NFR-DEP-02) — [verify-all](../docs/final-completion-report.md#51-make-verify-all)
+- [x] Every published performance claim has measurement evidence (NFR-TEST-04, NFR-PERF-01) — [performance report](../docs/testing/performance-report.md); 4 targets missed
 
 ## 9. Reference documents
 

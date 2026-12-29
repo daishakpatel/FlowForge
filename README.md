@@ -121,6 +121,8 @@ make ai-lint ai-test ai-eval   # the AI service and its evaluation gate (needs u
 make web-lint web-test  # the dashboard (needs Node 24)
 make docs-qa            # generated references, runbooks, links, Mermaid, API reference
 make k8s-validate       # the Kustomize overlays against the Kubernetes schemas; k8s-dry-run, k8s-smoke on kind
+make traceability-check # every spec requirement has implementation and test evidence (docs/traceability.md)
+make verify-all         # every gate above and more, in order; results and durations in tmp/verify-all/summary.md
 ```
 
 The pyramid, every suite, the CI map and the reports: [`docs/testing/README.md`](docs/testing/README.md).
@@ -160,10 +162,12 @@ performance measured on one laptop. The full list: [`docs/limitations.md`](docs/
 
 ## Roadmap
 
-Phases 1 to 9 are built (the task checklist is
-[`implementation/00B_IMPLEMENTATION_INDEX.md`](implementation/00B_IMPLEMENTATION_INDEX.md)). Next:
-final validation and the release (10.01). The optional
-enhancements of [spec §15](implementation/00_MASTER_PROJECT_SPEC.md) never block a release.
+All 56 tasks are built (the checklist is
+[`implementation/00B_IMPLEMENTATION_INDEX.md`](implementation/00B_IMPLEMENTATION_INDEX.md)); what
+v1.0.0 contains and how each requirement is proved: the
+[final completion report](docs/final-completion-report.md) and the [changelog](CHANGELOG.md). The
+optional enhancements of [spec §15](implementation/00_MASTER_PROJECT_SPEC.md) that were not built
+are listed there; none blocks the release.
 
 ## Documentation
 
@@ -174,8 +178,9 @@ enhancements of [spec §15](implementation/00_MASTER_PROJECT_SPEC.md) never bloc
 | Operating it | [Operations](docs/operations.md) (configuration, upgrades, backup and restore), [runbooks](docs/runbooks/README.md), [security hardening](docs/security/hardening.md), [threat model](docs/security/threat-model.md) |
 | Using the API | [REST API](docs/api/README.md), [authentication](docs/api/authentication.md), [CLI](docs/api/cli.md), [gRPC reference](docs/api/grpc.md), [internal read API](docs/api/internal-read-api.md), [market data](docs/api/marketdata.md) |
 | Configuring it | [Configuration](docs/configuration.md), [`.env.example`](.env.example) |
-| Testing it | [Testing](docs/testing/README.md) |
+| Testing it | [Testing](docs/testing/README.md), [requirements traceability](docs/traceability.md) |
 | Its limits | [Limitations](docs/limitations.md) |
+| Releasing it | [Release checklist](docs/release-checklist.md), [final completion report](docs/final-completion-report.md), [changelog](CHANGELOG.md) |
 
 ## Repository map
 
@@ -195,7 +200,7 @@ enhancements of [spec §15](implementation/00_MASTER_PROJECT_SPEC.md) never bloc
 | `scripts/` | Demo, CI, bench, chaos, docs and operations scripts |
 | `test/` | E2E, fault, chaos and load suites |
 | `docs/` | Everything linked above |
-| `implementation/`, `original/` | The build plan (57 tasks, ADRs, contracts) and the source specification |
+| `implementation/`, `original/` | The build plan (56 tasks, ADRs, contracts) and the source specification |
 
 ## Implementation blueprint
 
