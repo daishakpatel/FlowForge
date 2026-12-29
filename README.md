@@ -26,7 +26,7 @@ on its own.
 | Events | Transactional outbox to Kafka; SSE stream; JSON Schema envelopes with compatibility checks | Schema registry |
 | Market data | Tick generator and file loader; validating, deduplicating processor with backpressure; OHLCV, VWAP and indicators in TimescaleDB; replay and backfill | Flink variant, live market feeds |
 | AI copilot | Knowledge base over the runbooks and docs; LangGraph investigation with typed read-only tools; evidence-grounded reports; operator approvals executed by FlowForge; an evaluation gate | Real-model evaluation in CI |
-| Operations | REST API with API keys, roles, rate limits and an audit log; dashboard; Prometheus, Grafana, Jaeger, Alertmanager with alert rules and runbooks; TLS/mTLS; backup and restore | Kubernetes manifests (task 09.06); multi-tenancy and quotas; audit hash chain |
+| Operations | REST API with API keys, roles, rate limits and an audit log; dashboard; Prometheus, Grafana, Jaeger, Alertmanager with alert rules and runbooks; TLS/mTLS; backup and restore; Kubernetes manifests (Kustomize, checked on kind) | multi-tenancy and quotas; audit hash chain |
 
 ## Architecture
 
@@ -120,6 +120,7 @@ make test-chaos         # the degraded-behavior matrix, combined faults, soak, S
 make ai-lint ai-test ai-eval   # the AI service and its evaluation gate (needs uv)
 make web-lint web-test  # the dashboard (needs Node 24)
 make docs-qa            # generated references, runbooks, links, Mermaid, API reference
+make k8s-validate       # the Kustomize overlays against the Kubernetes schemas; k8s-dry-run, k8s-smoke on kind
 ```
 
 The pyramid, every suite, the CI map and the reports: [`docs/testing/README.md`](docs/testing/README.md).
@@ -161,7 +162,7 @@ performance measured on one laptop. The full list: [`docs/limitations.md`](docs/
 
 Phases 1 to 9 are built (the task checklist is
 [`implementation/00B_IMPLEMENTATION_INDEX.md`](implementation/00B_IMPLEMENTATION_INDEX.md)). Next:
-optional Kubernetes manifests (09.06), then final validation and the release (10.01). The optional
+final validation and the release (10.01). The optional
 enhancements of [spec §15](implementation/00_MASTER_PROJECT_SPEC.md) never block a release.
 
 ## Documentation
@@ -169,7 +170,7 @@ enhancements of [spec §15](implementation/00_MASTER_PROJECT_SPEC.md) never bloc
 | For | Start with |
 |---|---|
 | Understanding the system | [Architecture overview](docs/architecture/overview.md) |
-| Running it | [Quickstart](docs/guides/quickstart.md), [development](docs/development.md), [dashboard guide](docs/guides/dashboard.md) |
+| Running it | [Quickstart](docs/guides/quickstart.md), [development](docs/development.md), [dashboard guide](docs/guides/dashboard.md), [Kubernetes](docs/guides/kubernetes.md) |
 | Operating it | [Operations](docs/operations.md) (configuration, upgrades, backup and restore), [runbooks](docs/runbooks/README.md), [security hardening](docs/security/hardening.md), [threat model](docs/security/threat-model.md) |
 | Using the API | [REST API](docs/api/README.md), [authentication](docs/api/authentication.md), [CLI](docs/api/cli.md), [gRPC reference](docs/api/grpc.md), [internal read API](docs/api/internal-read-api.md), [market data](docs/api/marketdata.md) |
 | Configuring it | [Configuration](docs/configuration.md), [`.env.example`](.env.example) |

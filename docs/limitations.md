@@ -28,8 +28,9 @@ measured. Component-level details are in the *Limitations* section of each page 
   the last backup.
 - **Static Raft membership.** Three voters, fixed at start; a node can be replaced under the same
   id, not added or removed ([`raft-operations.md`](architecture/raft-operations.md#limitations)).
-- **Compose is the supported deployment.** Kubernetes manifests (task 09.06) are optional; no
-  multi-host deployment is tested.
+- **Compose is the supported deployment.** The Kubernetes manifests (task 09.06,
+  [guide](guides/kubernetes.md#limitations)) are checked on a single-node kind cluster only; the
+  `prod-example` overlay is validated but has never been deployed, and no multi-host deployment is tested.
 - **The development Kafka has one broker** (replication factor 1). TLS and SASL to Kafka are
   configuration only: no test runs against a secured broker
   ([`hardening.md`](security/hardening.md#enabling-tls)).

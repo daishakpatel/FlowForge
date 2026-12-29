@@ -561,7 +561,7 @@ Tick when the task's completion report exists and all acceptance criteria are me
 - [x] `09.03` Load tests and benchmark methodology with honest performance reporting — `phase-09-hardening-deployment/09.03_load_tests_benchmarks.md`
 - [x] `09.04` System-wide chaos suite, degraded-behavior matrix and graceful-shutdown verification — `phase-09-hardening-deployment/09.04_system_chaos_degraded_matrix.md`
 - [x] `09.05` Documentation set: README, runbooks (≥ 9), API docs, limitations and operator guides — `phase-09-hardening-deployment/09.05_documentation_runbooks_api_docs.md`
-- [ ] `09.06` (Optional) Kubernetes manifests with Kustomize *(optional)* — `phase-09-hardening-deployment/09.06_kubernetes_kustomize.md`
+- [x] `09.06` (Optional) Kubernetes manifests with Kustomize *(optional)* — `phase-09-hardening-deployment/09.06_kubernetes_kustomize.md`
 
 **Phase 10 — Final Validation and Release**
 

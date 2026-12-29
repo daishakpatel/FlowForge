@@ -50,6 +50,7 @@ and start their own containers; `FF_E2E_LOG_DIR` keeps every process's log. How 
 |---|---|---|
 | `go.yml` | Every push and pull request | `lint` (lint, lint-selftest), `test` (unit with race and coverage floors), `integration` (integration, crash, openapi-check), `fault-raft` and `fault-streaming` (one run each), `aiops` (lint, tests, OpenAPI, eval gate, integration), `web` (lint, tests, API check, build), `e2e`, `metrics-audit` (alerts, metrics, log audit), `bench-smoke`, `proto` (drift and breaking changes), `sqlc-drift`, `build` |
 | `docs.yml` | Every push and pull request | `docs-check` (generated references, runbook lint, ADR index), links, Mermaid, the Redoc build of the API references (uploaded as an artifact) |
+| `k8s.yml` | Every push and pull request | `make k8s-validate` (kustomize build and kubeconform, strict) and `make k8s-dry-run` (server dry-run of every overlay on kind); `make k8s-smoke` is run by hand |
 | `images.yml` | Every push and pull request; weekly | hadolint, Compose config, every image built and scanned, profiles `core` and `ui` booted |
 | `security.yml` | Every push and pull request; weekly | govulncheck, pip-audit, npm audit, gitleaks, trivy and the SBOM, the scanner self-test |
 | `nightly.yml` | Every night | Raft faults ×5, streaming faults ×3, chaos ×3, a 30-minute soak, the AI full loop, `make demo` followed by `make backup-restore-check`, the fresh-clone check |
