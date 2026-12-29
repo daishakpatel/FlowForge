@@ -9,6 +9,10 @@ BUF_VERSION                := 1.75.0
 PROTOC_GEN_GO_VERSION      := 1.36.12
 PROTOC_GEN_GO_GRPC_VERSION := 1.6.2
 GOBIN_DIR                  := $(shell go env GOPATH)/bin
+# Kubernetes tooling (task 09.06), installed with `go install` by make k8s-tools.
+KUSTOMIZE_VERSION          := 5.8.3
+KUBECONFORM_VERSION        := 0.8.0
+KIND_VERSION               := 0.33.0
 # sqlc from PATH, else where `go install` puts it.
 SQLC                  ?= $(shell command -v sqlc 2>/dev/null || echo $(shell go env GOPATH)/bin/sqlc)
 DB                    ?= flowforge
@@ -29,7 +33,7 @@ STACK_COMPOSE         := docker compose $(addprefix --profile ,$(STACK))
 ALL_COMPOSE           := docker compose --profile '*'
 KAFKA_TOPICS_FILE     ?= deploy/kafka/topics.yaml
 
-.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai test-e2e-ui lint lint-selftest test-fault-raft test-fault-streaming test-chaos chaos-smoke chaos-soak fault-report fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline web-install web-lint web-test web-build web-dev web-api web-api-check web-e2e clean dev-up dev-down dev-reset stack-up stack-down demo demo-failure images-check compose-check psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down trace-up trace-demo dashboards test-metrics metrics-check obs-smoke test-alerts alert-failover-check log-audit observability-check secure-certs secure-up secure-down secure-smoke test-e2e-secure bench bench-one bench-smoke bench-report profile-engine profile-stream docs-gen docs-check docs-links docs-mermaid docs-api docs-qa backup restore backup-restore-check
+.PHONY: help build test test-race test-integration test-crash test-e2e test-e2e-ai test-e2e-ui lint lint-selftest test-fault-raft test-fault-streaming test-chaos chaos-smoke chaos-soak fault-report fmt tidy cover cover-check proto proto-check proto-breaking sqlc sqlc-check migrate-up migrate-status openapi-check ai-lint ai-test ai-test-integration ai-openapi ai-openapi-check ai-schema ai-migrate ai-kb-ingest ai-eval ai-eval-baseline web-install web-lint web-test web-build web-dev web-api web-api-check web-e2e clean dev-up dev-down dev-reset stack-up stack-down demo demo-failure images-check compose-check psql psql-md logs topics raft-up raft-down raft-status raft-logs raft-kill raft-restart test-e2e-raft failover-up failover-down trace-up trace-demo dashboards test-metrics metrics-check obs-smoke test-alerts alert-failover-check log-audit observability-check secure-certs secure-up secure-down secure-smoke test-e2e-secure bench bench-one bench-smoke bench-report profile-engine profile-stream docs-gen docs-check docs-links docs-mermaid docs-api docs-qa backup restore backup-restore-check k8s-tools k8s-validate k8s-dry-run k8s-smoke k8s-down
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -437,3 +441,21 @@ profile-engine: ## CPU and heap profiles of the API, scheduler and a worker unde
 profile-stream: ## CPU and heap profiles of the market-data processor under L5a's 5,000 events/s, into PROFILE_DIR
 	FF_BENCH_PROFILE=$(PROFILE_DIR) FF_BENCH_REPS=1 FF_BENCH_DURATION=60s FF_BENCH_OUT=$(PROFILE_DIR) \
 		go test -count=1 -timeout=30m -tags=e2e,load -run '^TestLoad_L5a_StreamSustained$$' -v ./test/e2e/
+
+# Kubernetes (task 09.06): Kustomize base and overlays under deploy/k8s; docs/guides/kubernetes.md.
+k8s-tools: ## Install the pinned kustomize, kubeconform and kind with go install
+	go install sigs.k8s.io/kustomize/kustomize/v5@v$(KUSTOMIZE_VERSION)
+	go install github.com/yannh/kubeconform/cmd/kubeconform@v$(KUBECONFORM_VERSION)
+	go install sigs.k8s.io/kind@v$(KIND_VERSION)
+
+k8s-validate: ## Build every Kustomize overlay and check it against the Kubernetes schemas (kubeconform, strict)
+	deploy/k8s/validate.sh
+
+k8s-dry-run: ## kubectl apply --dry-run=server of every overlay on a local kind cluster (created if missing)
+	deploy/k8s/kind.sh dry-run
+
+k8s-smoke: ## Deploy overlays/dev on kind, run market-data-demo, kill the Raft leader and run it again (FF_K8S_KEEP=1 keeps the cluster)
+	deploy/k8s/kind.sh smoke
+
+k8s-down: ## Delete the local kind cluster
+	deploy/k8s/kind.sh down

@@ -1,0 +1,33 @@
+name: k8s
+
+# Task 09.06: the Kustomize manifests under deploy/k8s build, match the Kubernetes schemas (kubeconform,
+# strict) and are accepted by a real API server (kubectl apply --dry-run=server on kind), for every
+# overlay. The full deployment (make k8s-smoke) builds every image and is run by hand
+# (docs/guides/kubernetes.md).
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Action versions are pinned to commit SHAs; the tag is in the trailing comment and in docs/decisions/versions.md.
+# kustomize, kubeconform and kind are pinned in the Makefile (make k8s-tools), kind's node image in deploy/k8s/kind.sh.
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: make k8s-tools
+      - run: make k8s-validate
+      - run: make k8s-dry-run
+      - if: always()
+        run: make k8s-down
